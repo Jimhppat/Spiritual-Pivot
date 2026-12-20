@@ -18,6 +18,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\SpiritualPivot.Kernel\SpiritualPivot.Kernel.csproj" />
     <ProjectReference Include="..\..\src\SpiritualPivot.Persistence\SpiritualPivot.Persistence.csproj" />
+    <ProjectReference Include="..\..\src\SpiritualPivot.Application\SpiritualPivot.Application.csproj" />
   </ItemGroup>
 
 </Project>

@@ -1,0 +1,178 @@
+using SpiritualPivot.Kernel.Topology;
+
+namespace SpiritualPivot.Application.Topology;
+
+/// <summary>
+/// 拓扑结构编辑会话协调器：基于单次签出的拓扑快照计算目标子节点数量差异并协调 Kernel 执行增减，显式调用 <see cref="Save"/> 时统一持久化。
+/// </summary>
+public sealed class TopologyEditor
+{
+    private readonly ITopologyProject _project;
+    private readonly TopologyTree _snapshot;
+    private bool _hasChanges;
+    private bool _isCommitted;
+    private bool _isFaulted;
+
+    public TopologyEditor(ITopologyProject project)
+    {
+        ArgumentNullException.ThrowIfNull(project);
+
+        _project = project;
+        _snapshot = project.SnapshotTree()
+            ?? throw new InvalidOperationException("项目返回的拓扑快照不能为 null。");
+    }
+
+    public TopologyNode Root => _snapshot.Root;
+
+    public TopologyNode GetNode(Guid nodeId) => _snapshot.GetNode(nodeId);
+
+    public IReadOnlyList<TopologyNode> GetChildren(Guid parentId) => _snapshot.GetChildren(parentId);
+
+    /// <summary>
+    /// 将指定父节点的直接子节点总数量调整为 <paramref name="targetCount"/>。
+    /// 数量增加时自动分配默认名称并保留已有节点；数量减少时按物理编号从大到小级联删除并返回全部被移除节点；数量不变时不产生修改。
+    /// </summary>
+    public IReadOnlyList<TopologyNode> SetChildCount(Guid parentId, int targetCount)
+    {
+        EnsureSessionEditable();
+
+        if (targetCount < 0 || targetCount > TopologyTree.MaxChildrenPerNode)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(targetCount),
+                targetCount,
+                $"目标子节点数量必须在 0..{TopologyTree.MaxChildrenPerNode} 范围内。");
+        }
+
+        var parent = _snapshot.GetNode(parentId);
+        var allowedChildType = TopologyTree.GetAllowedChildType(parent.Type);
+        if (allowedChildType is null)
+        {
+            throw new InvalidOperationException($"节点类型 {parent.Type} 为最低层级，不允许作为可调整子节点的父节点。");
+        }
+
+        var currentChildren = _snapshot.GetChildren(parentId);
+        var currentCount = currentChildren.Count;
+
+        if (targetCount == currentCount)
+        {
+            return Array.Empty<TopologyNode>();
+        }
+
+        if (targetCount > currentCount)
+        {
+            AddChildren(parentId, allowedChildType.Value, currentChildren, targetCount - currentCount);
+            return Array.Empty<TopologyNode>();
+        }
+
+        return RemoveChildren(currentChildren, currentCount - targetCount);
+    }
+
+    /// <summary>
+    /// 提交当前编辑会话：存在修改时将原始签出快照交由持久化层一次性保存，无修改时不触发持久化，成功后结束当前编辑会话。
+    /// </summary>
+    public void Save()
+    {
+        EnsureSessionEditable();
+
+        if (_hasChanges)
+        {
+            _project.Save(_snapshot);
+        }
+
+        _isCommitted = true;
+    }
+
+    private void AddChildren(
+        Guid parentId,
+        NodeType childType,
+        IReadOnlyList<TopologyNode> existingChildren,
+        int addCount)
+    {
+        var existingNames = new HashSet<string>(existingChildren.Count + addCount, TopologyTree.NameComparer);
+        foreach (var child in existingChildren)
+        {
+            existingNames.Add(child.Name);
+        }
+
+        var prefix = GetDefaultNamePrefix(childType);
+        var nextSequence = 1;
+
+        try
+        {
+            for (var i = 0; i < addCount; i++)
+            {
+                string nextName;
+                do
+                {
+                    nextName = $"{prefix}{nextSequence:D2}";
+                    nextSequence++;
+                }
+                while (!existingNames.Add(nextName));
+
+                _snapshot.AddNode(parentId, childType, nextName);
+            }
+
+            _hasChanges = true;
+        }
+        catch
+        {
+            // 批量变更中途异常可能导致快照处于部分修改状态，标记会话失效以防后续误提交。
+            _isFaulted = true;
+            throw;
+        }
+    }
+
+    private IReadOnlyList<TopologyNode> RemoveChildren(
+        IReadOnlyList<TopologyNode> existingChildren,
+        int removeCount)
+    {
+        // 严格按物理编号从大到小选择待移除节点，不依赖集合顺序、UUID 或名称。
+        var targetsToRemove = existingChildren
+            .OrderByDescending(child => _snapshot.GetPosition(child.Id))
+            .Take(removeCount)
+            .ToArray();
+
+        var removedNodes = new List<TopologyNode>(removeCount);
+
+        try
+        {
+            foreach (var target in targetsToRemove)
+            {
+                var removedSubtree = _snapshot.RemoveNode(target.Id);
+                removedNodes.AddRange(removedSubtree);
+            }
+
+            _hasChanges = true;
+            return Array.AsReadOnly(removedNodes.ToArray());
+        }
+        catch
+        {
+            _isFaulted = true;
+            throw;
+        }
+    }
+
+    private void EnsureSessionEditable()
+    {
+        if (_isCommitted)
+        {
+            throw new InvalidOperationException("当前编辑会话已提交结束，禁止再次修改或重复提交，请重新创建 TopologyEditor。");
+        }
+
+        if (_isFaulted)
+        {
+            throw new InvalidOperationException("当前编辑会话在批量修改中途发生异常并已失效，禁止继续修改或提交，请重新创建 TopologyEditor。");
+        }
+    }
+
+    private static string GetDefaultNamePrefix(NodeType childType) => childType switch
+    {
+        NodeType.Cabinet => "柜体",
+        NodeType.Layer => "层",
+        NodeType.Slot => "槽位",
+        NodeType.Fixture => "治具",
+        NodeType.ProductPosition => "产品位",
+        _ => throw new ArgumentOutOfRangeException(nameof(childType), childType, $"不支持为节点类型 {childType} 生成默认名称。")
+    };
+}

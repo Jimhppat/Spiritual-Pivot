@@ -13,6 +13,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\SpiritualPivot.Kernel\SpiritualPivot.Kernel.csproj" />
+    <ProjectReference Include="..\SpiritualPivot.Application\SpiritualPivot.Application.csproj" />
   </ItemGroup>
 
   <ItemGroup>

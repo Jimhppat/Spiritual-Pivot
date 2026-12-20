@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 using Microsoft.Data.Sqlite;
+using SpiritualPivot.Application.Topology;
 using SpiritualPivot.Kernel.Topology;
 
 namespace SpiritualPivot.Persistence;
@@ -9,7 +10,7 @@ namespace SpiritualPivot.Persistence;
 /// <summary>
 /// 项目拓扑与持久化协调入口，统一维护内存拓扑树、SQLite 数据库与物理编号 JSON 文件三者的一致性。
 /// </summary>
-public sealed class TopologyProject
+public sealed class TopologyProject : ITopologyProject
 {
     private const string DatabaseExtension = ".db";
 
