@@ -34,9 +34,81 @@
 
     <Border Grid.Row="1" x:Name="ControlBar"
             Background="{StaticResource SurfaceBrush}"
-            BorderBrush="{StaticResource DividerBrush}" BorderThickness="0,0,0,1" />
+            BorderBrush="{StaticResource DividerBrush}" BorderThickness="0,0,0,1">
+      <ToggleButton x:Name="DrawerToggle" Margin="12,0" Width="36" Height="36"
+                    HorizontalAlignment="Left" VerticalAlignment="Center"
+                    HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                    Padding="0" Background="Transparent" BorderThickness="0"
+                    AutomationProperties.Name="侧边栏" ToolTip.Tip="侧边栏"
+                    IsChecked="{Binding #MainContent.IsPaneOpen, Mode=TwoWay}">
+        <PathIcon Width="20" Height="16" Data="M0,0 H20 V2 H0 Z M0,7 H20 V9 H0 Z M0,14 H20 V16 H0 Z" />
+      </ToggleButton>
+    </Border>
 
-    <Grid Grid.Row="2" x:Name="MainContent" />
+    <SplitView Grid.Row="2" x:Name="MainContent" DisplayMode="Overlay"
+               OpenPaneLength="224" PaneBackground="{x:Null}"
+               PaneOpened="OnDrawerOpened" PaneClosed="OnDrawerClosed">
+      <SplitView.Styles>
+        <!-- 在过渡启用前先隐藏抽屉，避免首次显示时闪现。 -->
+        <Style Selector="SplitView /template/ Panel#PART_PaneRoot">
+          <Setter Property="Opacity" Value="0" />
+          <Setter Property="IsHitTestVisible" Value="False" />
+        </Style>
+        <Style Selector="SplitView:overlay /template/ Panel#PART_PaneRoot">
+          <Setter Property="Width" Value="{Binding $parent[SplitView].OpenPaneLength}" />
+          <Setter Property="Margin" Value="8" />
+          <Setter Property="ClipToBounds" Value="False" />
+          <Setter Property="Transitions">
+            <Transitions>
+              <DoubleTransition Property="Opacity" Duration="0:0:0.25" />
+            </Transitions>
+          </Setter>
+        </Style>
+        <Style Selector="SplitView:open /template/ Panel#PART_PaneRoot">
+          <Setter Property="Opacity" Value="1" />
+          <Setter Property="IsHitTestVisible" Value="True" />
+        </Style>
+        <Style Selector="Button.drawerItem">
+          <Setter Property="HorizontalAlignment" Value="Stretch" />
+          <Setter Property="HorizontalContentAlignment" Value="Left" />
+          <Setter Property="Height" Value="44" />
+          <Setter Property="Padding" Value="12,0" />
+          <Setter Property="BorderThickness" Value="0" />
+          <Setter Property="Background" Value="Transparent" />
+          <Setter Property="Foreground" Value="{StaticResource PrimaryTextBrush}" />
+        </Style>
+        <Style Selector="SplitView:closed Button.drawerItem">
+          <Setter Property="Focusable" Value="False" />
+        </Style>
+        <Style Selector="Button.drawerItem.current">
+          <Setter Property="Background" Value="{StaticResource WorkspaceBrush}" />
+          <Setter Property="Foreground" Value="{StaticResource BrandBrush}" />
+        </Style>
+      </SplitView.Styles>
+      <SplitView.Pane>
+        <Border Background="{StaticResource SurfaceBrush}" CornerRadius="6"
+                BorderBrush="{StaticResource DividerBrush}" BorderThickness="1"
+                BoxShadow="0 2 6 0 #1A151617" Padding="8">
+          <StackPanel Spacing="4" KeyboardNavigation.TabNavigation="Cycle">
+            <Button x:Name="TopologyButton" Classes="drawerItem"
+                    AutomationProperties.Name="拓扑结构" Click="OnTopologyClick">
+              <StackPanel Orientation="Horizontal" Spacing="12">
+                <Path Width="20" Height="20" Stroke="{Binding $parent[Button].Foreground}"
+                      StrokeThickness="1.5" Data="M7,2 H13 V7 H7 Z M10,7 V10 H4 V13 M10,10 H16 V13 M1,13 H7 V18 H1 Z M13,13 H19 V18 H13 Z" />
+                <TextBlock Text="拓扑结构" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+            <Button Classes="drawerItem" AutomationProperties.Name="设置" Click="OnSettingsClick">
+              <StackPanel Orientation="Horizontal" Spacing="12">
+                <Path Width="20" Height="20" Stroke="{Binding $parent[Button].Foreground}"
+                      StrokeThickness="1.5" Data="M1,6 H5 M10,6 H19 M5,3.5 H10 V8.5 H5 Z M1,14 H10 M15,14 H19 M10,11.5 H15 V16.5 H10 Z" />
+                <TextBlock Text="设置" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+          </StackPanel>
+        </Border>
+      </SplitView.Pane>
+    </SplitView>
 
     <Border Grid.Row="3" x:Name="InfoBar" Padding="20,0"
             Background="{StaticResource SurfaceBrush}"

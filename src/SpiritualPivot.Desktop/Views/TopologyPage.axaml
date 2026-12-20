@@ -1,0 +1,7 @@
+<ContentPage xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="SpiritualPivot.Desktop.Views.TopologyPage"
+             Background="{StaticResource WorkspaceBrush}">
+  <TextBlock Text="拓扑结构" Margin="20" FontSize="20" FontWeight="SemiBold"
+             Foreground="{StaticResource PrimaryTextBrush}" VerticalAlignment="Top" />
+</ContentPage>
