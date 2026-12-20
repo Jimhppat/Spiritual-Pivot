@@ -1,0 +1,19 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="SpiritualPivot.Desktop.Views.ProjectDialog"
+        Width="440" SizeToContent="Height" CanResize="False" ShowInTaskbar="False"
+        WindowStartupLocation="CenterOwner" FontFamily="Microsoft YaHei UI"
+        Background="{StaticResource SurfaceBrush}" Foreground="{StaticResource PrimaryTextBrush}">
+  <StackPanel Margin="24" Spacing="16">
+    <ScrollViewer MaxHeight="224" HorizontalScrollBarVisibility="Disabled">
+      <TextBlock x:Name="Message" TextWrapping="Wrap" LineHeight="22" />
+    </ScrollViewer>
+    <TextBox x:Name="ProjectName" IsVisible="False" PlaceholderText="项目名称"
+             AutomationProperties.Name="项目名称" TextChanged="OnNameChanged" />
+    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,8,0,0">
+      <Button x:Name="Discard" Content="放弃修改" Click="OnDiscard" IsVisible="False" />
+      <Button x:Name="Cancel" Content="取消" IsCancel="True" Click="OnCancel" />
+      <Button x:Name="Accept" Classes="accent" Click="OnAccept" />
+    </StackPanel>
+  </StackPanel>
+</Window>

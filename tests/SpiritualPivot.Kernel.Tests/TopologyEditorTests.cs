@@ -151,6 +151,10 @@ public sealed class TopologyEditorTests : IDisposable
         var spy = new SpyTopologyProject(tree);
         var editor = new TopologyEditor(spy);
 
+        var preview = editor.PreviewReduction(layer.Id, 3);
+        Assert.Equal([slot8.Id, slot5.Id], preview.Targets.Select(n => n.Id).ToArray());
+        Assert.Equal(0, preview.DescendantCount);
+        Assert.False(editor.HasChanges);
         var removed = editor.SetChildCount(layer.Id, 3);
         Assert.Equal(2, removed.Count);
         Assert.Equal([slot8.Id, slot5.Id], removed.Select(static n => n.Id).ToArray());
@@ -163,6 +167,22 @@ public sealed class TopologyEditorTests : IDisposable
         Assert.Equal(4, saved.GetPosition(slot4.Id));
         Assert.False(saved.TryGetNode(slot5.Id, out _));
         Assert.False(saved.TryGetNode(slot8.Id, out _));
+    }
+
+    [Fact]
+    public void PreviewReduction_RejectsInvalidCountsAndCommittedSession_WithoutChangingTheSnapshot()
+    {
+        var tree = TopologyTree.CreateProject("缩减预览");
+        tree.AddNode(tree.Root.Id, NodeType.Cabinet, "柜体01");
+        var editor = new TopologyEditor(new SpyTopologyProject(tree));
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => editor.PreviewReduction(tree.Root.Id, -1));
+        Assert.Throws<ArgumentOutOfRangeException>(() => editor.PreviewReduction(tree.Root.Id, 1));
+        Assert.Throws<ArgumentOutOfRangeException>(() => editor.PreviewReduction(tree.Root.Id, 2));
+        Assert.False(editor.HasChanges);
+        Assert.Single(editor.GetChildren(tree.Root.Id));
+        editor.Save();
+        Assert.Throws<InvalidOperationException>(() => editor.PreviewReduction(tree.Root.Id, 0));
     }
 
     [Fact]
@@ -181,8 +201,13 @@ public sealed class TopologyEditorTests : IDisposable
         var spy = new SpyTopologyProject(tree);
         var editor = new TopologyEditor(spy);
 
+        var preview = editor.PreviewReduction(editor.Root.Id, 1);
+        Assert.Equal(cabinet2.Id, Assert.Single(preview.Targets).Id);
+        Assert.Equal(4, preview.DescendantCount);
+        Assert.Equal(2, editor.GetChildren(editor.Root.Id).Count);
+        Assert.False(editor.HasChanges);
         var removed = editor.SetChildCount(editor.Root.Id, 1);
-
+        Assert.True(editor.HasChanges);
         Assert.Equal(5, removed.Count);
         var removedIds = removed.Select(static n => n.Id).ToHashSet();
         Assert.Contains(cabinet2.Id, removedIds);
@@ -194,6 +219,8 @@ public sealed class TopologyEditorTests : IDisposable
         // 保留分支完整不受影响
         Assert.Equal(cabinet1.Id, Assert.Single(editor.GetChildren(editor.Root.Id)).Id);
         Assert.Equal(c1Layer.Id, Assert.Single(editor.GetChildren(cabinet1.Id)).Id);
+        editor.Save();
+        Assert.False(editor.HasChanges);
     }
 
     #endregion
@@ -387,6 +414,7 @@ public sealed class TopologyEditorTests : IDisposable
 
         var ex = Assert.Throws<IOException>(() => editor.Save());
         Assert.Equal("模拟持久化失败", ex.Message);
+        Assert.True(editor.HasChanges);
         Assert.Equal(1, spy.SaveCallCount);
     }
 

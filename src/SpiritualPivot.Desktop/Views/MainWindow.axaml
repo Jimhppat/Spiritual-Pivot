@@ -1,6 +1,8 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:SpiritualPivot.Desktop.ViewModels"
         x:Class="SpiritualPivot.Desktop.Views.MainWindow"
+        x:DataType="vm:TopologyPageViewModel"
         Title="Spiritual Pivot"
         WindowState="Maximized"
         Width="1040" Height="640"
@@ -33,16 +35,59 @@
     </Border>
 
     <Border Grid.Row="1" x:Name="ControlBar"
+            IsEnabled="{Binding !IsBusy}"
             Background="{StaticResource SurfaceBrush}"
             BorderBrush="{StaticResource DividerBrush}" BorderThickness="0,0,0,1">
-      <ToggleButton x:Name="DrawerToggle" Margin="12,0" Width="36" Height="36"
-                    HorizontalAlignment="Left" VerticalAlignment="Center"
-                    HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
-                    Padding="0" Background="Transparent" BorderThickness="0"
-                    AutomationProperties.Name="侧边栏" ToolTip.Tip="侧边栏"
-                    IsChecked="{Binding #MainContent.IsPaneOpen, Mode=TwoWay}">
-        <PathIcon Width="20" Height="16" Data="M0,0 H20 V2 H0 Z M0,7 H20 V9 H0 Z M0,14 H20 V16 H0 Z" />
-      </ToggleButton>
+      <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0" Spacing="4">
+        <StackPanel.Styles>
+          <Style Selector="Button">
+            <Setter Property="Height" Value="36" />
+            <Setter Property="Padding" Value="12,0" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Foreground" Value="{StaticResource PrimaryTextBrush}" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+          </Style>
+          <Style Selector="Button:disabled /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Foreground" Value="{StaticResource SecondaryTextBrush}" />
+          </Style>
+          <Style Selector="Button TextBlock">
+            <Setter Property="VerticalAlignment" Value="Center" />
+          </Style>
+        </StackPanel.Styles>
+        <ToggleButton x:Name="DrawerToggle" Width="36" Height="36"
+                      HorizontalAlignment="Left" VerticalAlignment="Center"
+                      HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                      Padding="0" Background="Transparent" BorderThickness="0"
+                      AutomationProperties.Name="侧边栏" ToolTip.Tip="侧边栏"
+                      IsChecked="{Binding #MainContent.IsPaneOpen, Mode=TwoWay}">
+          <PathIcon Width="20" Height="16" Data="M0,0 H20 V2 H0 Z M0,7 H20 V9 H0 Z M0,14 H20 V16 H0 Z" />
+        </ToggleButton>
+        <Rectangle Width="1" Height="20" Margin="8,0" Fill="{StaticResource DividerBrush}" />
+        <Button x:Name="NewProjectButton" Click="OnNewProjectClick" AutomationProperties.Name="新建项目">
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <Path Width="16" Height="16" Stroke="{StaticResource BrandBrush}" StrokeThickness="1.6"
+                  Data="M1,8 H15 M8,1 V15" />
+            <TextBlock Text="新建项目" />
+          </StackPanel>
+        </Button>
+        <Button x:Name="OpenProjectButton" Click="OnOpenProjectClick" AutomationProperties.Name="打开项目">
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <Path Width="16" Height="16" Stroke="{StaticResource PrimaryTextBrush}" StrokeThickness="1.4"
+                  Data="M1,14 V2 H6 L8,4 H14 V6 M1,14 L3,6 H15 L13,14 Z" />
+            <TextBlock Text="打开项目" />
+          </StackPanel>
+        </Button>
+        <Button x:Name="SaveProjectButton" Click="OnSaveProjectClick" IsEnabled="{Binding CanSave}"
+                AutomationProperties.Name="保存项目">
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <Path Width="16" Height="16" Stroke="{Binding $parent[Button].Foreground}" StrokeThickness="1.4"
+                  Data="M1,1 H12 L15,4 V15 H1 Z M4,1 V6 H11 V1 M4,15 V10 H12 V15" />
+            <TextBlock Text="保存项目" />
+          </StackPanel>
+        </Button>
+      </StackPanel>
     </Border>
 
     <SplitView Grid.Row="2" x:Name="MainContent" DisplayMode="Overlay"
@@ -113,8 +158,12 @@
     <Border Grid.Row="3" x:Name="InfoBar" Padding="20,0"
             Background="{StaticResource SurfaceBrush}"
             BorderBrush="{StaticResource DividerBrush}" BorderThickness="0,1,0,0">
-      <TextBlock Text="未打开项目" FontSize="13" VerticalAlignment="Center"
-                 Foreground="{StaticResource SecondaryTextBrush}" />
+      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+        <TextBlock Text="{Binding ProjectName}" FontSize="13" VerticalAlignment="Center"
+                   TextTrimming="CharacterEllipsis" Foreground="{StaticResource SecondaryTextBrush}" />
+        <TextBlock Grid.Column="1" Text="{Binding Status}" FontSize="13" VerticalAlignment="Center"
+                   Foreground="{StaticResource SecondaryTextBrush}" />
+      </Grid>
     </Border>
   </Grid>
 </Window>

@@ -1,0 +1,135 @@
+using System.ComponentModel;
+using SpiritualPivot.Application.Topology;
+using SpiritualPivot.Kernel.Topology;
+
+namespace SpiritualPivot.Desktop.ViewModels;
+
+public sealed class TopologyPageViewModel : INotifyPropertyChanged
+{
+    private ITopologyProject? _project;
+    private TopologyEditor? _editor;
+
+    public IReadOnlyList<TopologyNodeViewModel> Roots { get; private set; } = [];
+    public bool HasProject => _project is not null;
+    public string ProjectName => _editor?.Root.Name ?? "未打开项目";
+    public int MaximumCount => TopologyTree.MaxChildrenPerNode;
+    public bool CanConfigure => SelectedNode?.ChildTypeName is not null;
+    public int CurrentCount => SelectedNode?.Children.Count ?? 0;
+    public bool HasPendingCount => CanConfigure && TargetCount != CurrentCount;
+    public int? TargetCount => int.TryParse(CountText, out var count) && count >= 0 && count <= MaximumCount
+        ? count : null;
+    public bool CanApply => HasPendingCount && TargetCount.HasValue;
+    public bool HasUnsavedChanges => _editor?.HasChanges == true || HasPendingCount;
+    public bool CanSave => HasUnsavedChanges && (!HasPendingCount || CanApply) && !IsBusy;
+    public string Status => IsBusy ? "正在处理项目…" :
+        HasPendingCount && !CanApply ? $"请输入 0 到 {MaximumCount} 之间的整数" :
+        HasPendingCount ? "数量尚未应用" :
+        _editor?.HasChanges == true ? "有未保存的修改" :
+        HasProject ? "已保存" : string.Empty;
+
+    public bool IsBusy
+    {
+        get;
+        private set
+        {
+            field = value;
+            Notify(nameof(IsBusy), nameof(CanSave), nameof(Status));
+        }
+    }
+
+    public TopologyNodeViewModel? SelectedNode
+    {
+        get;
+        set
+        {
+            if (field == value) return;
+            field = value;
+            CountText = CurrentCount.ToString();
+            Notify(nameof(SelectedNode), nameof(CanConfigure), nameof(CurrentCount));
+        }
+    }
+
+    // 读取输入框原文，避免无效输入沿用 NumericUpDown 上一次合法的 Value。
+    public string? CountText
+    {
+        get;
+        set
+        {
+            field = value;
+            Notify(nameof(CountText), nameof(TargetCount), nameof(HasPendingCount), nameof(CanApply),
+                nameof(HasUnsavedChanges), nameof(CanSave), nameof(Status));
+        }
+    }
+
+    public async Task LoadAsync(Func<ITopologyProject> open)
+    {
+        if (IsBusy) return;
+        IsBusy = true;
+        try
+        {
+            // 项目和快照都已成功加载后才替换界面，失败时仍可回到原项目。
+            var (project, editor) = await Task.Run(() =>
+            {
+                var opened = open();
+                return (opened, new TopologyEditor(opened));
+            });
+            _project = project;
+            _editor = editor;
+            var root = new TopologyNodeViewModel(editor.Root, id => _editor.GetChildren(id)) { IsExpanded = true };
+            Roots = [root];
+            Notify(nameof(Roots), nameof(HasProject), nameof(ProjectName));
+            SelectedNode = root;
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    public async Task<bool> ApplyAsync(Func<string, Task<bool>> confirmReduction)
+    {
+        if (IsBusy || !HasPendingCount || TargetCount is not int count ||
+            SelectedNode is not { } node || _editor is null) return false;
+        if (count < CurrentCount)
+        {
+            var (targets, descendants) = _editor.PreviewReduction(node.Id, count);
+            var names = string.Join("、", targets.Select(target => target.Name));
+            var message = $"{node.Path}\n{node.ChildTypeName}数量将从 {CurrentCount} 减至 {count}。\n\n" +
+                          $"将移除以下 {targets.Count} 个节点及其 {descendants} 个下级节点。\n\n{names}";
+            if (!await confirmReduction(message)) return false;
+        }
+
+        _editor.SetChildCount(node.Id, count);
+        node.RefreshChildren();
+        CountText = CurrentCount.ToString();
+        Notify(nameof(CurrentCount));
+        return true;
+    }
+
+    public async Task SaveAsync()
+    {
+        if (IsBusy || _project is null || _editor?.HasChanges != true) return;
+        IsBusy = true;
+        try
+        {
+            // 提交会结束当前编辑会话，继续编辑必须重新签出快照。
+            _editor = await Task.Run(() =>
+            {
+                _editor.Save();
+                return new TopologyEditor(_project);
+            });
+            Notify(nameof(HasUnsavedChanges));
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    private void Notify(params ReadOnlySpan<string> properties)
+    {
+        foreach (var name in properties) PropertyChanged?.Invoke(this, new(name));
+    }
+}

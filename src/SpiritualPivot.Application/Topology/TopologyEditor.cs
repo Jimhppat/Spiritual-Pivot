@@ -24,9 +24,26 @@ public sealed class TopologyEditor
 
     public TopologyNode Root => _snapshot.Root;
 
+    public bool HasChanges => _hasChanges && !_isCommitted;
+
     public TopologyNode GetNode(Guid nodeId) => _snapshot.GetNode(nodeId);
 
     public IReadOnlyList<TopologyNode> GetChildren(Guid parentId) => _snapshot.GetChildren(parentId);
+
+    /// <summary>预览缩减时将被删除的直接子节点及其后代总数，不修改编辑快照。</summary>
+    public (IReadOnlyList<TopologyNode> Targets, int DescendantCount) PreviewReduction(Guid parentId, int targetCount)
+    {
+        EnsureSessionEditable();
+        var children = GetChildren(parentId);
+        ArgumentOutOfRangeException.ThrowIfNegative(targetCount);
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(targetCount, children.Count);
+
+        var targets = GetRemovalTargets(children, children.Count - targetCount);
+        return (targets, targets.Sum(CountDescendants));
+    }
+
+    private int CountDescendants(TopologyNode node) =>
+        GetChildren(node.Id).Sum(child => 1 + CountDescendants(child));
 
     /// <summary>
     /// 将指定父节点的直接子节点总数量调整为 <paramref name="targetCount"/>。
@@ -123,16 +140,18 @@ public sealed class TopologyEditor
         }
     }
 
-    private IReadOnlyList<TopologyNode> RemoveChildren(
-        IReadOnlyList<TopologyNode> existingChildren,
-        int removeCount)
-    {
-        // 严格按物理编号从大到小选择待移除节点，不依赖集合顺序、UUID 或名称。
-        var targetsToRemove = existingChildren
+    // 预览与实际删除共享选择规则，不依赖视图顺序、UUID 或名称。
+    private TopologyNode[] GetRemovalTargets(IReadOnlyList<TopologyNode> existingChildren, int removeCount) =>
+        existingChildren
             .OrderByDescending(child => _snapshot.GetPosition(child.Id))
             .Take(removeCount)
             .ToArray();
 
+    private IReadOnlyList<TopologyNode> RemoveChildren(
+        IReadOnlyList<TopologyNode> existingChildren,
+        int removeCount)
+    {
+        var targetsToRemove = GetRemovalTargets(existingChildren, removeCount);
         var removedNodes = new List<TopologyNode>(removeCount);
 
         try

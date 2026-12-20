@@ -1,7 +1,93 @@
 <ContentPage xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:SpiritualPivot.Desktop.ViewModels"
              x:Class="SpiritualPivot.Desktop.Views.TopologyPage"
+             x:DataType="vm:TopologyPageViewModel" x:CompileBindings="True"
+             IsEnabled="{Binding !IsBusy}"
              Background="{StaticResource WorkspaceBrush}">
-  <TextBlock Text="拓扑结构" Margin="20" FontSize="20" FontWeight="SemiBold"
-             Foreground="{StaticResource PrimaryTextBrush}" VerticalAlignment="Top" />
+  <Grid>
+    <StackPanel IsVisible="{Binding !HasProject}" HorizontalAlignment="Center"
+                VerticalAlignment="Center" Spacing="8">
+      <TextBlock Text="拓扑结构" HorizontalAlignment="Center" FontSize="20" FontWeight="SemiBold" />
+      <TextBlock Text="新建项目或打开已有项目，开始配置拓扑结构。" Foreground="{StaticResource SecondaryTextBrush}" />
+    </StackPanel>
+    <Grid IsVisible="{Binding HasProject}">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="3*" MinWidth="168" />
+        <ColumnDefinition Width="5" />
+        <ColumnDefinition Width="7*" MinWidth="256" />
+      </Grid.ColumnDefinitions>
+      <Grid RowDefinitions="Auto,*" Background="{StaticResource SurfaceBrush}">
+        <TextBlock Text="拓扑结构" FontSize="18" FontWeight="SemiBold" Margin="20,16,20,12" />
+        <TreeView x:Name="TopologyTreeView" Grid.Row="1" ItemsSource="{Binding Roots}"
+                  SelectedItem="{Binding SelectedNode, Mode=TwoWay}" Margin="4,0,4,8"
+                  ScrollViewer.HorizontalScrollBarVisibility="Auto">
+          <TreeView.Styles>
+            <Style Selector="TreeViewItem" x:DataType="vm:TopologyNodeViewModel">
+              <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}" />
+              <Setter Property="BorderThickness" Value="3,0,0,0" />
+            </Style>
+            <Style Selector="TreeViewItem:selected /template/ Border#PART_LayoutRoot">
+              <Setter Property="Background" Value="{StaticResource WorkspaceBrush}" />
+              <Setter Property="BorderBrush" Value="{StaticResource BrandBrush}" />
+            </Style>
+            <Style Selector="TreeViewItem:selected /template/ ContentPresenter#PART_HeaderPresenter">
+              <Setter Property="Foreground" Value="{StaticResource BrandBrush}" />
+            </Style>
+          </TreeView.Styles>
+          <TreeView.ItemTemplate>
+            <TreeDataTemplate DataType="vm:TopologyNodeViewModel" ItemsSource="{Binding Children}">
+              <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+                <TextBlock Text="{Binding Name}" />
+                <TextBlock Text="{Binding Children.Count}" IsVisible="{Binding !!Children.Count}"
+                           Foreground="{StaticResource SecondaryTextBrush}" FontSize="12" VerticalAlignment="Center" />
+              </StackPanel>
+            </TreeDataTemplate>
+          </TreeView.ItemTemplate>
+        </TreeView>
+      </Grid>
+      <GridSplitter Grid.Column="1" ResizeDirection="Columns" Background="Transparent"
+                    BorderBrush="{StaticResource DividerBrush}" BorderThickness="1,0,0,0" />
+      <ScrollViewer Grid.Column="2" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Margin="24,20" Spacing="16" MaxWidth="480" HorizontalAlignment="Left"
+                    IsVisible="{Binding SelectedNode, Converter={x:Static ObjectConverters.IsNotNull}}">
+          <TextBlock Text="{Binding SelectedNode.ParentPath, TargetNullValue=节点配置}" Foreground="{StaticResource SecondaryTextBrush}"
+                     TextWrapping="Wrap" />
+          <TextBlock Text="{Binding SelectedNode.Name}" FontSize="22" FontWeight="SemiBold"
+                     TextWrapping="Wrap" />
+          <StackPanel Orientation="Horizontal" Spacing="16">
+            <TextBlock Text="节点类型" Foreground="{StaticResource SecondaryTextBrush}" />
+            <TextBlock Text="{Binding SelectedNode.TypeName}" />
+          </StackPanel>
+          <Border Height="1" Background="{StaticResource DividerBrush}" Margin="0,4" />
+          <StackPanel IsVisible="{Binding CanConfigure}" Spacing="12">
+            <TextBlock Text="{Binding SelectedNode.ChildTypeName, StringFormat='{}{0}数量'}" FontWeight="SemiBold" />
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12" MaxWidth="304" HorizontalAlignment="Left">
+              <NumericUpDown x:Name="ChildCount" Value="{Binding CurrentCount, Mode=OneWay}"
+                             Text="{Binding CountText, Mode=TwoWay}"
+                             Minimum="0" Maximum="{Binding MaximumCount}" Increment="1" ParsingNumberStyle="Integer"
+                             VerticalContentAlignment="Center" Width="120" Height="36" AutomationProperties.Name="目标子节点数量" />
+              <Button Grid.Column="1" x:Name="ApplyButton" Content="应用" Classes="accent"
+                      IsEnabled="{Binding CanApply}" Click="OnApplyClick" Height="36" Padding="20,0"
+                      VerticalContentAlignment="Center">
+                <Button.Styles>
+                  <Style Selector="Button:disabled /template/ ContentPresenter#PART_ContentPresenter">
+                    <Setter Property="Background" Value="{StaticResource SurfaceBrush}" />
+                    <Setter Property="BorderBrush" Value="{StaticResource DividerBrush}" />
+                    <Setter Property="Foreground" Value="{StaticResource SecondaryTextBrush}" />
+                  </Style>
+                </Button.Styles>
+              </Button>
+            </Grid>
+            <StackPanel Orientation="Horizontal" Spacing="20">
+              <TextBlock Text="{Binding CurrentCount, StringFormat='当前 {0}'}" Foreground="{StaticResource SecondaryTextBrush}" />
+              <TextBlock Text="{Binding MaximumCount, StringFormat='上限 {0}'}" Foreground="{StaticResource SecondaryTextBrush}" />
+            </StackPanel>
+          </StackPanel>
+          <TextBlock IsVisible="{Binding !CanConfigure}" Text="产品位是末级节点，无下级配置。"
+                     TextWrapping="Wrap" Foreground="{StaticResource SecondaryTextBrush}" />
+        </StackPanel>
+      </ScrollViewer>
+    </Grid>
+  </Grid>
 </ContentPage>
