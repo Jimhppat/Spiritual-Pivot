@@ -1,0 +1,711 @@
+using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
+using Microsoft.Data.Sqlite;
+using SpiritualPivot.Kernel.Topology;
+
+namespace SpiritualPivot.Persistence;
+
+/// <summary>
+/// 项目拓扑与持久化协调入口，统一维护内存拓扑树、SQLite 数据库与物理编号 JSON 文件三者的一致性。
+/// </summary>
+public sealed class TopologyProject
+{
+    private const string DatabaseExtension = ".db";
+
+    private static readonly HashSet<string> WindowsReservedFileNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "CON", "PRN", "AUX", "NUL",
+        "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+        "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9"
+    };
+
+    // 使用不可变状态对象保证多线程读取到的树与版本号始终一致；仅在项目门控锁内通过 Volatile.Write 切换。
+    private ProjectState _state;
+
+    // 仅追踪由当前实例签出的快照及其基线版本号，采用弱引用键避免快照丢弃后发生内存泄漏。
+    private readonly ConditionalWeakTable<TopologyTree, SnapshotOrigin> _checkedOutSnapshots = new();
+
+    private TopologyProject(string databaseFilePath, string positionsFilePath, TopologyTree tree)
+    {
+        DatabaseFilePath = databaseFilePath;
+        PositionsFilePath = positionsFilePath;
+        _state = new ProjectState(tree, Version: 1);
+    }
+
+    public string DatabaseFilePath { get; }
+
+    public string PositionsFilePath { get; }
+
+    public TopologyNode Root => CurrentTree.Root;
+
+    public int NodeCount => CurrentTree.NodeCount;
+
+    public IReadOnlyCollection<TopologyNode> Nodes => CurrentTree.Nodes;
+
+    public IReadOnlyDictionary<Guid, int> Positions => CurrentTree.Positions;
+
+    private TopologyTree CurrentTree => Volatile.Read(ref _state).Tree;
+
+    /// <summary>
+    /// 获取与项目 SQLite 数据库文件对应的物理编号 JSON 文件路径。
+    /// </summary>
+    public static string GetPositionsFilePath(string databaseFilePath) =>
+        PhysicalPositionFile.GetCompanionPath(databaseFilePath);
+
+    /// <summary>
+    /// 创建新项目：校验名称、生成 UUID v7 根节点、初始化独立 SQLite 数据库与对应物理编号 JSON 文件。
+    /// 禁止覆盖已有项目文件；任一步骤失败时自动清理本次创建的未完成文件。
+    /// </summary>
+    public static TopologyProject Create(string projectDirectory, string projectName)
+    {
+        if (string.IsNullOrWhiteSpace(projectDirectory))
+        {
+            throw new ArgumentException("项目存放目录不能为空或纯空白。", nameof(projectDirectory));
+        }
+
+        var tree = TopologyTree.CreateProject(projectName);
+        ValidateFileNameSegment(tree.Root.Name);
+
+        var fullDirectory = Path.GetFullPath(projectDirectory);
+        var databaseFilePath = Path.Combine(fullDirectory, $"{tree.Root.Name}{DatabaseExtension}");
+        var positionsFilePath = PhysicalPositionFile.GetCompanionPath(databaseFilePath);
+
+        Directory.CreateDirectory(fullDirectory);
+
+        using var accessLock = ProjectAccessLock.Acquire(databaseFilePath);
+
+        if (File.Exists(databaseFilePath) || File.Exists(positionsFilePath))
+        {
+            throw new IOException(
+                $"目标项目文件已存在，禁止覆盖：{databaseFilePath} 或 {positionsFilePath}。");
+        }
+
+        string? tempDbPath = $"{databaseFilePath}.{Guid.NewGuid():N}.tmp";
+        string? tempJsonPath = null;
+        var dbPublished = false;
+        var jsonPublished = false;
+        SqliteConnection? connection = null;
+        SqliteTransaction? transaction = null;
+
+        try
+        {
+            connection = SqliteTopologyStore.OpenConnection(tempDbPath, SqliteOpenMode.ReadWriteCreate);
+            transaction = SqliteTopologyStore.BeginImmediateTransaction(connection);
+            SqliteTopologyStore.InitializeDatabase(connection, transaction, tree.Root);
+            transaction.Commit();
+
+            transaction.Dispose();
+            transaction = null;
+            connection.Dispose();
+            connection = null;
+
+            (tempJsonPath, _) = PhysicalPositionFile.WriteToTempFile(
+                positionsFilePath,
+                tree.Root.Id,
+                tree.Positions);
+
+            // 使用 overwrite: false 确保文件发布阶段也不会覆盖并发创建的既有项目文件。
+            File.Move(tempDbPath, databaseFilePath, overwrite: false);
+            tempDbPath = null;
+            dbPublished = true;
+
+            File.Move(tempJsonPath, positionsFilePath, overwrite: false);
+            tempJsonPath = null;
+            jsonPublished = true;
+
+            return new TopologyProject(databaseFilePath, positionsFilePath, tree);
+        }
+        catch (Exception primaryEx)
+        {
+            List<Exception>? cleanupErrors = null;
+
+            DisposeCollectingError(ref transaction, ref cleanupErrors);
+            DisposeCollectingError(ref connection, ref cleanupErrors);
+            DeleteFileIfExists(tempDbPath, ref cleanupErrors);
+            DeleteFileIfExists(tempJsonPath, ref cleanupErrors);
+
+            if (dbPublished && !jsonPublished)
+            {
+                DeleteFileIfExists(databaseFilePath, ref cleanupErrors);
+            }
+
+            if (cleanupErrors is not null)
+            {
+                cleanupErrors.Insert(0, primaryEx);
+                throw new AggregateException("创建项目失败且清理未完成文件时也发生异常。", cleanupErrors);
+            }
+
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// 打开已有项目，校验 SQLite 结构、物理编号 JSON 文件及两者的一致性后恢复拓扑树。
+    /// </summary>
+    public static TopologyProject Open(string databaseFilePath)
+    {
+        if (string.IsNullOrWhiteSpace(databaseFilePath))
+        {
+            throw new ArgumentException("项目数据库文件路径不能为空或纯空白。", nameof(databaseFilePath));
+        }
+
+        var fullDbPath = Path.GetFullPath(databaseFilePath);
+        if (!File.Exists(fullDbPath))
+        {
+            throw new FileNotFoundException($"未找到项目数据库文件：{fullDbPath}。", fullDbPath);
+        }
+
+        var positionsFilePath = PhysicalPositionFile.GetCompanionPath(fullDbPath);
+
+        using var accessLock = ProjectAccessLock.Acquire(fullDbPath);
+        var tree = LoadTree(fullDbPath, positionsFilePath);
+        return new TopologyProject(fullDbPath, positionsFilePath, tree);
+    }
+
+    public TopologyNode GetNode(Guid nodeId) => CurrentTree.GetNode(nodeId);
+
+    public bool TryGetNode(Guid nodeId, [NotNullWhen(true)] out TopologyNode? node) =>
+        CurrentTree.TryGetNode(nodeId, out node);
+
+    public IReadOnlyList<TopologyNode> GetChildren(Guid parentId) => CurrentTree.GetChildren(parentId);
+
+    public int GetPosition(Guid nodeId) => CurrentTree.GetPosition(nodeId);
+
+    public bool TryGetPosition(Guid nodeId, out int position) => CurrentTree.TryGetPosition(nodeId, out position);
+
+    /// <summary>
+    /// 返回当前拓扑树的受追踪深拷贝；仅基于当前未过期版本签出的快照允许通过 <see cref="Save"/> 保存。
+    /// </summary>
+    public TopologyTree SnapshotTree()
+    {
+        var state = Volatile.Read(ref _state);
+        var snapshot = state.Tree.Clone();
+        _checkedOutSnapshots.Add(snapshot, new SnapshotOrigin(state.Version));
+        return snapshot;
+    }
+
+    public void Validate() => CurrentTree.Validate();
+
+    /// <summary>
+    /// 添加新节点并同步持久化至 SQLite 与物理编号 JSON 文件；直接返回本次提交创建的节点，避免锁外二次查询竞态。
+    /// </summary>
+    public TopologyNode AddNode(Guid parentId, NodeType type, string name) =>
+        ExecuteWrite<TopologyNode>(
+            updateJson: true,
+            preCheck: null,
+            prepareChange: currentTree =>
+            {
+                var candidate = currentTree.Clone();
+                var added = candidate.AddNode(parentId, type, name);
+                return (
+                    candidate,
+                    added,
+                    (connection, transaction) => SqliteTopologyStore.InsertNode(connection, transaction, added));
+            });
+
+    /// <summary>
+    /// 修改节点名称并持久化至 SQLite，保持节点 UUID 与物理编号不变。
+    /// </summary>
+    public void RenameNode(Guid nodeId, string newName)
+    {
+        ExecuteWrite<bool>(
+            updateJson: false,
+            preCheck: null,
+            prepareChange: currentTree =>
+            {
+                var candidate = currentTree.Clone();
+                candidate.RenameNode(nodeId, newName);
+                var updatedNode = candidate.GetNode(nodeId);
+                return (
+                    candidate,
+                    true,
+                    (connection, transaction) => SqliteTopologyStore.UpdateNodeName(
+                        connection,
+                        transaction,
+                        updatedNode.Id,
+                        updatedNode.Name));
+            });
+    }
+
+    /// <summary>
+    /// 级联删除目标节点及其后代，并同步删除 SQLite 记录与清理 JSON 物理编号映射。
+    /// </summary>
+    public IReadOnlyList<TopologyNode> RemoveNode(Guid nodeId) =>
+        ExecuteWrite<IReadOnlyList<TopologyNode>>(
+            updateJson: true,
+            preCheck: null,
+            prepareChange: currentTree =>
+            {
+                var candidate = currentTree.Clone();
+                var removed = candidate.RemoveNode(nodeId);
+                return (
+                    candidate,
+                    removed,
+                    (connection, transaction) => SqliteTopologyStore.DeleteNode(connection, transaction, nodeId));
+            });
+
+    /// <summary>
+    /// 校验快照来源、版本有效性与已有节点不可变属性后，将完整拓扑树同步保存至 SQLite 与 JSON 文件。
+    /// </summary>
+    public void Save(TopologyTree tree)
+    {
+        ArgumentNullException.ThrowIfNull(tree);
+
+        ExecuteWrite<bool>(
+            updateJson: true,
+            preCheck: currentState => ValidateSnapshotOriginAndVersion(currentState, tree),
+            prepareChange: currentTree =>
+            {
+                var candidate = tree.Clone();
+                ValidateSnapshotImmutableAttributes(currentTree, candidate);
+                return (
+                    candidate,
+                    true,
+                    (connection, transaction) => SqliteTopologyStore.ReplaceAllNodes(connection, transaction, candidate));
+            });
+    }
+
+    /// <summary>
+    /// 从磁盘重新加载并校验 SQLite 与物理编号 JSON，刷新内存中的拓扑树并使旧快照失效。
+    /// </summary>
+    public void Reload()
+    {
+        using var accessLock = ProjectAccessLock.Acquire(DatabaseFilePath);
+        var currentState = Volatile.Read(ref _state);
+        var reloaded = LoadTree(DatabaseFilePath, PositionsFilePath);
+        Volatile.Write(ref _state, new ProjectState(reloaded, currentState.Version + 1));
+    }
+
+    /// <summary>
+    /// 统一的跨进程串行化持久化执行管道，全程在项目级跨进程锁内完成校验、写入、CAS 核对、提交、回滚恢复与清理。
+    /// </summary>
+    private TResult ExecuteWrite<TResult>(
+        bool updateJson,
+        Action<ProjectState>? preCheck,
+        Func<TopologyTree, (TopologyTree Candidate, TResult Result, Action<SqliteConnection, SqliteTransaction> ApplyDbChanges)> prepareChange)
+    {
+        using var accessLock = ProjectAccessLock.Acquire(DatabaseFilePath);
+
+        var currentState = Volatile.Read(ref _state);
+        preCheck?.Invoke(currentState);
+
+        SqliteConnection? connection = null;
+        SqliteTransaction? transaction = null;
+        FileStream? jsonCommitGuard = null;
+        string? tempJsonPath = null;
+        string? backupJsonPath = null;
+        byte[]? writtenJsonBytes = null;
+        var jsonReplaced = false;
+        var dbCommitted = false;
+        TResult result;
+
+        try
+        {
+            // 阶段 1：开启 SQLite IMMEDIATE 事务，核对 SQLite 与 JSON 基础状态并保留原始 JSON 字节快照。
+            connection = SqliteTopologyStore.OpenConnection(DatabaseFilePath, SqliteOpenMode.ReadWrite);
+            transaction = SqliteTopologyStore.BeginImmediateTransaction(connection);
+
+            var baselineJsonBytes = VerifyPersistedBaseState(connection, transaction, currentState.Tree);
+
+            var (candidate, changeResult, applyDbChanges) = prepareChange(currentState.Tree);
+            result = changeResult;
+
+            if (updateJson)
+            {
+                (tempJsonPath, writtenJsonBytes) = PhysicalPositionFile.WriteToTempFile(
+                    PositionsFilePath,
+                    candidate.Root.Id,
+                    candidate.Positions);
+                backupJsonPath = $"{PositionsFilePath}.{Guid.NewGuid():N}.bak";
+            }
+
+            // 阶段 2：在 SQLite 事务中执行业务写入。
+            applyDbChanges(connection, transaction);
+
+            // 阶段 3：原子替换 JSON 后核对被替换的备份内容仍等于已确认基线字节，防止静默覆盖外部修改。
+            if (updateJson)
+            {
+                PhysicalPositionFile.ReplaceAtomically(tempJsonPath!, PositionsFilePath, backupJsonPath!);
+                tempJsonPath = null;
+                jsonReplaced = true;
+
+                var replacedOriginalBytes = File.ReadAllBytes(backupJsonPath!);
+                if (!replacedOriginalBytes.AsSpan().SequenceEqual(baselineJsonBytes))
+                {
+                    throw new InvalidDataException(
+                        "检测到物理编号 JSON 文件在持久化期间被外部修改，已中止提交并回滚数据库事务，保留外部修改内容。");
+                }
+
+                jsonCommitGuard = OpenAndVerifyCurrentJson(
+                    writtenJsonBytes!,
+                    "检测到物理编号 JSON 文件在数据库提交前被外部修改或删除，已中止提交并回滚数据库事务。");
+            }
+            else
+            {
+                // RenameNode 等不重写 JSON 的操作同样以只读保护句柄完成最终校验并持续保护至 Commit 完成。
+                jsonCommitGuard = OpenAndVerifyCurrentJson(
+                    baselineJsonBytes,
+                    "检测到物理编号 JSON 文件在数据库提交前被外部修改或删除，已中止提交并回滚数据库事务。");
+            }
+
+            // 阶段 4：在 jsonCommitGuard 只读共享句柄持续保护下提交 SQLite 事务（此行成功后，业务提交不可再视为失败）。
+            transaction.Commit();
+            dbCommitted = true;
+
+            // 阶段 5：原子提交内存状态并递增版本号，使既有快照自动失效。
+            Volatile.Write(ref _state, new ProjectState(candidate, currentState.Version + 1));
+        }
+        catch (Exception primaryEx) when (!dbCommitted)
+        {
+            List<Exception>? rollbackErrors = null;
+
+            // 必须先释放自身持有的 JSON 只读保护句柄，避免阻塞后续的 JSON 备份恢复。
+            DisposeCollectingError(ref jsonCommitGuard, ref rollbackErrors);
+            DisposeCollectingError(ref transaction, ref rollbackErrors);
+            DisposeCollectingError(ref connection, ref rollbackErrors);
+
+            if (jsonReplaced && backupJsonPath is not null && writtenJsonBytes is not null)
+            {
+                try
+                {
+                    PhysicalPositionFile.RestoreBackupIfTargetUnchanged(
+                        backupJsonPath,
+                        PositionsFilePath,
+                        writtenJsonBytes);
+                }
+                catch (Exception restoreEx)
+                {
+                    rollbackErrors ??= [];
+                    rollbackErrors.Add(restoreEx);
+                }
+            }
+
+            DeleteFileIfExists(tempJsonPath, ref rollbackErrors);
+
+            if (rollbackErrors is not null)
+            {
+                rollbackErrors.Insert(0, primaryEx);
+                throw new AggregateException("持久化失败且回滚或资源清理阶段也发生异常。", rollbackErrors);
+            }
+
+            throw;
+        }
+
+        // 阶段 6：提交后资源清理（仍在跨进程锁保护内执行；清理失败仅记录诊断警告并保留备份文件，不得误报业务失败）。
+        DisposeAfterCommit(ref jsonCommitGuard, "JSON 只读保护句柄");
+        DisposeAfterCommit(ref transaction, "SQLite 事务对象");
+        DisposeAfterCommit(ref connection, "SQLite 数据库连接");
+
+        if (backupJsonPath is not null)
+        {
+            PhysicalPositionFile.CleanupBackupAfterCommit(backupJsonPath);
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// 打开 JSON 只读共享保护句柄（FileShare.Read）并通过同一句柄完成完整字节校验；
+    /// 校验通过后由调用方持续持有至 SQLite 事务提交完成，校验失败立即释放句柄。
+    /// </summary>
+    private FileStream OpenAndVerifyCurrentJson(ReadOnlySpan<byte> expectedBytes, string mismatchMessage)
+    {
+        FileStream stream;
+        try
+        {
+            stream = new FileStream(
+                PositionsFilePath,
+                FileMode.Open,
+                FileAccess.Read,
+                FileShare.Read,
+                bufferSize: 4096,
+                FileOptions.SequentialScan);
+        }
+        catch (FileNotFoundException ex)
+        {
+            throw new FileNotFoundException(
+                $"物理编号 JSON 文件在提交前被删除：{PositionsFilePath}。",
+                PositionsFilePath,
+                ex);
+        }
+
+        try
+        {
+            using var buffer = new MemoryStream(expectedBytes.Length);
+            stream.CopyTo(buffer);
+
+            var actualBytes = buffer.GetBuffer().AsSpan(0, (int)buffer.Length);
+            if (!actualBytes.SequenceEqual(expectedBytes))
+            {
+                throw new InvalidDataException(mismatchMessage);
+            }
+
+            return stream;
+        }
+        catch
+        {
+            stream.Dispose();
+            throw;
+        }
+    }
+
+    private byte[] VerifyPersistedBaseState(
+        SqliteConnection connection,
+        SqliteTransaction transaction,
+        TopologyTree expectedTree)
+    {
+        var (persistedTree, baselineJsonBytes) = LoadTreeWithJsonBytes(
+            connection,
+            transaction,
+            DatabaseFilePath,
+            PositionsFilePath);
+
+        if (!HaveSameNodes(expectedTree, persistedTree))
+        {
+            throw new InvalidOperationException(
+                "当前项目实例状态已过期（磁盘上的拓扑数据已被其他实例或进程修改），请先调用 Reload() 重新加载后再执行写入。");
+        }
+
+        if (!HaveSamePositions(expectedTree, persistedTree))
+        {
+            throw new InvalidDataException(
+                "物理编号 JSON 文件中的物理编号与当前已加载状态不一致，可能已被外部修改，拒绝继续写入。");
+        }
+
+        return baselineJsonBytes;
+    }
+
+    private void ValidateSnapshotOriginAndVersion(ProjectState currentState, TopologyTree tree)
+    {
+        tree.Validate();
+
+        if (tree.Root.Id != currentState.Tree.Root.Id)
+        {
+            throw new InvalidOperationException(
+                $"禁止将其他项目的拓扑树保存到当前项目：当前项目 UUID 为 {currentState.Tree.Root.Id:D}，传入项目 UUID 为 {tree.Root.Id:D}。");
+        }
+
+        if (!_checkedOutSnapshots.TryGetValue(tree, out var origin))
+        {
+            throw new InvalidOperationException(
+                "禁止保存非当前项目实例签出的拓扑树，请先调用 SnapshotTree() 获取有效快照后再执行保存。");
+        }
+
+        if (origin.BaseVersion != currentState.Version)
+        {
+            throw new InvalidOperationException(
+                "传入的拓扑快照已过期，当前项目状态已发生变更，禁止使用过期快照覆盖已保存数据。");
+        }
+    }
+
+    private static void ValidateSnapshotImmutableAttributes(TopologyTree baseline, TopologyTree candidate)
+    {
+        foreach (var existingNode in baseline.Nodes)
+        {
+            if (!candidate.TryGetNode(existingNode.Id, out var candidateNode))
+            {
+                continue;
+            }
+
+            if (candidateNode.Type != existingNode.Type)
+            {
+                throw new InvalidOperationException(
+                    $"禁止修改已有节点 {existingNode.Id:D} 的节点类型：原类型 {existingNode.Type}，新类型 {candidateNode.Type}。");
+            }
+
+            if (candidateNode.ParentId != existingNode.ParentId)
+            {
+                throw new InvalidOperationException(
+                    $"当前阶段禁止移动已有节点 {existingNode.Id:D}：原父节点 {existingNode.ParentId?.ToString("D") ?? "null"}，新父节点 {candidateNode.ParentId?.ToString("D") ?? "null"}。");
+            }
+
+            if (existingNode.Type != NodeType.Project &&
+                baseline.GetPosition(existingNode.Id) != candidate.GetPosition(existingNode.Id))
+            {
+                throw new InvalidOperationException(
+                    $"禁止修改已有节点 {existingNode.Id:D} 的物理编号：原编号 {baseline.GetPosition(existingNode.Id)}，新编号 {candidate.GetPosition(existingNode.Id)}。");
+            }
+        }
+    }
+
+    private static bool HaveSameNodes(TopologyTree expected, TopologyTree actual)
+    {
+        if (expected.Root.Id != actual.Root.Id || expected.NodeCount != actual.NodeCount)
+        {
+            return false;
+        }
+
+        foreach (var expectedNode in expected.Nodes)
+        {
+            if (!actual.TryGetNode(expectedNode.Id, out var actualNode))
+            {
+                return false;
+            }
+
+            if (actualNode.ParentId != expectedNode.ParentId ||
+                actualNode.Type != expectedNode.Type ||
+                !TopologyTree.NameComparer.Equals(actualNode.Name, expectedNode.Name))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool HaveSamePositions(TopologyTree expected, TopologyTree actual)
+    {
+        if (expected.Positions.Count != actual.Positions.Count)
+        {
+            return false;
+        }
+
+        foreach (var pair in expected.Positions)
+        {
+            if (!actual.TryGetPosition(pair.Key, out var actualPosition) || actualPosition != pair.Value)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static TopologyTree LoadTree(string databaseFilePath, string positionsFilePath)
+    {
+        var nodes = SqliteTopologyStore.LoadNodes(databaseFilePath);
+        var (tree, _) = AssembleAndValidateTree(nodes, positionsFilePath);
+        return tree;
+    }
+
+    private static (TopologyTree Tree, byte[] RawJsonBytes) LoadTreeWithJsonBytes(
+        SqliteConnection connection,
+        SqliteTransaction transaction,
+        string databaseFilePath,
+        string positionsFilePath)
+    {
+        var nodes = SqliteTopologyStore.LoadNodes(connection, transaction, databaseFilePath);
+        return AssembleAndValidateTree(nodes, positionsFilePath);
+    }
+
+    private static (TopologyTree Tree, byte[] RawJsonBytes) AssembleAndValidateTree(
+        List<TopologyNode> nodes,
+        string positionsFilePath)
+    {
+        var (jsonProjectId, positions, rawJsonBytes) = PhysicalPositionFile.ReadAndValidateWithBytes(positionsFilePath);
+
+        var roots = nodes.Where(static n => n.Type == NodeType.Project).ToList();
+        if (roots.Count != 1)
+        {
+            throw new InvalidDataException($"项目数据库必须且只能包含一个 Project 根节点，当前数量：{roots.Count}。");
+        }
+
+        if (roots[0].Id != jsonProjectId)
+        {
+            throw new InvalidDataException(
+                $"项目数据库与物理编号 JSON 文件不匹配：数据库项目 UUID 为 {roots[0].Id:D}，JSON 中 projectId 为 {jsonProjectId:D}。");
+        }
+
+        try
+        {
+            return (TopologyTree.Restore(nodes, positions), rawJsonBytes);
+        }
+        catch (InvalidOperationException ex)
+        {
+            throw new InvalidDataException($"项目拓扑数据与物理编号映射校验失败：{ex.Message}", ex);
+        }
+    }
+
+    private static void ValidateFileNameSegment(string normalizedProjectName)
+    {
+        if (normalizedProjectName is "." or ".." || normalizedProjectName.EndsWith('.'))
+        {
+            throw new ArgumentException($"项目名称 \"{normalizedProjectName}\" 不能作为合法文件名使用。", nameof(normalizedProjectName));
+        }
+
+        var invalidChars = Path.GetInvalidFileNameChars();
+        if (normalizedProjectName.IndexOfAny(invalidChars) >= 0 ||
+            normalizedProjectName.Contains('/') ||
+            normalizedProjectName.Contains('\\') ||
+            normalizedProjectName.Contains(':'))
+        {
+            throw new ArgumentException($"项目名称 \"{normalizedProjectName}\" 包含非法文件名字符。", nameof(normalizedProjectName));
+        }
+
+        var dotIndex = normalizedProjectName.IndexOf('.');
+        var baseName = dotIndex >= 0 ? normalizedProjectName[..dotIndex] : normalizedProjectName;
+        if (WindowsReservedFileNames.Contains(baseName))
+        {
+            throw new ArgumentException($"项目名称 \"{normalizedProjectName}\" 为系统保留文件名，禁止使用。", nameof(normalizedProjectName));
+        }
+    }
+
+    private static void DisposeCollectingError<T>(ref T? disposable, ref List<Exception>? errors)
+        where T : class, IDisposable
+    {
+        if (disposable is null)
+        {
+            return;
+        }
+
+        try
+        {
+            disposable.Dispose();
+        }
+        catch (Exception ex)
+        {
+            errors ??= [];
+            errors.Add(ex);
+        }
+        finally
+        {
+            disposable = null;
+        }
+    }
+
+    private static void DisposeAfterCommit<T>(ref T? disposable, string resourceDescription)
+        where T : class, IDisposable
+    {
+        if (disposable is null)
+        {
+            return;
+        }
+
+        try
+        {
+            disposable.Dispose();
+        }
+        catch (Exception ex)
+        {
+            Trace.TraceWarning(
+                $"[SpiritualPivot] 事务已成功提交，但释放{resourceDescription}失败。原因：{ex}");
+        }
+        finally
+        {
+            disposable = null;
+        }
+    }
+
+    private static void DeleteFileIfExists(string? filePath, ref List<Exception>? errors)
+    {
+        if (filePath is null || !File.Exists(filePath))
+        {
+            return;
+        }
+
+        try
+        {
+            File.Delete(filePath);
+        }
+        catch (Exception ex)
+        {
+            errors ??= [];
+            errors.Add(ex);
+        }
+    }
+
+    private sealed record ProjectState(TopologyTree Tree, long Version);
+
+    private sealed record SnapshotOrigin(long BaseVersion);
+}

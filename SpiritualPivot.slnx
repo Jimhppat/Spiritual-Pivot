@@ -1,6 +1,7 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/SpiritualPivot.Kernel/SpiritualPivot.Kernel.csproj" />
+    <Project Path="src/SpiritualPivot.Persistence/SpiritualPivot.Persistence.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/SpiritualPivot.Kernel.Tests/SpiritualPivot.Kernel.Tests.csproj" />
