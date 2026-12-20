@@ -3,5 +3,46 @@
         x:Class="SpiritualPivot.Desktop.Views.MainWindow"
         Title="Spiritual Pivot"
         WindowState="Maximized"
-        Background="#F3F5F7">
+        Width="1040" Height="640"
+        MinWidth="480" MinHeight="240"
+        ExtendClientAreaToDecorationsHint="True"
+        ExtendClientAreaTitleBarHeightHint="48"
+        FontFamily="Microsoft YaHei UI"
+        Background="{StaticResource WorkspaceBrush}"
+        Foreground="{StaticResource PrimaryTextBrush}">
+  <Grid RowDefinitions="48,52,*,32">
+    <Border Grid.Row="0" x:Name="TitleBar"
+            WindowDecorationProperties.ElementRole="TitleBar"
+            Background="{StaticResource WorkspaceBrush}"
+            BorderBrush="{StaticResource DividerBrush}" BorderThickness="0,0,0,1">
+      <StackPanel Orientation="Horizontal" Spacing="12" Margin="20,0,0,0"
+                  VerticalAlignment="Center" IsHitTestVisible="False">
+        <Grid Width="56" Height="16">
+          <Rectangle Height="1" Fill="{StaticResource BrandBrush}" />
+          <Path Fill="{StaticResource BrandBrush}"
+                Data="M6,16 L16,0 h3 L9,16 Z M14,16 L24,0 h3 L17,16 Z
+                      M22,16 L32,0 h3 L25,16 Z M30,16 L40,0 h3 L33,16 Z
+                      M38,16 L48,0 h3 L41,16 Z" />
+        </Grid>
+        <TextBlock Text="{Binding $parent[Window].Title}" VerticalAlignment="Center"
+                   FontFamily="Segoe UI" FontSize="18" FontWeight="Bold" />
+        <Rectangle Width="1" Height="16" Fill="{StaticResource DividerBrush}" />
+        <TextBlock Text="老化测试平台" FontSize="14" LetterSpacing="1"
+                   VerticalAlignment="Center" Foreground="{StaticResource SecondaryTextBrush}" />
+      </StackPanel>
+    </Border>
+
+    <Border Grid.Row="1" x:Name="ControlBar"
+            Background="{StaticResource SurfaceBrush}"
+            BorderBrush="{StaticResource DividerBrush}" BorderThickness="0,0,0,1" />
+
+    <Grid Grid.Row="2" x:Name="MainContent" />
+
+    <Border Grid.Row="3" x:Name="InfoBar" Padding="20,0"
+            Background="{StaticResource SurfaceBrush}"
+            BorderBrush="{StaticResource DividerBrush}" BorderThickness="0,1,0,0">
+      <TextBlock Text="未打开项目" FontSize="13" VerticalAlignment="Center"
+                 Foreground="{StaticResource SecondaryTextBrush}" />
+    </Border>
+  </Grid>
 </Window>

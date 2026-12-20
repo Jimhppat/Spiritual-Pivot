@@ -2,7 +2,21 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              x:Class="SpiritualPivot.Desktop.App"
              RequestedThemeVariant="Light">
+  <Application.Resources>
+    <SolidColorBrush x:Key="WorkspaceBrush" Color="#F5F5F3" />
+    <SolidColorBrush x:Key="SurfaceBrush" Color="#FFFFFF" />
+    <SolidColorBrush x:Key="DividerBrush" Color="#D9DCDF" />
+    <SolidColorBrush x:Key="SecondaryTextBrush" Color="#686D73" />
+    <SolidColorBrush x:Key="PrimaryTextBrush" Color="#151617" />
+    <Color x:Key="BrandColor">#244BEE</Color>
+    <SolidColorBrush x:Key="BrandBrush" Color="{StaticResource BrandColor}" />
+  </Application.Resources>
+
   <Application.Styles>
-    <FluentTheme />
+    <FluentTheme>
+      <FluentTheme.Palettes>
+        <ColorPaletteResources x:Key="Light" Accent="{StaticResource BrandColor}" />
+      </FluentTheme.Palettes>
+    </FluentTheme>
   </Application.Styles>
 </Application>
