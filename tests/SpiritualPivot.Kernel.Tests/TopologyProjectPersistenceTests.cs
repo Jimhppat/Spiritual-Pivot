@@ -240,6 +240,35 @@ public sealed class TopologyProjectPersistenceTests : IDisposable
     }
 
     [Fact]
+    public void TryOpen_InvalidFiles_ReturnsReasonAndAllowsOpeningValidProjectAfterwards()
+    {
+        var missing = Path.Combine(_tempRoot, "不存在.db");
+        Assert.False(TopologyProject.TryOpen(missing, out var project, out var reason));
+        Assert.Null(project);
+        Assert.Contains("未找到项目数据库", reason);
+        Assert.False(File.Exists(missing));
+
+        var invalid = Path.Combine(_tempRoot, "无效.db");
+        File.WriteAllText(invalid, "not SQLite");
+        Assert.False(TopologyProject.TryOpen(invalid, out project, out reason));
+        Assert.Null(project);
+        Assert.Contains("SQLite", reason);
+
+        var valid = TopologyProject.Create(_tempRoot, "正常项目");
+        var json = File.ReadAllBytes(valid.PositionsFilePath);
+        File.WriteAllText(valid.PositionsFilePath, "{");
+        Assert.False(TopologyProject.TryOpen(valid.DatabaseFilePath, out project, out reason));
+        Assert.Null(project);
+        Assert.Contains("物理编号 JSON", reason);
+        Assert.Equal("{", File.ReadAllText(valid.PositionsFilePath));
+
+        File.WriteAllBytes(valid.PositionsFilePath, json);
+        Assert.True(TopologyProject.TryOpen(valid.DatabaseFilePath, out project, out reason));
+        Assert.Null(reason);
+        Assert.Equal(valid.Root.Id, project.Root.Id);
+    }
+
+    [Fact]
     public void Open_InvalidDatabaseFileOrSchema_IsRejected()
     {
         // 1. 数据库文件不存在
@@ -259,6 +288,8 @@ public sealed class TopologyProjectPersistenceTests : IDisposable
             conn.Execute("CREATE TABLE OtherTable (Id TEXT PRIMARY KEY);");
         }
         File.WriteAllText(TopologyProject.GetPositionsFilePath(missingTableDb), "{}");
+        Assert.False(TopologyProject.TryOpen(missingTableDb, out _, out var reason));
+        Assert.Contains("缺少必需的数据表 TopologyNodes", reason);
         Assert.Throws<InvalidDataException>(() => TopologyProject.Open(missingTableDb));
     }
 
@@ -288,6 +319,11 @@ public sealed class TopologyProjectPersistenceTests : IDisposable
                 """);
             actualCount = conn.ExecuteScalar<int>("SELECT COUNT(*) FROM pragma_table_info('TopologyNodes');");
         }
+
+        Assert.False(TopologyProject.TryOpen(path, out var project, out var reason));
+        Assert.Null(project);
+        Assert.Contains(expectedError, reason);
+        Assert.False(File.Exists(TopologyProject.GetPositionsFilePath(path)));
 
         var error = Assert.Throws<InvalidDataException>(() => TopologyProject.Open(path));
         Assert.Contains(expectedError, error.Message);

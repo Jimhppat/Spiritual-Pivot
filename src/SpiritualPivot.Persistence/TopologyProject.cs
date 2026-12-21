@@ -144,7 +144,33 @@ public sealed class TopologyProject : ITopologyProject
     /// <summary>
     /// 打开已有项目，校验 SQLite 结构、物理编号 JSON 文件及两者的一致性后恢复拓扑树。
     /// </summary>
-    public static TopologyProject Open(string databaseFilePath)
+    public static TopologyProject Open(string databaseFilePath) =>
+        OpenCore(databaseFilePath, out var error) ?? throw error!.ToException();
+
+    /// <summary>
+    /// 打开用户选择的项目。结构不兼容时直接返回原因，避免把正常的版本校验失败抛到后台任务。
+    /// </summary>
+    public static bool TryOpen(
+        string databaseFilePath,
+        [NotNullWhen(true)] out TopologyProject? project,
+        [NotNullWhen(false)] out string? error)
+    {
+        try
+        {
+            project = OpenCore(databaseFilePath, out var schemaError);
+            error = schemaError?.Message;
+            return project is not null;
+        }
+        catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException
+                                   or TimeoutException or SqliteException or System.Data.DataException or ArgumentException)
+        {
+            project = null;
+            error = ex.Message;
+            return false;
+        }
+    }
+
+    private static TopologyProject? OpenCore(string databaseFilePath, out SqliteTopologyStore.SchemaError? error)
     {
         if (string.IsNullOrWhiteSpace(databaseFilePath))
         {
@@ -160,8 +186,8 @@ public sealed class TopologyProject : ITopologyProject
         var positionsFilePath = PhysicalPositionFile.GetCompanionPath(fullDbPath);
 
         using var accessLock = ProjectAccessLock.Acquire(fullDbPath);
-        var tree = LoadTree(fullDbPath, positionsFilePath);
-        return new TopologyProject(fullDbPath, positionsFilePath, tree);
+        var tree = TryLoadTree(fullDbPath, positionsFilePath, out error);
+        return tree is null ? null : new TopologyProject(fullDbPath, positionsFilePath, tree);
     }
 
     public TopologyNode GetNode(Guid nodeId) => CurrentTree.GetNode(nodeId);
@@ -274,7 +300,7 @@ public sealed class TopologyProject : ITopologyProject
     {
         using var accessLock = ProjectAccessLock.Acquire(DatabaseFilePath);
         var currentState = Volatile.Read(ref _state);
-        var reloaded = LoadTree(DatabaseFilePath, PositionsFilePath);
+        var reloaded = TryLoadTree(DatabaseFilePath, PositionsFilePath, out var error) ?? throw error!.ToException();
         Volatile.Write(ref _state, new ProjectState(reloaded, currentState.Version + 1));
     }
 
@@ -574,9 +600,11 @@ public sealed class TopologyProject : ITopologyProject
         return true;
     }
 
-    private static TopologyTree LoadTree(string databaseFilePath, string positionsFilePath)
+    private static TopologyTree? TryLoadTree(
+        string databaseFilePath, string positionsFilePath, out SqliteTopologyStore.SchemaError? error)
     {
-        var nodes = SqliteTopologyStore.LoadNodes(databaseFilePath);
+        var nodes = SqliteTopologyStore.TryLoadNodes(databaseFilePath, out error);
+        if (nodes is null) return null;
         var (tree, _) = AssembleAndValidateTree(nodes, positionsFilePath);
         return tree;
     }

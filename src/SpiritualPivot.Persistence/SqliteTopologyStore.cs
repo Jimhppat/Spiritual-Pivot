@@ -19,6 +19,11 @@ internal static class SqliteTopologyStore
 
     private sealed record ColumnDefinition(string Name, string Type, bool NotNull = true, bool PrimaryKey = false);
 
+    internal sealed record SchemaError(string Message, string Details = "")
+    {
+        public InvalidDataException ToException() => new(Message + Details);
+    }
+
     private static readonly ColumnDefinition[] ExpectedColumns =
     [
         new(nameof(TopologyNodeRow.Id), "TEXT", PrimaryKey: true),
@@ -207,12 +212,12 @@ internal static class SqliteTopologyStore
     /// <summary>
     /// 校验数据库结构合法性并加载全部拓扑节点，识别非法表结构、外键破坏或损坏的节点记录。
     /// </summary>
-    public static List<TopologyNode> LoadNodes(string databaseFilePath)
+    public static List<TopologyNode>? TryLoadNodes(string databaseFilePath, out SchemaError? error)
     {
         try
         {
             using var connection = OpenConnection(databaseFilePath, SqliteOpenMode.ReadOnly);
-            return LoadNodes(connection, transaction: null, databaseFilePath);
+            return TryLoadNodes(connection, transaction: null, databaseFilePath, out error);
         }
         catch (SqliteException ex) when (ex.SqliteErrorCode is SqliteCorruptErrorCode or SqliteNotADatabaseErrorCode)
         {
@@ -226,11 +231,19 @@ internal static class SqliteTopologyStore
     public static List<TopologyNode> LoadNodes(
         SqliteConnection connection,
         SqliteTransaction? transaction,
-        string databaseFilePath)
+        string databaseFilePath) =>
+        TryLoadNodes(connection, transaction, databaseFilePath, out var error) ?? throw error!.ToException();
+
+    private static List<TopologyNode>? TryLoadNodes(
+        SqliteConnection connection,
+        SqliteTransaction? transaction,
+        string databaseFilePath,
+        out SchemaError? error)
     {
         try
         {
-            ValidateSchema(connection, transaction);
+            error = GetSchemaError(connection, transaction);
+            if (error is not null) return null;
 
             var rows = connection.Query<TopologyNodeRow>(SelectAllNodesSql, transaction: transaction);
             var nodes = new List<TopologyNode>();
@@ -267,7 +280,7 @@ internal static class SqliteTopologyStore
         }
     }
 
-    private static void ValidateSchema(SqliteConnection connection, SqliteTransaction? transaction)
+    private static SchemaError? GetSchemaError(SqliteConnection connection, SqliteTransaction? transaction)
     {
         var tableExists = connection.ExecuteScalar<long>(
             "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = @TableName;",
@@ -276,7 +289,7 @@ internal static class SqliteTopologyStore
 
         if (tableExists != 1)
         {
-            throw new InvalidDataException($"数据库缺少必需的数据表 {TableName}。");
+            return new($"数据库缺少必需的数据表 {TableName}。");
         }
 
         var columns = connection.Query<TableColumnInfo>("PRAGMA table_info(TopologyNodes);", transaction: transaction)
@@ -287,16 +300,17 @@ internal static class SqliteTopologyStore
             var expectedNames = ExpectedColumns.Select(static c => c.Name).ToArray();
             var missing = string.Join(", ", expectedNames.Except(columns.Keys, columns.Comparer));
             var extra = string.Join(", ", columns.Keys.Except(expectedNames, columns.Comparer));
-            throw new InvalidDataException(
-                $"项目数据库结构与当前版本不兼容。数据表 {TableName} 期望 {ExpectedColumns.Length} 列" +
-                $"（{string.Join(", ", expectedNames)}），实际 {columns.Count} 列。" +
+            return new(
+                "项目数据库结构与当前版本不兼容。" +
                 (missing.Length > 0 ? $"缺少必需列 {missing}。" : string.Empty) +
-                (extra.Length > 0 ? $"多余列 {extra}。" : string.Empty));
+                (extra.Length > 0 ? $"多余列 {extra}。" : string.Empty),
+                $"数据表 {TableName} 期望 {ExpectedColumns.Length} 列" +
+                $"（{string.Join(", ", expectedNames)}），实际 {columns.Count} 列。");
         }
 
         foreach (var expected in ExpectedColumns)
         {
-            ValidateColumn(columns, expected);
+            if (GetColumnError(columns, expected) is { } error) return error;
         }
 
         var foreignKeys = connection.Query<ForeignKeyInfo>("PRAGMA foreign_key_list(TopologyNodes);", transaction: transaction).ToList();
@@ -308,14 +322,13 @@ internal static class SqliteTopologyStore
 
         if (!hasCascadeSelfFk)
         {
-            throw new InvalidDataException(
-                $"数据表 {TableName} 缺少指向自身的 ParentId -> Id ON DELETE CASCADE 外键约束。");
+            return new($"数据表 {TableName} 缺少指向自身的 ParentId -> Id ON DELETE CASCADE 外键约束。");
         }
 
         var fkViolations = connection.Query("PRAGMA foreign_key_check(TopologyNodes);", transaction: transaction).Any();
         if (fkViolations)
         {
-            throw new InvalidDataException($"数据表 {TableName} 存在违反外键完整性的损坏数据。");
+            return new($"数据表 {TableName} 存在违反外键完整性的损坏数据。");
         }
 
         var indexes = connection.Query<IndexInfo>("PRAGMA index_list(TopologyNodes);", transaction: transaction)
@@ -323,39 +336,42 @@ internal static class SqliteTopologyStore
 
         if (!indexes.TryGetValue(SiblingNameUniqueIndex, out var siblingIndex) || siblingIndex.Unique != 1)
         {
-            throw new InvalidDataException($"数据表 {TableName} 缺少同父级名称唯一索引 {SiblingNameUniqueIndex}。");
+            return new($"数据表 {TableName} 缺少同父级名称唯一索引 {SiblingNameUniqueIndex}。");
         }
 
         if (!indexes.TryGetValue(SingleRootUniqueIndex, out var rootIndex) || rootIndex.Unique != 1)
         {
-            throw new InvalidDataException($"数据表 {TableName} 缺少单根节点唯一索引 {SingleRootUniqueIndex}。");
+            return new($"数据表 {TableName} 缺少单根节点唯一索引 {SingleRootUniqueIndex}。");
         }
+
+        return null;
     }
 
-    private static void ValidateColumn(Dictionary<string, TableColumnInfo> columns, ColumnDefinition expected)
+    private static SchemaError? GetColumnError(Dictionary<string, TableColumnInfo> columns, ColumnDefinition expected)
     {
         if (!columns.TryGetValue(expected.Name, out var column))
         {
-            throw new InvalidDataException($"数据表 {TableName} 缺少必需列 {expected.Name}。");
+            return new($"数据表 {TableName} 缺少必需列 {expected.Name}。");
         }
 
         if (!string.Equals(column.Type, expected.Type, StringComparison.OrdinalIgnoreCase))
         {
-            throw new InvalidDataException(
-                $"数据表 {TableName} 列 {expected.Name} 类型非法：期望 {expected.Type}，实际 {column.Type}。");
+            return new($"数据表 {TableName} 列 {expected.Name} 类型非法：期望 {expected.Type}，实际 {column.Type}。");
         }
 
         var actualNotNull = column.NotNull != 0;
         if (actualNotNull != expected.NotNull)
         {
-            throw new InvalidDataException($"数据表 {TableName} 列 {expected.Name} 的 NOT NULL 约束不符合规范。");
+            return new($"数据表 {TableName} 列 {expected.Name} 的 NOT NULL 约束不符合规范。");
         }
 
         var actualPk = column.Pk != 0;
         if (actualPk != expected.PrimaryKey)
         {
-            throw new InvalidDataException($"数据表 {TableName} 列 {expected.Name} 的主键约束不符合规范。");
+            return new($"数据表 {TableName} 列 {expected.Name} 的主键约束不符合规范。");
         }
+
+        return null;
     }
 
     /// <summary>
