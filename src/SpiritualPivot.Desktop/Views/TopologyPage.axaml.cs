@@ -18,12 +18,12 @@ public partial class TopologyPage : ContentPage
     private async void OnNewProjectClick(object? sender, RoutedEventArgs e)
     {
         var directory = Owner.ProjectDirectory;
-        var name = await ProjectDialog.GetProjectNameAsync(Owner, directory);
-        if (name is null || !await CanLeaveProjectAsync(Owner)) return;
+        var setup = await NewProjectDialog.ShowAsync(Owner);
+        if (setup is null || !await CanLeaveProjectAsync(Owner)) return;
         Owner.ProjectError.Dismiss();
         try
         {
-            await ViewModel.LoadAsync(() => TopologyProject.Create(directory, name));
+            await ViewModel.LoadAsync(() => TopologyProject.Create(directory, setup.Name, setup.Plan));
         }
         catch (Exception ex)
         {

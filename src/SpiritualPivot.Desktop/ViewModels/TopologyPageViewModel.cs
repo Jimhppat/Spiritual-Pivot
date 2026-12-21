@@ -124,9 +124,22 @@ public sealed class TopologyPageViewModel : INotifyPropertyChanged
         IsBusy = true;
         try
         {
-            await Task.Run(() => editor.GenerateRegularTopology(plan, cancellationToken), cancellationToken);
-            var root = Roots.Single();
-            root.RefreshChildren();
+            var project = Project ?? throw new InvalidOperationException("当前没有打开项目。");
+            await Task.Run(() =>
+            {
+                editor.GenerateRegularTopology(plan, cancellationToken);
+                editor.Save();
+            }, cancellationToken);
+
+            // 生成与保存是一个用户动作。提交后重新签出快照，界面不再保留未保存状态。
+            _editor = await Task.Run(() => new TopologyEditor(project));
+            var root = new TopologyNodeViewModel(_editor.Root, id => _editor.GetChildren(id))
+            {
+                IsExpanded = true
+            };
+            Roots = [root];
+            Notify(nameof(Roots), nameof(HasUnsavedChanges), nameof(CanSave),
+                nameof(CanGenerateTopology), nameof(Status));
             SelectedNode = root;
             CountText = CurrentCount.ToString();
             Notify(nameof(CurrentCount));

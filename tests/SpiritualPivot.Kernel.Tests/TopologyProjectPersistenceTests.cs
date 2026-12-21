@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Dapper;
 using Microsoft.Data.Sqlite;
+using SpiritualPivot.Application.Topology;
 using SpiritualPivot.Kernel.Topology;
 using SpiritualPivot.Persistence;
 using Xunit;
@@ -27,6 +28,25 @@ public sealed class TopologyProjectPersistenceTests : IDisposable
         {
             Directory.Delete(_tempRoot, recursive: true);
         }
+    }
+
+    [Fact]
+    public void Create_WithRegularTopology_PersistsCompleteTreeImmediately()
+    {
+        var plan = new RegularTopologyPlan(2, 2, 3, 2, 2);
+        var project = TopologyProject.Create(_tempRoot, "创建即生成", plan);
+
+        Assert.Equal(plan.NodeCount + 1, project.NodeCount);
+        Assert.Equal(plan.NodeCount, project.Positions.Count);
+        Assert.Equal(2, project.GetChildren(project.Root.Id).Count);
+
+        var reopened = TopologyProject.Open(project.DatabaseFilePath);
+        Assert.Equal(project.NodeCount, reopened.NodeCount);
+        Assert.Equal(project.Root.Id, reopened.Root.Id);
+        Assert.Equal(plan.NodeCount, reopened.Positions.Count);
+        Assert.Equal(2, reopened.GetChildren(reopened.Root.Id).Count);
+        Assert.All(reopened.GetChildren(reopened.Root.Id), cabinet =>
+            Assert.Equal(2, reopened.GetChildren(cabinet.Id).Count));
     }
 
     [Fact]

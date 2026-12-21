@@ -1,0 +1,60 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:SpiritualPivot.Desktop.ViewModels"
+        x:Class="SpiritualPivot.Desktop.Views.NewProjectDialog"
+        x:DataType="vm:NewProjectViewModel" x:CompileBindings="True"
+        Title="新建项目" Width="512" SizeToContent="Height" CanResize="False"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False" FontFamily="Microsoft YaHei UI"
+        Background="{StaticResource SurfaceBrush}" Foreground="{StaticResource PrimaryTextBrush}">
+  <Border BorderBrush="{StaticResource InkBrush}" BorderThickness="2.5">
+    <Grid RowDefinitions="*,Auto">
+      <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+        <StackPanel Margin="24,20" Spacing="16">
+          <TextBox x:Name="ProjectName" Text="{Binding ProjectName, Mode=TwoWay}"
+                   PlaceholderText="项目名称" Height="38" VerticalContentAlignment="Center"
+                   AutomationProperties.Name="项目名称" />
+          <StackPanel Spacing="4">
+            <Grid ColumnDefinitions="*,112,144" Height="34" Background="{StaticResource InkBrush}">
+              <TextBlock Text="层级" Margin="10,0" VerticalAlignment="Center" FontWeight="Bold" Foreground="#FFFFFF" />
+              <TextBlock Grid.Column="1" Text="每级数量" HorizontalAlignment="Center" VerticalAlignment="Center"
+                         FontWeight="Bold" Foreground="#FFFFFF" />
+              <TextBlock Grid.Column="2" Text="本级合计" Margin="0,0,10,0" HorizontalAlignment="Right"
+                         VerticalAlignment="Center" FontWeight="Bold" Foreground="#FFFFFF" />
+            </Grid>
+            <ItemsControl ItemsSource="{Binding Levels}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:RegularTopologyViewModel+Level">
+                  <Grid ColumnDefinitions="*,112,144" Height="52">
+                    <TextBlock Text="{Binding Label}" Margin="10,0" FontWeight="Bold" VerticalAlignment="Center" />
+                    <TextBox Grid.Column="1" Text="{Binding Input, Mode=TwoWay}"
+                             AutomationProperties.Name="{Binding Label}" GotFocus="OnQuantityFocus"
+                             Height="36" VerticalContentAlignment="Center" TextAlignment="Center" FontWeight="Bold" />
+                    <TextBlock Grid.Column="2" Text="{Binding Total}" Margin="0,0,10,0" HorizontalAlignment="Right"
+                               VerticalAlignment="Center" FontFamily="Bahnschrift, Consolas" FontWeight="ExtraBold" />
+                  </Grid>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+          <Border Background="{StaticResource WorkspaceBrush}" BorderBrush="{StaticResource InkBrush}"
+                  BorderThickness="2">
+            <Grid ColumnDefinitions="4,*">
+              <Rectangle Fill="{StaticResource SignalBrush}" />
+              <TextBlock Grid.Column="1" Margin="14,12" Text="{Binding Summary}"
+                         TextWrapping="Wrap" FontWeight="ExtraBold" />
+            </Grid>
+          </Border>
+        </StackPanel>
+      </ScrollViewer>
+      <Border Grid.Row="1" Background="{StaticResource DeckBrush}" BorderBrush="{StaticResource InkBrush}"
+              BorderThickness="0,2.5,0,0" Padding="24,16">
+        <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="12">
+          <Button Grid.Column="1" x:Name="Cancel" Classes="projectAction" Content="取消"
+                  IsCancel="True" Click="OnCancelClick" MinWidth="88" />
+          <Button Grid.Column="2" x:Name="Create" Classes="projectAction accent" Content="创建项目"
+                  IsDefault="True" IsEnabled="{Binding CanCreate}" Click="OnCreateClick" MinWidth="104" />
+        </Grid>
+      </Border>
+    </Grid>
+  </Border>
+</Window>

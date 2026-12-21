@@ -47,11 +47,11 @@
       <Border Grid.Row="1" Background="{StaticResource DeckBrush}" BorderBrush="{StaticResource InkBrush}"
               BorderThickness="0,2.5,0,0" Padding="24,16">
         <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="12">
-          <TextBlock x:Name="Progress" IsVisible="False" Text="正在生成拓扑…" VerticalAlignment="Center"
+          <TextBlock x:Name="Progress" IsVisible="False" Text="正在生成并保存拓扑…" VerticalAlignment="Center"
                      FontWeight="Bold" Foreground="{StaticResource SecondaryTextBrush}" />
           <Button Grid.Column="1" x:Name="Cancel" Classes="projectAction" Content="取消"
                   IsCancel="True" Click="OnCancelClick" MinWidth="88" />
-          <Button Grid.Column="2" x:Name="Generate" Classes="projectAction accent" Content="生成拓扑"
+          <Button Grid.Column="2" x:Name="Generate" Classes="projectAction accent" Content="生成并保存"
                   IsDefault="True" IsEnabled="{Binding CanGenerate}" Click="OnGenerateClick" MinWidth="104" />
         </Grid>
       </Border>

@@ -60,12 +60,31 @@ public sealed class TopologyProject : ITopologyProject
     /// </summary>
     public static TopologyProject Create(string projectDirectory, string projectName)
     {
-        if (string.IsNullOrWhiteSpace(projectDirectory))
-        {
-            throw new ArgumentException("项目存放目录不能为空或纯空白。", nameof(projectDirectory));
-        }
+        ValidateProjectDirectory(projectDirectory);
+        return CreateCore(projectDirectory, TopologyTree.CreateProject(projectName));
+    }
+
+    /// <summary>
+    /// 创建并立即持久化标准五级拓扑。项目文件发布前会在内存中完成整棵树的构建，
+    /// 因此创建成功后 SQLite、物理编号 JSON 与返回的项目状态天然一致。
+    /// </summary>
+    public static TopologyProject Create(
+        string projectDirectory,
+        string projectName,
+        RegularTopologyPlan plan)
+    {
+        ArgumentNullException.ThrowIfNull(plan);
+        ValidateProjectDirectory(projectDirectory);
 
         var tree = TopologyTree.CreateProject(projectName);
+        PopulateRegularTopology(tree, plan);
+        return CreateCore(projectDirectory, tree);
+    }
+
+    private static TopologyProject CreateCore(string projectDirectory, TopologyTree tree)
+    {
+        ValidateProjectDirectory(projectDirectory);
+
         ValidateFileNameSegment(tree.Root.Name);
 
         var fullDirectory = Path.GetFullPath(projectDirectory);
@@ -93,7 +112,7 @@ public sealed class TopologyProject : ITopologyProject
         {
             connection = SqliteTopologyStore.OpenConnection(tempDbPath, SqliteOpenMode.ReadWriteCreate);
             transaction = SqliteTopologyStore.BeginImmediateTransaction(connection);
-            SqliteTopologyStore.InitializeDatabase(connection, transaction, tree.Root);
+            SqliteTopologyStore.InitializeDatabase(connection, transaction, tree);
             transaction.Commit();
 
             transaction.Dispose();
@@ -138,6 +157,51 @@ public sealed class TopologyProject : ITopologyProject
             }
 
             throw;
+        }
+    }
+
+    private static void ValidateProjectDirectory(string projectDirectory)
+    {
+        if (string.IsNullOrWhiteSpace(projectDirectory))
+        {
+            throw new ArgumentException("项目存放目录不能为空或纯空白。", nameof(projectDirectory));
+        }
+    }
+
+    private static void PopulateRegularTopology(TopologyTree tree, RegularTopologyPlan plan)
+    {
+        if (!plan.FitsInMemory)
+        {
+            throw new InvalidOperationException("预计节点数超出当前可用内存，请减少数量。");
+        }
+
+        Populate(tree.Root.Id, 0);
+
+        void Populate(Guid parentId, int level)
+        {
+            var parent = tree.GetNode(parentId);
+            var count = plan.Counts[level];
+            var childType = TopologyTree.GetAllowedChildType(parent.Type)
+                ?? throw new InvalidOperationException("标准拓扑不能继续向最低层级添加节点。");
+            var prefix = childType switch
+            {
+                NodeType.Cabinet => "柜体",
+                NodeType.Layer => "层",
+                NodeType.Slot => "槽位",
+                NodeType.Fixture => "治具",
+                NodeType.ProductPosition => "产品位",
+                _ => throw new ArgumentOutOfRangeException(nameof(childType), childType,
+                    $"不支持为节点类型 {childType} 生成默认名称。")
+            };
+
+            for (var i = 1; i <= count; i++)
+            {
+                var child = tree.AddNode(parentId, childType, $"{prefix}{i:D2}");
+                if (level + 1 < plan.Counts.Count)
+                {
+                    Populate(child.Id, level + 1);
+                }
+            }
         }
     }
 

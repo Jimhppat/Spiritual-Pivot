@@ -129,10 +129,22 @@ internal static class SqliteTopologyStore
     public static void InitializeDatabase(
         SqliteConnection connection,
         SqliteTransaction transaction,
-        TopologyNode root)
+        TopologyTree tree)
     {
         connection.Execute(CreateSchemaSql, transaction: transaction);
-        InsertNode(connection, transaction, root);
+
+        // 按层级广度优先顺序插入，保证父节点总是先于子节点写入以满足外键约束。
+        var queue = new Queue<TopologyNode>();
+        queue.Enqueue(tree.Root);
+        while (queue.Count > 0)
+        {
+            var current = queue.Dequeue();
+            InsertNode(connection, transaction, current);
+            foreach (var child in tree.GetChildren(current.Id))
+            {
+                queue.Enqueue(child);
+            }
+        }
     }
 
     public static void InsertNode(
