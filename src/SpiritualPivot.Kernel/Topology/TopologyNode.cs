@@ -1,11 +1,11 @@
 namespace SpiritualPivot.Kernel.Topology;
 
 /// <summary>
-/// 拓扑节点统一模型。仅包含核心身份、名称、类型与父节点引用，状态修改由 <see cref="TopologyTree"/> 统一控制。
+/// 拓扑节点统一模型。包含核心身份、名称、类型、父节点引用与条码数量配置，状态修改由 <see cref="TopologyTree"/> 统一控制。
 /// </summary>
 public sealed class TopologyNode
 {
-    public TopologyNode(Guid id, string name, NodeType type, Guid? parentId)
+    public TopologyNode(Guid id, string name, NodeType type, Guid? parentId, int barcodeCount = 0)
     {
         TopologyTree.ValidateNodeId(id, nameof(id));
 
@@ -38,10 +38,13 @@ public sealed class TopologyNode
             }
         }
 
+        TopologyTree.ValidateBarcodeCount(type, barcodeCount, nameof(barcodeCount));
+
         Id = id;
         Name = normalizedName;
         Type = type;
         ParentId = parentId;
+        BarcodeCount = barcodeCount;
     }
 
     public Guid Id { get; }
@@ -52,10 +55,20 @@ public sealed class TopologyNode
 
     public Guid? ParentId { get; }
 
+    /// <summary>
+    /// 该节点需要扫描的 SN 条码数量（0..<see cref="TopologyTree.MaxBarcodesPerNode"/>）；Project 恒为 0，0 表示不扫码。
+    /// </summary>
+    public int BarcodeCount { get; private set; }
+
     internal void SetName(string normalizedName)
     {
         Name = normalizedName;
     }
 
-    internal TopologyNode Clone() => new(Id, Name, Type, ParentId);
+    internal void SetBarcodeCount(int barcodeCount)
+    {
+        BarcodeCount = barcodeCount;
+    }
+
+    internal TopologyNode Clone() => new(Id, Name, Type, ParentId, BarcodeCount);
 }

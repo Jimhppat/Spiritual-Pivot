@@ -60,6 +60,17 @@
             <TextBlock Text="{Binding SelectedNode.TypeName}" />
           </StackPanel>
           <Border Height="1" Background="{StaticResource DividerBrush}" Margin="0,4" />
+          <StackPanel IsVisible="{Binding CanConfigureBarcodes}" Spacing="12">
+            <TextBlock Text="条码数量" FontWeight="SemiBold" />
+            <NumericUpDown x:Name="BarcodeCount" Value="{Binding CurrentBarcodeCount, Mode=OneWay}"
+                           Text="{Binding BarcodeText, Mode=TwoWay}"
+                           Minimum="0" Maximum="{Binding MaximumBarcodeCount}" Increment="1" ParsingNumberStyle="Integer"
+                           VerticalContentAlignment="Center" Width="120" Height="36" HorizontalAlignment="Left"
+                           AutomationProperties.Name="节点条码数量" />
+            <TextBlock Text="{Binding MaximumBarcodeCount, StringFormat='本节点需扫描的 SN 条码数量，0 表示不扫码，上限 {0}'}"
+                       TextWrapping="Wrap" Foreground="{StaticResource SecondaryTextBrush}" />
+          </StackPanel>
+          <Border Height="1" Background="{StaticResource DividerBrush}" Margin="0,4" IsVisible="{Binding CanConfigureBarcodes}" />
           <StackPanel IsVisible="{Binding CanConfigure}" Spacing="12">
             <TextBlock Text="{Binding SelectedNode.ChildTypeName, StringFormat='{}{0}数量'}" FontWeight="SemiBold" />
             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12" MaxWidth="304" HorizontalAlignment="Left">

@@ -86,6 +86,22 @@ public sealed class TopologyEditor
     }
 
     /// <summary>
+    /// 设置节点需要扫描的条码数量（0..64），与子节点数量修改一起在 <see cref="Save"/> 时统一持久化。
+    /// </summary>
+    public void SetBarcodeCount(Guid nodeId, int barcodeCount)
+    {
+        EnsureSessionEditable();
+
+        if (_snapshot.GetNode(nodeId).BarcodeCount == barcodeCount)
+        {
+            return;
+        }
+
+        _snapshot.SetBarcodeCount(nodeId, barcodeCount);
+        _hasChanges = true;
+    }
+
+    /// <summary>
     /// 提交当前编辑会话：存在修改时将原始签出快照交由持久化层一次性保存，无修改时不触发持久化，成功后结束当前编辑会话。
     /// </summary>
     public void Save()

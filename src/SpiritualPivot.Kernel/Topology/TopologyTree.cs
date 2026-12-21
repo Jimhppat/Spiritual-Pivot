@@ -24,6 +24,11 @@ public sealed class TopologyTree
     public const int MaxPosition = MaxChildrenPerNode;
 
     /// <summary>
+    /// 单个节点允许配置的 SN 条码数量上限（范围 0..64）。
+    /// </summary>
+    public const int MaxBarcodesPerNode = 64;
+
+    /// <summary>
     /// 节点名称比较规则：采用区分大小写的 Ordinal 比较，与 SQLite 默认 BINARY 排序规则一致。
     /// </summary>
     public static readonly StringComparison NameComparison = StringComparison.Ordinal;
@@ -104,6 +109,25 @@ public sealed class TopologyTree
         id != Guid.Empty &&
         id.Version == 7 &&
         id.Variant is >= 8 and <= 11;
+
+    /// <summary>
+    /// 校验条码数量：范围 0..<see cref="MaxBarcodesPerNode"/>，Project 逻辑节点必须为 0。
+    /// </summary>
+    public static void ValidateBarcodeCount(NodeType type, int barcodeCount, string paramName = "barcodeCount")
+    {
+        if (barcodeCount < 0 || barcodeCount > MaxBarcodesPerNode)
+        {
+            throw new ArgumentOutOfRangeException(
+                paramName,
+                barcodeCount,
+                $"条码数量必须在 0..{MaxBarcodesPerNode} 范围内。");
+        }
+
+        if (type == NodeType.Project && barcodeCount != 0)
+        {
+            throw new ArgumentException("Project 为逻辑节点，不允许配置条码数量。", paramName);
+        }
+    }
 
     internal static void ValidateNodeId(Guid id, string paramName)
     {
@@ -336,6 +360,43 @@ public sealed class TopologyTree
     }
 
     /// <summary>
+    /// 设置节点需要扫描的条码数量（0..<see cref="MaxBarcodesPerNode"/>），Project 根节点不允许设置。
+    /// </summary>
+    public void SetBarcodeCount(Guid nodeId, int barcodeCount)
+    {
+        var node = GetNode(nodeId);
+        ValidateBarcodeCount(node.Type, barcodeCount, nameof(barcodeCount));
+        node.SetBarcodeCount(barcodeCount);
+    }
+
+    /// <summary>
+    /// 从指定节点开始按前序深度优先顺序枚举其子树（含起点），同一父节点下的子节点按物理编号升序访问。
+    /// </summary>
+    public IEnumerable<TopologyNode> EnumerateDepthFirst(Guid startNodeId)
+    {
+        var start = GetNode(startNodeId);
+        return Iterate();
+
+        IEnumerable<TopologyNode> Iterate()
+        {
+            var stack = new Stack<TopologyNode>();
+            stack.Push(start);
+
+            while (stack.Count > 0)
+            {
+                var current = stack.Pop();
+                yield return current;
+
+                // 按物理编号降序压栈，出栈即为升序。
+                foreach (var childId in _childrenByParent[current.Id].OrderByDescending(id => _positions[id]))
+                {
+                    stack.Push(_nodes[childId]);
+                }
+            }
+        }
+    }
+
+    /// <summary>
     /// 级联删除目标节点及其全部后代节点，并释放对应物理编号，不重排其他兄弟节点编号。
     /// </summary>
     public IReadOnlyList<TopologyNode> RemoveNode(Guid nodeId)
@@ -468,6 +529,12 @@ public sealed class TopologyTree
             if (string.IsNullOrWhiteSpace(node.Name) || !NameComparer.Equals(node.Name, node.Name.Trim()))
             {
                 throw new InvalidOperationException($"节点 {node.Id:D} 名称非法或包含未清理的首尾空白。");
+            }
+
+            if (node.BarcodeCount < 0 || node.BarcodeCount > MaxBarcodesPerNode ||
+                (node.Type == NodeType.Project && node.BarcodeCount != 0))
+            {
+                throw new InvalidOperationException($"节点 {node.Id:D} 的条码数量 {node.BarcodeCount} 非法。");
             }
 
             if (node.Type == NodeType.Project || node.ParentId is null)

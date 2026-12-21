@@ -53,7 +53,7 @@ public sealed class TopologyProjectPersistenceTests : IDisposable
         // 核对 SQLite 表列与根节点存储格式（不包含物理编号字段）
         using var connection = OpenRawConnection(project.DatabaseFilePath);
         var columns = connection.Query<string>("SELECT name FROM pragma_table_info('TopologyNodes');").ToList();
-        Assert.Equal(["Id", "ParentId", "Type", "Name"], columns);
+        Assert.Equal(["Id", "ParentId", "Type", "Name", "BarcodeCount"], columns);
 
         var storedRow = connection.QuerySingle<(string Id, string? ParentId, long Type, string Name)>(
             "SELECT Id, ParentId, Type, Name FROM TopologyNodes;");

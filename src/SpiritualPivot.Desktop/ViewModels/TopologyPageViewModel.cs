@@ -20,8 +20,13 @@ public sealed class TopologyPageViewModel : INotifyPropertyChanged
         ? count : null;
     public bool CanApply => HasPendingCount && TargetCount.HasValue;
     public bool HasUnsavedChanges => _editor?.HasChanges == true || HasPendingCount;
-    public bool CanSave => HasUnsavedChanges && (!HasPendingCount || CanApply) && !IsBusy;
+    public bool CanSave => HasUnsavedChanges && (!HasPendingCount || CanApply) && !IsBarcodeTextInvalid && !IsBusy;
+    public int MaximumBarcodeCount => TopologyTree.MaxBarcodesPerNode;
+    public bool CanConfigureBarcodes => SelectedNode is { Type: not NodeType.Project };
+    public int CurrentBarcodeCount => CanConfigureBarcodes ? _editor!.GetNode(SelectedNode!.Id).BarcodeCount : 0;
+    public bool IsBarcodeTextInvalid { get; private set; }
     public string Status => IsBusy ? "正在处理项目…" :
+        IsBarcodeTextInvalid ? $"条码数量请输入 0 到 {MaximumBarcodeCount} 之间的整数" :
         HasPendingCount && !CanApply ? $"请输入 0 到 {MaximumCount} 之间的整数" :
         HasPendingCount ? "数量尚未应用" :
         _editor?.HasChanges == true ? "有未保存的修改" :
@@ -45,7 +50,30 @@ public sealed class TopologyPageViewModel : INotifyPropertyChanged
             if (field == value) return;
             field = value;
             CountText = CurrentCount.ToString();
-            Notify(nameof(SelectedNode), nameof(CanConfigure), nameof(CurrentCount));
+            BarcodeText = CurrentBarcodeCount.ToString();
+            Notify(nameof(SelectedNode), nameof(CanConfigure), nameof(CurrentCount),
+                nameof(CanConfigureBarcodes), nameof(CurrentBarcodeCount));
+        }
+    }
+
+    // 条码数量输入合法时立即写入编辑快照，与子节点数量修改一起通过“保存”提交。
+    public string? BarcodeText
+    {
+        get;
+        set
+        {
+            field = value;
+            IsBarcodeTextInvalid = false;
+            if (CanConfigureBarcodes && _editor is not null)
+            {
+                if (int.TryParse(value, out var count) && count >= 0 && count <= MaximumBarcodeCount)
+                    _editor.SetBarcodeCount(SelectedNode!.Id, count);
+                else
+                    IsBarcodeTextInvalid = true;
+            }
+
+            Notify(nameof(BarcodeText), nameof(IsBarcodeTextInvalid), nameof(CurrentBarcodeCount),
+                nameof(HasUnsavedChanges), nameof(CanSave), nameof(Status));
         }
     }
 
@@ -118,7 +146,7 @@ public sealed class TopologyPageViewModel : INotifyPropertyChanged
                 _editor.Save();
                 return new TopologyEditor(_project);
             });
-            Notify(nameof(HasUnsavedChanges));
+            Notify(nameof(HasUnsavedChanges), nameof(CanSave), nameof(Status));
         }
         finally
         {

@@ -12,6 +12,7 @@ public sealed class TopologyNodeViewModel(
 
     public Guid Id => node.Id;
     public string Name => node.Name;
+    public NodeType Type => node.Type;
     public string? ParentPath => parent?.Path;
     public string Path => parent is null ? Name : $"{parent.Path} / {Name}";
     public string TypeName => Label(node.Type);

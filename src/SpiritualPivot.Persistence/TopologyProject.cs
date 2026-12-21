@@ -546,6 +546,7 @@ public sealed class TopologyProject : ITopologyProject
 
             if (actualNode.ParentId != expectedNode.ParentId ||
                 actualNode.Type != expectedNode.Type ||
+                actualNode.BarcodeCount != expectedNode.BarcodeCount ||
                 !TopologyTree.NameComparer.Equals(actualNode.Name, expectedNode.Name))
             {
                 return false;

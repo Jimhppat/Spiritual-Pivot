@@ -24,12 +24,15 @@ internal static class SqliteTopologyStore
             ParentId TEXT NULL,
             Type INTEGER NOT NULL,
             Name TEXT NOT NULL,
+            BarcodeCount INTEGER NOT NULL DEFAULT 0,
             FOREIGN KEY (ParentId) REFERENCES TopologyNodes(Id) ON DELETE CASCADE,
             CHECK (length(trim(Id)) > 0),
             CHECK (length(trim(Name)) > 0),
             CHECK (Type IN (1, 2, 3, 4, 5, 6)),
             CHECK ((Type = 1 AND ParentId IS NULL) OR (Type <> 1 AND ParentId IS NOT NULL)),
-            CHECK (ParentId IS NULL OR ParentId <> Id)
+            CHECK (ParentId IS NULL OR ParentId <> Id),
+            CHECK (BarcodeCount BETWEEN 0 AND 64),
+            CHECK (Type <> 1 OR BarcodeCount = 0)
         );
 
         CREATE INDEX IX_TopologyNodes_ParentId
@@ -45,8 +48,8 @@ internal static class SqliteTopologyStore
         """;
 
     private const string InsertNodeSql = """
-        INSERT INTO TopologyNodes (Id, ParentId, Type, Name)
-        VALUES (@Id, @ParentId, @Type, @Name);
+        INSERT INTO TopologyNodes (Id, ParentId, Type, Name, BarcodeCount)
+        VALUES (@Id, @ParentId, @Type, @Name, @BarcodeCount);
         """;
 
     private const string UpdateNodeNameSql = """
@@ -61,7 +64,7 @@ internal static class SqliteTopologyStore
         """;
 
     private const string SelectAllNodesSql = """
-        SELECT Id, ParentId, Type, Name
+        SELECT Id, ParentId, Type, Name, BarcodeCount
         FROM TopologyNodes;
         """;
 
@@ -128,7 +131,8 @@ internal static class SqliteTopologyStore
                 node.Id,
                 node.ParentId,
                 Type = (int)node.Type,
-                node.Name
+                node.Name,
+                node.BarcodeCount
             },
             transaction);
     }
@@ -236,7 +240,7 @@ internal static class SqliteTopologyStore
 
                 try
                 {
-                    nodes.Add(new TopologyNode(row.Id, row.Name, nodeType, row.ParentId));
+                    nodes.Add(new TopologyNode(row.Id, row.Name, nodeType, row.ParentId, row.BarcodeCount));
                 }
                 catch (ArgumentException ex)
                 {
@@ -267,16 +271,17 @@ internal static class SqliteTopologyStore
         var columns = connection.Query<TableColumnInfo>("PRAGMA table_info(TopologyNodes);", transaction: transaction)
             .ToDictionary(static c => c.Name, StringComparer.OrdinalIgnoreCase);
 
-        if (columns.Count != 4)
+        if (columns.Count != 5)
         {
             throw new InvalidDataException(
-                $"数据表 {TableName} 列数量非法：期望 4 列（Id, ParentId, Type, Name），实际 {columns.Count} 列。");
+                $"数据表 {TableName} 列数量非法：期望 5 列（Id, ParentId, Type, Name, BarcodeCount），实际 {columns.Count} 列。");
         }
 
         ValidateColumn(columns, "Id", "TEXT", expectedNotNull: true, expectedPk: true);
         ValidateColumn(columns, "ParentId", "TEXT", expectedNotNull: false, expectedPk: false);
         ValidateColumn(columns, "Type", "INTEGER", expectedNotNull: true, expectedPk: false);
         ValidateColumn(columns, "Name", "TEXT", expectedNotNull: true, expectedPk: false);
+        ValidateColumn(columns, "BarcodeCount", "INTEGER", expectedNotNull: true, expectedPk: false);
 
         var foreignKeys = connection.Query<ForeignKeyInfo>("PRAGMA foreign_key_list(TopologyNodes);", transaction: transaction).ToList();
         var hasCascadeSelfFk = foreignKeys.Any(static fk =>
@@ -367,6 +372,7 @@ internal static class SqliteTopologyStore
         public Guid? ParentId { get; init; }
         public int Type { get; init; }
         public string Name { get; init; } = string.Empty;
+        public int BarcodeCount { get; init; }
     }
 
     private sealed class TableColumnInfo
