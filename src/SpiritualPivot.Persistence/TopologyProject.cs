@@ -27,11 +27,15 @@ public sealed class TopologyProject : ITopologyProject
     // 仅追踪由当前实例签出的快照及其基线版本号，采用弱引用键避免快照丢弃后发生内存泄漏。
     private readonly ConditionalWeakTable<TopologyTree, SnapshotOrigin> _checkedOutSnapshots = new();
 
-    private TopologyProject(string databaseFilePath, string positionsFilePath, TopologyTree tree)
+    private TopologyProject(
+        string databaseFilePath,
+        string positionsFilePath,
+        TopologyTree tree,
+        BarcodeDefaultProfile? barcodeDefaults = null)
     {
         DatabaseFilePath = databaseFilePath;
         PositionsFilePath = positionsFilePath;
-        _state = new ProjectState(tree, Version: 1);
+        _state = new ProjectState(tree, barcodeDefaults ?? BarcodeDefaultProfile.Empty, Version: 1);
     }
 
     public string DatabaseFilePath { get; }
@@ -112,7 +116,7 @@ public sealed class TopologyProject : ITopologyProject
         {
             connection = SqliteTopologyStore.OpenConnection(tempDbPath, SqliteOpenMode.ReadWriteCreate);
             transaction = SqliteTopologyStore.BeginImmediateTransaction(connection);
-            SqliteTopologyStore.InitializeDatabase(connection, transaction, tree);
+            SqliteTopologyStore.InitializeDatabase(connection, transaction, tree, BarcodeDefaultProfile.Empty);
             transaction.Commit();
 
             transaction.Dispose();
@@ -134,7 +138,7 @@ public sealed class TopologyProject : ITopologyProject
             tempJsonPath = null;
             jsonPublished = true;
 
-            return new TopologyProject(databaseFilePath, positionsFilePath, tree);
+            return new TopologyProject(databaseFilePath, positionsFilePath, tree, BarcodeDefaultProfile.Empty);
         }
         catch (Exception primaryEx)
         {
@@ -251,10 +255,14 @@ public sealed class TopologyProject : ITopologyProject
 
         using var accessLock = ProjectAccessLock.Acquire(fullDbPath);
         var tree = TryLoadTree(fullDbPath, positionsFilePath, out error);
-        return tree is null ? null : new TopologyProject(fullDbPath, positionsFilePath, tree);
+        if (tree is null) return null;
+        var defaults = LoadBarcodeDefaults(fullDbPath, tree.Root.Id);
+        return new TopologyProject(fullDbPath, positionsFilePath, tree, defaults);
     }
 
     public TopologyNode GetNode(Guid nodeId) => CurrentTree.GetNode(nodeId);
+
+    public BarcodeDefaultProfile GetBarcodeDefaults() => Volatile.Read(ref _state).BarcodeDefaults;
 
     public bool TryGetNode(Guid nodeId, [NotNullWhen(true)] out TopologyNode? node) =>
         CurrentTree.TryGetNode(nodeId, out node);
@@ -285,10 +293,10 @@ public sealed class TopologyProject : ITopologyProject
         ExecuteWrite<TopologyNode>(
             updateJson: true,
             preCheck: null,
-            prepareChange: currentTree =>
+            prepareChange: (currentTree, defaults) =>
             {
                 var candidate = currentTree.Clone();
-                var added = candidate.AddNode(parentId, type, name);
+                var added = candidate.AddNode(parentId, type, name, defaults.Get(type));
                 return (
                     candidate,
                     added,
@@ -303,7 +311,7 @@ public sealed class TopologyProject : ITopologyProject
         ExecuteWrite<bool>(
             updateJson: false,
             preCheck: null,
-            prepareChange: currentTree =>
+            prepareChange: (currentTree, _) =>
             {
                 var candidate = currentTree.Clone();
                 candidate.RenameNode(nodeId, newName);
@@ -326,7 +334,7 @@ public sealed class TopologyProject : ITopologyProject
         ExecuteWrite<IReadOnlyList<TopologyNode>>(
             updateJson: true,
             preCheck: null,
-            prepareChange: currentTree =>
+            prepareChange: (currentTree, _) =>
             {
                 var candidate = currentTree.Clone();
                 var removed = candidate.RemoveNode(nodeId);
@@ -340,21 +348,35 @@ public sealed class TopologyProject : ITopologyProject
     /// 校验快照来源、版本有效性与已有节点不可变属性后，将完整拓扑树同步保存至 SQLite 与 JSON 文件。
     /// </summary>
     public void Save(TopologyTree tree)
+        => Save(tree, GetBarcodeDefaults());
+
+    /// <summary>
+    /// 保存拓扑与项目级条码默认值。两者在同一个 SQLite 事务中提交。
+    /// </summary>
+    public void Save(TopologyTree tree, BarcodeDefaultProfile barcodeDefaults)
     {
         ArgumentNullException.ThrowIfNull(tree);
+        ArgumentNullException.ThrowIfNull(barcodeDefaults);
+        barcodeDefaults.Validate();
 
         ExecuteWrite<bool>(
             updateJson: true,
             preCheck: currentState => ValidateSnapshotOriginAndVersion(currentState, tree),
-            prepareChange: currentTree =>
+            prepareChange: (currentTree, _) =>
             {
                 var candidate = tree.Clone();
                 ValidateSnapshotImmutableAttributes(currentTree, candidate);
                 return (
                     candidate,
                     true,
-                    (connection, transaction) => SqliteTopologyStore.ReplaceAllNodes(connection, transaction, candidate));
-            });
+                    (connection, transaction) =>
+                    {
+                        SqliteTopologyStore.ReplaceAllNodes(connection, transaction, candidate);
+                        SqliteTopologyStore.UpsertBarcodeDefaults(
+                            connection, transaction, candidate.Root.Id, barcodeDefaults);
+                    });
+            },
+            replacementDefaults: barcodeDefaults);
     }
 
     /// <summary>
@@ -365,7 +387,8 @@ public sealed class TopologyProject : ITopologyProject
         using var accessLock = ProjectAccessLock.Acquire(DatabaseFilePath);
         var currentState = Volatile.Read(ref _state);
         var reloaded = TryLoadTree(DatabaseFilePath, PositionsFilePath, out var error) ?? throw error!.ToException();
-        Volatile.Write(ref _state, new ProjectState(reloaded, currentState.Version + 1));
+        var defaults = LoadBarcodeDefaults(DatabaseFilePath, reloaded.Root.Id);
+        Volatile.Write(ref _state, new ProjectState(reloaded, defaults, currentState.Version + 1));
     }
 
     /// <summary>
@@ -374,12 +397,15 @@ public sealed class TopologyProject : ITopologyProject
     private TResult ExecuteWrite<TResult>(
         bool updateJson,
         Action<ProjectState>? preCheck,
-        Func<TopologyTree, (TopologyTree Candidate, TResult Result, Action<SqliteConnection, SqliteTransaction> ApplyDbChanges)> prepareChange)
+        Func<TopologyTree, BarcodeDefaultProfile,
+            (TopologyTree Candidate, TResult Result, Action<SqliteConnection, SqliteTransaction> ApplyDbChanges)> prepareChange,
+        BarcodeDefaultProfile? replacementDefaults = null)
     {
         using var accessLock = ProjectAccessLock.Acquire(DatabaseFilePath);
 
         var currentState = Volatile.Read(ref _state);
         preCheck?.Invoke(currentState);
+        var candidateDefaults = replacementDefaults ?? currentState.BarcodeDefaults;
 
         SqliteConnection? connection = null;
         SqliteTransaction? transaction = null;
@@ -397,9 +423,9 @@ public sealed class TopologyProject : ITopologyProject
             connection = SqliteTopologyStore.OpenConnection(DatabaseFilePath, SqliteOpenMode.ReadWrite);
             transaction = SqliteTopologyStore.BeginImmediateTransaction(connection);
 
-            var baselineJsonBytes = VerifyPersistedBaseState(connection, transaction, currentState.Tree);
+            var baselineJsonBytes = VerifyPersistedBaseState(connection, transaction, currentState);
 
-            var (candidate, changeResult, applyDbChanges) = prepareChange(currentState.Tree);
+            var (candidate, changeResult, applyDbChanges) = prepareChange(currentState.Tree, candidateDefaults);
             result = changeResult;
 
             if (updateJson)
@@ -445,7 +471,7 @@ public sealed class TopologyProject : ITopologyProject
             dbCommitted = true;
 
             // 阶段 5：原子提交内存状态并递增版本号，使既有快照自动失效。
-            Volatile.Write(ref _state, new ProjectState(candidate, currentState.Version + 1));
+            Volatile.Write(ref _state, new ProjectState(candidate, candidateDefaults, currentState.Version + 1));
         }
         catch (Exception primaryEx) when (!dbCommitted)
         {
@@ -544,7 +570,7 @@ public sealed class TopologyProject : ITopologyProject
     private byte[] VerifyPersistedBaseState(
         SqliteConnection connection,
         SqliteTransaction transaction,
-        TopologyTree expectedTree)
+        ProjectState expectedState)
     {
         var (persistedTree, baselineJsonBytes) = LoadTreeWithJsonBytes(
             connection,
@@ -552,16 +578,25 @@ public sealed class TopologyProject : ITopologyProject
             DatabaseFilePath,
             PositionsFilePath);
 
-        if (!HaveSameNodes(expectedTree, persistedTree))
+        if (!HaveSameNodes(expectedState.Tree, persistedTree))
         {
             throw new InvalidOperationException(
                 "当前项目实例状态已过期（磁盘上的拓扑数据已被其他实例或进程修改），请先调用 Reload() 重新加载后再执行写入。");
         }
 
-        if (!HaveSamePositions(expectedTree, persistedTree))
+        if (!HaveSamePositions(expectedState.Tree, persistedTree))
         {
             throw new InvalidDataException(
                 "物理编号 JSON 文件中的物理编号与当前已加载状态不一致，可能已被外部修改，拒绝继续写入。");
+        }
+
+        var persistedDefaults = SqliteTopologyStore.LoadBarcodeDefaults(
+            connection, transaction, expectedState.Tree.Root.Id);
+        if (persistedDefaults != expectedState.BarcodeDefaults)
+        {
+            throw new InvalidOperationException(
+                "当前项目实例状态已过期（磁盘上的条码默认值已被其他实例或进程修改），请先调用 Reload() 重新加载后再执行写入。"
+            );
         }
 
         return baselineJsonBytes;
@@ -799,7 +834,13 @@ public sealed class TopologyProject : ITopologyProject
         }
     }
 
-    private sealed record ProjectState(TopologyTree Tree, long Version);
+    private static BarcodeDefaultProfile LoadBarcodeDefaults(string databaseFilePath, Guid projectId)
+    {
+        using var connection = SqliteTopologyStore.OpenConnection(databaseFilePath, SqliteOpenMode.ReadOnly);
+        return SqliteTopologyStore.LoadBarcodeDefaults(connection, transaction: null, projectId);
+    }
+
+    private sealed record ProjectState(TopologyTree Tree, BarcodeDefaultProfile BarcodeDefaults, long Version);
 
     private sealed record SnapshotOrigin(long BaseVersion);
 }

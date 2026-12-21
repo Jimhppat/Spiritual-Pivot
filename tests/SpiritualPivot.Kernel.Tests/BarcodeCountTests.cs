@@ -112,6 +112,84 @@ public sealed class BarcodeCountTests : IDisposable
     }
 
     [Fact]
+    public void Editor_BatchBarcodeCount_SetsAllTargetsAndPersistsTogether()
+    {
+        var project = TopologyProject.Create(_tempRoot, "批量条码项目");
+        var editor = new TopologyEditor(project);
+        editor.SetChildCount(editor.Root.Id, 3);
+        var cabinets = editor.GetChildren(editor.Root.Id);
+
+        var changed = editor.SetBarcodeCount(cabinets.Select(static node => node.Id), 4);
+
+        Assert.Equal(3, changed);
+        Assert.All(cabinets, node => Assert.Equal(4, editor.GetNode(node.Id).BarcodeCount));
+        editor.Save();
+
+        var reopened = TopologyProject.Open(project.DatabaseFilePath);
+        Assert.All(cabinets, node => Assert.Equal(4, reopened.GetNode(node.Id).BarcodeCount));
+    }
+
+    [Fact]
+    public void Editor_BatchBarcodeCount_ValidatesAllTargetsBeforeMutating()
+    {
+        var project = TopologyProject.Create(_tempRoot, "批量条码校验");
+        var editor = new TopologyEditor(project);
+        editor.SetChildCount(editor.Root.Id, 2);
+        editor.Save();
+        editor = new TopologyEditor(project);
+        var cabinets = editor.GetChildren(editor.Root.Id);
+
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            editor.SetBarcodeCount(cabinets.Select(static node => node.Id), 65));
+        Assert.All(cabinets, node => Assert.Equal(0, editor.GetNode(node.Id).BarcodeCount));
+        Assert.False(editor.HasChanges);
+
+        Assert.Throws<ArgumentException>(() =>
+            editor.SetBarcodeCount([editor.Root.Id, cabinets[0].Id], 2));
+        Assert.Equal(0, editor.GetNode(cabinets[0].Id).BarcodeCount);
+        Assert.False(editor.HasChanges);
+    }
+
+    [Fact]
+    public void BarcodeDefaults_Persist_AndApplyToNewNodesWithoutOverwritingExistingNodes()
+    {
+        var project = TopologyProject.Create(_tempRoot, "条码默认项目");
+        var editor = new TopologyEditor(project);
+        var defaults = new BarcodeDefaultProfile(1, 2, 3, 4, 5);
+        editor.SetBarcodeDefaults(defaults);
+        editor.SetChildCount(editor.Root.Id, 2);
+        var cabinets = editor.GetChildren(editor.Root.Id);
+        editor.SetBarcodeCount(cabinets[0].Id, 9);
+        editor.SetChildCount(cabinets[0].Id, 1);
+        editor.Save();
+
+        var reopened = TopologyProject.Open(project.DatabaseFilePath);
+        Assert.Equal(defaults, reopened.GetBarcodeDefaults());
+        Assert.Equal(9, reopened.GetNode(cabinets[0].Id).BarcodeCount);
+        Assert.Equal(1, reopened.GetNode(cabinets[1].Id).BarcodeCount);
+        Assert.Equal(2, Assert.Single(reopened.GetChildren(cabinets[0].Id)).BarcodeCount);
+    }
+
+    [Fact]
+    public void BarcodeDefaults_MissingSettingsTableUsesZero_AndIsRecreatedOnSave()
+    {
+        var project = TopologyProject.Create(_tempRoot, "旧条码项目");
+        using (var connection = OpenRawConnection(project.DatabaseFilePath))
+        {
+            connection.Execute("DROP TABLE ProjectSettings;");
+        }
+
+        var reopened = TopologyProject.Open(project.DatabaseFilePath);
+        Assert.Equal(BarcodeDefaultProfile.Empty, reopened.GetBarcodeDefaults());
+
+        var editor = new TopologyEditor(reopened);
+        editor.SetBarcodeDefaults(new BarcodeDefaultProfile(1, 0, 0, 0, 0));
+        editor.Save();
+
+        Assert.Equal(1, TopologyProject.Open(project.DatabaseFilePath).GetBarcodeDefaults().CabinetCount);
+    }
+
+    [Fact]
     public void Save_WhenBarcodeCountChangedExternally_IsRejectedAsStale()
     {
         var project = TopologyProject.Create(_tempRoot, "条码项目");

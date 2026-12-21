@@ -624,6 +624,8 @@ public sealed class TopologyEditorTests : IDisposable
 
         public TopologyTree CurrentTree { get; private set; }
 
+        public BarcodeDefaultProfile BarcodeDefaults { get; private set; } = BarcodeDefaultProfile.Empty;
+
         public int SnapshotCallCount { get; private set; }
 
         public int SaveCallCount { get; private set; }
@@ -641,7 +643,11 @@ public sealed class TopologyEditorTests : IDisposable
             return LastCheckedOutSnapshot;
         }
 
-        public void Save(TopologyTree tree)
+        public BarcodeDefaultProfile GetBarcodeDefaults() => BarcodeDefaults;
+
+        public void Save(TopologyTree tree) => Save(tree, BarcodeDefaults);
+
+        public void Save(TopologyTree tree, BarcodeDefaultProfile barcodeDefaults)
         {
             SaveCallCount++;
             LastSavedSnapshot = tree;
@@ -652,6 +658,7 @@ public sealed class TopologyEditorTests : IDisposable
             }
 
             CurrentTree = tree.Clone();
+            BarcodeDefaults = barcodeDefaults;
         }
     }
 }

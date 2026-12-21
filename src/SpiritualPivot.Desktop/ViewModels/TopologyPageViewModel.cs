@@ -12,6 +12,7 @@ public sealed class TopologyPageViewModel : INotifyPropertyChanged
     public IReadOnlyList<TopologyNodeViewModel> Roots { get; private set; } = [];
     public bool HasProject => Project is not null;
     public string ProjectName => _editor?.Root.Name ?? "未打开项目";
+    internal Guid RootId => _editor?.Root.Id ?? Guid.Empty;
     public int MaximumCount => TopologyTree.MaxChildrenPerNode;
     public bool CanConfigure => SelectedNode?.ChildTypeName is not null;
     public int CurrentCount => SelectedNode?.Children.Count ?? 0;
@@ -23,6 +24,7 @@ public sealed class TopologyPageViewModel : INotifyPropertyChanged
     public bool HasUnsavedChanges => _editor?.HasChanges == true || HasPendingCount;
     public bool CanSave => HasUnsavedChanges && (!HasPendingCount || CanApply) && !IsBarcodeTextInvalid && !IsBusy;
     public int MaximumBarcodeCount => TopologyTree.MaxBarcodesPerNode;
+    public BarcodeDefaultProfile BarcodeDefaults => _editor?.BarcodeDefaults ?? BarcodeDefaultProfile.Empty;
     public bool CanConfigureBarcodes => SelectedNode is { Type: not NodeType.Project };
     public int CurrentBarcodeCount => CanConfigureBarcodes ? _editor!.GetNode(SelectedNode!.Id).BarcodeCount : 0;
     public bool IsBarcodeTextInvalid { get; private set; }
@@ -182,7 +184,73 @@ public sealed class TopologyPageViewModel : INotifyPropertyChanged
                 _editor.Save();
                 return new TopologyEditor(Project);
             });
-            Notify(nameof(HasUnsavedChanges), nameof(CanSave), nameof(Status));
+            Notify(nameof(BarcodeDefaults), nameof(HasUnsavedChanges), nameof(CanSave), nameof(Status));
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    internal int CountBarcodeTargets(Guid scopeNodeId, NodeType? targetType, int? desiredCount = null)
+    {
+        if (_editor is null) return 0;
+        return _editor.EnumerateNodes(scopeNodeId)
+            .Count(node => node.Type != NodeType.Project &&
+                          (targetType is null || node.Type == targetType) &&
+                          (desiredCount is null || node.BarcodeCount != desiredCount));
+    }
+
+    internal async Task ApplyBarcodeDefaultsAsync(BarcodeDefaultProfile defaults)
+    {
+        if (IsBusy || Project is not { } project || _editor is not { } editor)
+            throw new InvalidOperationException("当前没有可编辑的项目。");
+
+        IsBusy = true;
+        try
+        {
+            await Task.Run(() =>
+            {
+                editor.SetBarcodeDefaults(defaults);
+                editor.Save();
+            });
+            _editor = await Task.Run(() => new TopologyEditor(project));
+            Notify(nameof(BarcodeDefaults), nameof(HasUnsavedChanges), nameof(CanSave), nameof(Status));
+            BarcodeText = CurrentBarcodeCount.ToString();
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    internal async Task ApplyBarcodeBatchAsync(
+        Guid scopeNodeId,
+        NodeType? targetType,
+        int barcodeCount)
+    {
+        if (IsBusy || Project is not { } project || _editor is not { } editor)
+            throw new InvalidOperationException("当前没有可编辑的项目。");
+
+        var nodeIds = editor.EnumerateNodes(scopeNodeId)
+            .Where(node => node.Type != NodeType.Project &&
+                           (targetType is null || node.Type == targetType) &&
+                           node.BarcodeCount != barcodeCount)
+            .Select(node => node.Id)
+            .ToArray();
+        if (nodeIds.Length == 0) return;
+
+        IsBusy = true;
+        try
+        {
+            await Task.Run(() =>
+            {
+                editor.SetBarcodeCount(nodeIds, barcodeCount);
+                editor.Save();
+            });
+            _editor = await Task.Run(() => new TopologyEditor(project));
+            Notify(nameof(BarcodeDefaults), nameof(HasUnsavedChanges), nameof(CanSave), nameof(Status));
+            BarcodeText = CurrentBarcodeCount.ToString();
         }
         finally
         {

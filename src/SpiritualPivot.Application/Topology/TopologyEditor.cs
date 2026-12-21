@@ -9,7 +9,9 @@ public sealed class TopologyEditor
 {
     private readonly ITopologyProject _project;
     private readonly TopologyTree _snapshot;
+    private BarcodeDefaultProfile _barcodeDefaults;
     private bool _hasChanges;
+    private bool _hasTopologyChanges;
     private bool _isCommitted;
     private bool _isFaulted;
 
@@ -20,18 +22,24 @@ public sealed class TopologyEditor
         _project = project;
         _snapshot = project.SnapshotTree()
             ?? throw new InvalidOperationException("项目返回的拓扑快照不能为 null。");
+        _barcodeDefaults = project.GetBarcodeDefaults();
+        _barcodeDefaults.Validate();
     }
 
     public TopologyNode Root => _snapshot.Root;
 
+    public BarcodeDefaultProfile BarcodeDefaults => _barcodeDefaults;
+
     public bool HasChanges => _hasChanges && !_isCommitted;
 
     public bool CanGenerateRegularTopology =>
-        !_isCommitted && !_isFaulted && !_hasChanges && _snapshot.NodeCount == 1;
+        !_isCommitted && !_isFaulted && !_hasTopologyChanges && _snapshot.NodeCount == 1;
 
     public TopologyNode GetNode(Guid nodeId) => _snapshot.GetNode(nodeId);
 
     public IReadOnlyList<TopologyNode> GetChildren(Guid parentId) => _snapshot.GetChildren(parentId);
+
+    public IEnumerable<TopologyNode> EnumerateNodes(Guid startNodeId) => _snapshot.EnumerateDepthFirst(startNodeId);
 
     /// <summary>预览缩减时将被删除的直接子节点及其后代总数，不修改编辑快照。</summary>
     public (IReadOnlyList<TopologyNode> Targets, int DescendantCount) PreviewReduction(Guid parentId, int targetCount)
@@ -71,6 +79,7 @@ public sealed class TopologyEditor
                 _snapshot.RemoveNode(cabinet.Id);
             _snapshot.Validate();
             _hasChanges = false;
+            _hasTopologyChanges = false;
             _isFaulted = false;
             throw;
         }
@@ -129,16 +138,51 @@ public sealed class TopologyEditor
     /// <summary>
     /// 设置节点需要扫描的条码数量（0..64），与子节点数量修改一起在 <see cref="Save"/> 时统一持久化。
     /// </summary>
-    public void SetBarcodeCount(Guid nodeId, int barcodeCount)
+    public void SetBarcodeCount(Guid nodeId, int barcodeCount) => SetBarcodeCount([nodeId], barcodeCount);
+
+    /// <summary>
+    /// 一次性设置多个节点的条码数量。所有目标先完成校验，再修改编辑快照，避免批量操作部分成功。
+    /// </summary>
+    public int SetBarcodeCount(IEnumerable<Guid> nodeIds, int barcodeCount)
     {
         EnsureSessionEditable();
+        ArgumentNullException.ThrowIfNull(nodeIds);
 
-        if (_snapshot.GetNode(nodeId).BarcodeCount == barcodeCount)
+        var ids = nodeIds.Distinct().ToArray();
+        if (ids.Length == 0) return 0;
+        TopologyTree.ValidateBarcodeCount(NodeType.Cabinet, barcodeCount, nameof(barcodeCount));
+
+        var targets = ids.Select(_snapshot.GetNode).ToArray();
+        if (targets.Any(static node => node.Type == NodeType.Project))
+            throw new ArgumentException("Project 节点不允许配置条码数量。", nameof(nodeIds));
+
+        var changed = 0;
+        foreach (var target in targets)
+        {
+            if (target.BarcodeCount == barcodeCount) continue;
+            _snapshot.SetBarcodeCount(target.Id, barcodeCount);
+            changed++;
+        }
+
+        if (changed > 0) _hasChanges = true;
+        return changed;
+    }
+
+    /// <summary>
+    /// 更新项目级默认值。默认值只影响之后新增的节点，不覆盖已有节点。
+    /// </summary>
+    public void SetBarcodeDefaults(BarcodeDefaultProfile defaults)
+    {
+        EnsureSessionEditable();
+        ArgumentNullException.ThrowIfNull(defaults);
+        defaults.Validate();
+
+        if (_barcodeDefaults == defaults)
         {
             return;
         }
 
-        _snapshot.SetBarcodeCount(nodeId, barcodeCount);
+        _barcodeDefaults = defaults;
         _hasChanges = true;
     }
 
@@ -151,7 +195,7 @@ public sealed class TopologyEditor
 
         if (_hasChanges)
         {
-            _project.Save(_snapshot);
+            _project.Save(_snapshot, _barcodeDefaults);
         }
 
         _isCommitted = true;
@@ -184,10 +228,11 @@ public sealed class TopologyEditor
                 }
                 while (!existingNames.Add(nextName));
 
-                _snapshot.AddNode(parentId, childType, nextName);
+                _snapshot.AddNode(parentId, childType, nextName, _barcodeDefaults.Get(childType));
             }
 
             _hasChanges = true;
+            _hasTopologyChanges = true;
         }
         catch
         {
@@ -220,6 +265,7 @@ public sealed class TopologyEditor
             }
 
             _hasChanges = true;
+            _hasTopologyChanges = true;
             return Array.AsReadOnly(removedNodes.ToArray());
         }
         catch

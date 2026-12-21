@@ -277,7 +277,13 @@ public sealed class TopologyTree
     /// <summary>
     /// 在指定父节点下添加新子节点，并自动分配当前父节点下最小的可用物理编号（1..128）。
     /// </summary>
-    public TopologyNode AddNode(Guid parentId, NodeType type, string name)
+    public TopologyNode AddNode(Guid parentId, NodeType type, string name) =>
+        AddNode(parentId, type, name, barcodeCount: 0);
+
+    /// <summary>
+    /// 在指定父节点下添加带有初始条码数量的子节点。
+    /// </summary>
+    public TopologyNode AddNode(Guid parentId, NodeType type, string name, int barcodeCount)
     {
         if (!_nodes.TryGetValue(parentId, out var parent))
         {
@@ -307,6 +313,7 @@ public sealed class TopologyTree
         }
 
         var normalizedName = NormalizeName(name, nameof(name));
+        ValidateBarcodeCount(type, barcodeCount, nameof(barcodeCount));
         var siblings = _childrenByParent[parentId];
 
         if (siblings.Count >= MaxChildrenPerNode)
@@ -326,7 +333,7 @@ public sealed class TopologyTree
 
         var position = AllocateSmallestAvailablePosition(siblings);
         var id = CreateUniqueNodeId();
-        var node = new TopologyNode(id, normalizedName, type, parentId);
+        var node = new TopologyNode(id, normalizedName, type, parentId, barcodeCount);
 
         _nodes.Add(id, node);
         _childrenByParent.Add(id, []);

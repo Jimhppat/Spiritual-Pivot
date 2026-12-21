@@ -1,6 +1,7 @@
 using System.Data;
 using Dapper;
 using Microsoft.Data.Sqlite;
+using SpiritualPivot.Application.Topology;
 using SpiritualPivot.Kernel.Topology;
 
 namespace SpiritualPivot.Persistence;
@@ -14,6 +15,7 @@ internal static class SqliteTopologyStore
     private const int SqliteNotADatabaseErrorCode = 26;
 
     private const string TableName = "TopologyNodes";
+    private const string SettingsTableName = "ProjectSettings";
     private const string SiblingNameUniqueIndex = "UX_TopologyNodes_ParentId_Name";
     private const string SingleRootUniqueIndex = "UX_TopologyNodes_SingleRoot";
 
@@ -61,6 +63,23 @@ internal static class SqliteTopologyStore
         CREATE UNIQUE INDEX UX_TopologyNodes_SingleRoot
             ON TopologyNodes (Type)
             WHERE ParentId IS NULL;
+        """;
+
+    private const string CreateSettingsSchemaSql = """
+        CREATE TABLE IF NOT EXISTS ProjectSettings (
+            ProjectId TEXT NOT NULL PRIMARY KEY,
+            CabinetDefaultCount INTEGER NOT NULL DEFAULT 0,
+            LayerDefaultCount INTEGER NOT NULL DEFAULT 0,
+            SlotDefaultCount INTEGER NOT NULL DEFAULT 0,
+            FixtureDefaultCount INTEGER NOT NULL DEFAULT 0,
+            ProductPositionDefaultCount INTEGER NOT NULL DEFAULT 0,
+            FOREIGN KEY (ProjectId) REFERENCES TopologyNodes(Id) ON DELETE CASCADE,
+            CHECK (CabinetDefaultCount BETWEEN 0 AND 64),
+            CHECK (LayerDefaultCount BETWEEN 0 AND 64),
+            CHECK (SlotDefaultCount BETWEEN 0 AND 64),
+            CHECK (FixtureDefaultCount BETWEEN 0 AND 64),
+            CHECK (ProductPositionDefaultCount BETWEEN 0 AND 64)
+        );
         """;
 
     private const string InsertNodeSql = """
@@ -129,9 +148,11 @@ internal static class SqliteTopologyStore
     public static void InitializeDatabase(
         SqliteConnection connection,
         SqliteTransaction transaction,
-        TopologyTree tree)
+        TopologyTree tree,
+        BarcodeDefaultProfile? barcodeDefaults = null)
     {
         connection.Execute(CreateSchemaSql, transaction: transaction);
+        connection.Execute(CreateSettingsSchemaSql, transaction: transaction);
 
         // 按层级广度优先顺序插入，保证父节点总是先于子节点写入以满足外键约束。
         var queue = new Queue<TopologyNode>();
@@ -145,6 +166,83 @@ internal static class SqliteTopologyStore
                 queue.Enqueue(child);
             }
         }
+
+        UpsertBarcodeDefaults(connection, transaction, tree.Root.Id, barcodeDefaults ?? BarcodeDefaultProfile.Empty);
+    }
+
+    public static BarcodeDefaultProfile LoadBarcodeDefaults(
+        SqliteConnection connection,
+        SqliteTransaction? transaction,
+        Guid projectId)
+    {
+        var tableExists = connection.ExecuteScalar<long>(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = @TableName;",
+            new { TableName = SettingsTableName },
+            transaction);
+        if (tableExists != 1) return BarcodeDefaultProfile.Empty;
+
+        var row = connection.QuerySingleOrDefault<BarcodeDefaultsRow>(
+            """
+            SELECT ProjectId, CabinetDefaultCount, LayerDefaultCount, SlotDefaultCount,
+                   FixtureDefaultCount, ProductPositionDefaultCount
+            FROM ProjectSettings
+            WHERE ProjectId = @ProjectId;
+            """,
+            new { ProjectId = projectId },
+            transaction);
+        if (row is null) return BarcodeDefaultProfile.Empty;
+
+        try
+        {
+            var profile = new BarcodeDefaultProfile(
+                row.CabinetDefaultCount,
+                row.LayerDefaultCount,
+                row.SlotDefaultCount,
+                row.FixtureDefaultCount,
+                row.ProductPositionDefaultCount);
+            profile.Validate();
+            return profile;
+        }
+        catch (ArgumentException ex)
+        {
+            throw new InvalidDataException("项目默认条码数量配置非法。", ex);
+        }
+    }
+
+    public static void UpsertBarcodeDefaults(
+        SqliteConnection connection,
+        SqliteTransaction transaction,
+        Guid projectId,
+        BarcodeDefaultProfile barcodeDefaults)
+    {
+        ArgumentNullException.ThrowIfNull(barcodeDefaults);
+        barcodeDefaults.Validate();
+        connection.Execute(CreateSettingsSchemaSql, transaction: transaction);
+        connection.Execute(
+            """
+            INSERT INTO ProjectSettings (
+                ProjectId, CabinetDefaultCount, LayerDefaultCount, SlotDefaultCount,
+                FixtureDefaultCount, ProductPositionDefaultCount)
+            VALUES (
+                @ProjectId, @CabinetDefaultCount, @LayerDefaultCount, @SlotDefaultCount,
+                @FixtureDefaultCount, @ProductPositionDefaultCount)
+            ON CONFLICT(ProjectId) DO UPDATE SET
+                CabinetDefaultCount = excluded.CabinetDefaultCount,
+                LayerDefaultCount = excluded.LayerDefaultCount,
+                SlotDefaultCount = excluded.SlotDefaultCount,
+                FixtureDefaultCount = excluded.FixtureDefaultCount,
+                ProductPositionDefaultCount = excluded.ProductPositionDefaultCount;
+            """,
+            new
+            {
+                ProjectId = projectId,
+                CabinetDefaultCount = barcodeDefaults.CabinetCount,
+                LayerDefaultCount = barcodeDefaults.LayerCount,
+                SlotDefaultCount = barcodeDefaults.SlotCount,
+                FixtureDefaultCount = barcodeDefaults.FixtureCount,
+                ProductPositionDefaultCount = barcodeDefaults.ProductPositionCount
+            },
+            transaction);
     }
 
     public static void InsertNode(
@@ -412,6 +510,16 @@ internal static class SqliteTopologyStore
         public int Type { get; init; }
         public string Name { get; init; } = string.Empty;
         public int BarcodeCount { get; init; }
+    }
+
+    private sealed class BarcodeDefaultsRow
+    {
+        public Guid ProjectId { get; init; }
+        public int CabinetDefaultCount { get; init; }
+        public int LayerDefaultCount { get; init; }
+        public int SlotDefaultCount { get; init; }
+        public int FixtureDefaultCount { get; init; }
+        public int ProductPositionDefaultCount { get; init; }
     }
 
     private sealed class TableColumnInfo

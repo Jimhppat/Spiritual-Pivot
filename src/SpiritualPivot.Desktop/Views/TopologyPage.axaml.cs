@@ -62,6 +62,12 @@ public partial class TopologyPage : ContentPage
 
     private async void OnSaveProjectClick(object? sender, RoutedEventArgs e) => await TrySaveAsync(Owner);
 
+    private async void OnBarcodeSettingsClick(object? sender, RoutedEventArgs e)
+    {
+        if (!ViewModel.HasProject || ViewModel.IsBusy || ViewModel.HasPendingCount) return;
+        await new BarcodeSettingsDialog(ViewModel).ShowDialog(Owner);
+    }
+
     private async void OnGenerateTopologyClick(object? sender, RoutedEventArgs e)
     {
         if (!ViewModel.CanGenerateTopology) return;

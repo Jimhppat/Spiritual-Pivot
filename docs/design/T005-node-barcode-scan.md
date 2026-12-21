@@ -42,7 +42,9 @@
 ### 3.2 Application
 
 - `TopologyEditor.SetBarcodeCount(nodeId, count)`：先 `EnsureSessionEditable()`，再调用 Kernel，并设置 `_hasChanges = true`。沿用现有的“签出快照，修改，Save 一次提交”流程，不新增保存通道。
-- 通过 `SetChildCount` 新增的子节点，`BarcodeCount` 默认为 0（见第 8 节待定项 E）。
+- `TopologyEditor.SetBarcodeCount(nodeIds, count)`：批量设置前先完整校验目标集合，任一目标非法时整批不修改。
+- `BarcodeDefaultProfile` 按节点类型保存新增节点默认值。通过 `SetChildCount` 新增的子节点读取对应类型默认值。
+- 默认值变化不覆盖已有节点。已有节点通过批量设置或单节点编辑显式修改。
 
 ### 3.3 Persistence
 
@@ -59,11 +61,12 @@
 - `TopologyProject.HaveSameNodes` 比较 `BarcodeCount`，确保写入前的基线核对能发现外部修改。
 - `ValidateSnapshotImmutableAttributes` **不**限制 `BarcodeCount`，它是可修改属性。
 - 物理编号 JSON（`*.positions.json`）**不变**。
+- 项目 SQLite 增加 `ProjectSettings` 表，保存五类非根节点的默认条码数量。缺少该表的旧项目按全 0 默认值打开，首次保存时补齐。
 - 已有 4 列的旧项目库怎么处理，见第 8 节待定项 B。
 
 ### 3.4 Desktop
 
-拓扑页右侧节点详情区增加一个“条码数量”数值框（0..64）。选中 Project 时隐藏。修改走 `TopologyEditor.SetBarcodeCount`，和现有“保存”按钮一起提交。
+拓扑页右侧节点详情区增加一个“条码数量”数值框（0..64）。选中 Project 时隐藏。修改走 `TopologyEditor.SetBarcodeCount`，和现有“保存”按钮一起提交。顶部“条码设置”对话框提供五类节点默认值、项目或当前子树范围、节点类型筛选与批量设置。
 
 ## 4. 深度优先扫描顺序
 
@@ -245,4 +248,4 @@ src/SpiritualPivot.Desktop/
 | B | 已有 4 列的旧项目库：打开时自动补列（`ALTER TABLE ADD COLUMN`，默认 0）/ 不兼容，要求重建 | 目前仍在开发期，若没有需要保留的项目，选“不兼容”，代码最少 |
 | C | DFS 是前序（先扫柜体码再扫产品）还是后序（先扫产品码最后扫柜体） | 前序 |
 | D | 是否需要 SN 格式校验（长度、前缀、正则） | 本期不做，只校验非空和不重复 |
-| E | 新增子节点的条码数量：默认 0 / 复制同级第一个节点的值 | 0 |
+| E | 新增子节点的条码数量：默认 0 / 复制同级第一个节点的值 | 按节点类型读取 `BarcodeDefaultProfile`，初始配置全部为 0 |

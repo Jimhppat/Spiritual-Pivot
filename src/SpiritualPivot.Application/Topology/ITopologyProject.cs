@@ -9,5 +9,9 @@ public interface ITopologyProject
 {
     TopologyTree SnapshotTree();
 
+    BarcodeDefaultProfile GetBarcodeDefaults();
+
     void Save(TopologyTree tree);
+
+    void Save(TopologyTree tree, BarcodeDefaultProfile barcodeDefaults);
 }
