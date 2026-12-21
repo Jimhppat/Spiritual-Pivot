@@ -9,6 +9,8 @@ namespace SpiritualPivot.Kernel.Tests;
 
 public sealed class TopologyProjectPersistenceTests : IDisposable
 {
+    private static readonly string[] NodeColumns = ["Id", "ParentId", "Type", "Name", "BarcodeCount"];
+
     private readonly string _tempRoot = Path.Combine(
         Path.GetTempPath(),
         "SpiritualPivot.Tests",
@@ -53,7 +55,7 @@ public sealed class TopologyProjectPersistenceTests : IDisposable
         // 核对 SQLite 表列与根节点存储格式（不包含物理编号字段）
         using var connection = OpenRawConnection(project.DatabaseFilePath);
         var columns = connection.Query<string>("SELECT name FROM pragma_table_info('TopologyNodes');").ToList();
-        Assert.Equal(["Id", "ParentId", "Type", "Name", "BarcodeCount"], columns);
+        Assert.Equal(NodeColumns, columns);
 
         var storedRow = connection.QuerySingle<(string Id, string? ParentId, long Type, string Name)>(
             "SELECT Id, ParentId, Type, Name FROM TopologyNodes;");
@@ -258,51 +260,42 @@ public sealed class TopologyProjectPersistenceTests : IDisposable
         }
         File.WriteAllText(TopologyProject.GetPositionsFilePath(missingTableDb), "{}");
         Assert.Throws<InvalidDataException>(() => TopologyProject.Open(missingTableDb));
+    }
 
-        // 4. 表结构包含不允许的 Position 字段
-        var extraColumnDb = Path.Combine(_tempRoot, "非法列.db");
-        var rootId = Guid.CreateVersion7();
-        using (var conn = OpenRawConnection(extraColumnDb))
+    [Theory]
+    [InlineData("", "缺少必需列 BarcodeCount")]
+    [InlineData(", Position INTEGER", "缺少必需列 BarcodeCount")]
+    [InlineData(", BarcodeCount INTEGER NOT NULL, Position INTEGER", "多余列 Position")]
+    [InlineData(", BarcodeCount TEXT NOT NULL", "列 BarcodeCount 类型非法")]
+    [InlineData(", BarcodeCount INTEGER", "列 BarcodeCount 的 NOT NULL 约束")]
+    [InlineData(", BarcodeCount INTEGER NOT NULL", "列 Id 的主键约束", "Name")]
+    [InlineData(", BarcodeCount INTEGER NOT NULL", "缺少指向自身的 ParentId -> Id ON DELETE CASCADE 外键")]
+    public void Open_InvalidTopologySchema_ReportsSpecificMismatch(
+        string trailingColumns, string expectedError, string primaryKey = "Id")
+    {
+        var path = Path.Combine(_tempRoot, "表结构校验.db");
+        int actualCount;
+        using (var conn = OpenRawConnection(path))
         {
-            conn.Execute("""
+            conn.Execute($"""
                 CREATE TABLE TopologyNodes (
-                    Id TEXT NOT NULL PRIMARY KEY,
+                    Id TEXT NOT NULL,
                     ParentId TEXT NULL,
                     Type INTEGER NOT NULL,
-                    Name TEXT NOT NULL,
-                    Position INTEGER NULL,
-                    FOREIGN KEY (ParentId) REFERENCES TopologyNodes(Id) ON DELETE CASCADE
+                    Name TEXT NOT NULL{trailingColumns},
+                    PRIMARY KEY ({primaryKey})
                 );
                 """);
-            conn.Execute(
-                "INSERT INTO TopologyNodes (Id, ParentId, Type, Name, Position) VALUES (@Id, NULL, 1, '根', NULL);",
-                new { Id = rootId.ToString("D") });
+            actualCount = conn.ExecuteScalar<int>("SELECT COUNT(*) FROM pragma_table_info('TopologyNodes');");
         }
-        File.WriteAllText(
-            TopologyProject.GetPositionsFilePath(extraColumnDb),
-            $"{{\"projectId\":\"{rootId:D}\",\"positions\":{{}}}}");
-        Assert.Throws<InvalidDataException>(() => TopologyProject.Open(extraColumnDb));
 
-        // 5. 缺少 ON DELETE CASCADE 外键
-        var missingFkDb = Path.Combine(_tempRoot, "缺外键.db");
-        using (var conn = OpenRawConnection(missingFkDb))
+        var error = Assert.Throws<InvalidDataException>(() => TopologyProject.Open(path));
+        Assert.Contains(expectedError, error.Message);
+        if (actualCount != NodeColumns.Length)
         {
-            conn.Execute("""
-                CREATE TABLE TopologyNodes (
-                    Id TEXT NOT NULL PRIMARY KEY,
-                    ParentId TEXT NULL,
-                    Type INTEGER NOT NULL,
-                    Name TEXT NOT NULL
-                );
-                """);
-            conn.Execute(
-                "INSERT INTO TopologyNodes (Id, ParentId, Type, Name) VALUES (@Id, NULL, 1, '根');",
-                new { Id = rootId.ToString("D") });
+            Assert.Contains($"期望 {NodeColumns.Length} 列（{string.Join(", ", NodeColumns)}）", error.Message);
+            Assert.Contains($"实际 {actualCount} 列", error.Message);
         }
-        File.WriteAllText(
-            TopologyProject.GetPositionsFilePath(missingFkDb),
-            $"{{\"projectId\":\"{rootId:D}\",\"positions\":{{}}}}");
-        Assert.Throws<InvalidDataException>(() => TopologyProject.Open(missingFkDb));
     }
 
     [Fact]

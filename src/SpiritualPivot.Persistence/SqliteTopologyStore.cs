@@ -17,6 +17,17 @@ internal static class SqliteTopologyStore
     private const string SiblingNameUniqueIndex = "UX_TopologyNodes_ParentId_Name";
     private const string SingleRootUniqueIndex = "UX_TopologyNodes_SingleRoot";
 
+    private sealed record ColumnDefinition(string Name, string Type, bool NotNull = true, bool PrimaryKey = false);
+
+    private static readonly ColumnDefinition[] ExpectedColumns =
+    [
+        new(nameof(TopologyNodeRow.Id), "TEXT", PrimaryKey: true),
+        new(nameof(TopologyNodeRow.ParentId), "TEXT", NotNull: false),
+        new(nameof(TopologyNodeRow.Type), "INTEGER"),
+        new(nameof(TopologyNodeRow.Name), "TEXT"),
+        new(nameof(TopologyNodeRow.BarcodeCount), "INTEGER")
+    ];
+
     // 注意：Name 字段使用 SQLite 默认 BINARY 排序规则（区分大小写的 Ordinal 比较），与 Kernel 保持一致。
     private const string CreateSchemaSql = """
         CREATE TABLE TopologyNodes (
@@ -271,17 +282,22 @@ internal static class SqliteTopologyStore
         var columns = connection.Query<TableColumnInfo>("PRAGMA table_info(TopologyNodes);", transaction: transaction)
             .ToDictionary(static c => c.Name, StringComparer.OrdinalIgnoreCase);
 
-        if (columns.Count != 5)
+        if (columns.Count != ExpectedColumns.Length)
         {
+            var expectedNames = ExpectedColumns.Select(static c => c.Name).ToArray();
+            var missing = string.Join(", ", expectedNames.Except(columns.Keys, columns.Comparer));
+            var extra = string.Join(", ", columns.Keys.Except(expectedNames, columns.Comparer));
             throw new InvalidDataException(
-                $"数据表 {TableName} 列数量非法：期望 5 列（Id, ParentId, Type, Name, BarcodeCount），实际 {columns.Count} 列。");
+                $"项目数据库结构与当前版本不兼容。数据表 {TableName} 期望 {ExpectedColumns.Length} 列" +
+                $"（{string.Join(", ", expectedNames)}），实际 {columns.Count} 列。" +
+                (missing.Length > 0 ? $"缺少必需列 {missing}。" : string.Empty) +
+                (extra.Length > 0 ? $"多余列 {extra}。" : string.Empty));
         }
 
-        ValidateColumn(columns, "Id", "TEXT", expectedNotNull: true, expectedPk: true);
-        ValidateColumn(columns, "ParentId", "TEXT", expectedNotNull: false, expectedPk: false);
-        ValidateColumn(columns, "Type", "INTEGER", expectedNotNull: true, expectedPk: false);
-        ValidateColumn(columns, "Name", "TEXT", expectedNotNull: true, expectedPk: false);
-        ValidateColumn(columns, "BarcodeCount", "INTEGER", expectedNotNull: true, expectedPk: false);
+        foreach (var expected in ExpectedColumns)
+        {
+            ValidateColumn(columns, expected);
+        }
 
         var foreignKeys = connection.Query<ForeignKeyInfo>("PRAGMA foreign_key_list(TopologyNodes);", transaction: transaction).ToList();
         var hasCascadeSelfFk = foreignKeys.Any(static fk =>
@@ -316,34 +332,29 @@ internal static class SqliteTopologyStore
         }
     }
 
-    private static void ValidateColumn(
-        Dictionary<string, TableColumnInfo> columns,
-        string expectedName,
-        string expectedType,
-        bool expectedNotNull,
-        bool expectedPk)
+    private static void ValidateColumn(Dictionary<string, TableColumnInfo> columns, ColumnDefinition expected)
     {
-        if (!columns.TryGetValue(expectedName, out var column))
+        if (!columns.TryGetValue(expected.Name, out var column))
         {
-            throw new InvalidDataException($"数据表 {TableName} 缺少必需列 {expectedName}。");
+            throw new InvalidDataException($"数据表 {TableName} 缺少必需列 {expected.Name}。");
         }
 
-        if (!string.Equals(column.Type, expectedType, StringComparison.OrdinalIgnoreCase))
+        if (!string.Equals(column.Type, expected.Type, StringComparison.OrdinalIgnoreCase))
         {
             throw new InvalidDataException(
-                $"数据表 {TableName} 列 {expectedName} 类型非法：期望 {expectedType}，实际 {column.Type}。");
+                $"数据表 {TableName} 列 {expected.Name} 类型非法：期望 {expected.Type}，实际 {column.Type}。");
         }
 
         var actualNotNull = column.NotNull != 0;
-        if (actualNotNull != expectedNotNull)
+        if (actualNotNull != expected.NotNull)
         {
-            throw new InvalidDataException($"数据表 {TableName} 列 {expectedName} 的 NOT NULL 约束不符合规范。");
+            throw new InvalidDataException($"数据表 {TableName} 列 {expected.Name} 的 NOT NULL 约束不符合规范。");
         }
 
         var actualPk = column.Pk != 0;
-        if (actualPk != expectedPk)
+        if (actualPk != expected.PrimaryKey)
         {
-            throw new InvalidDataException($"数据表 {TableName} 列 {expectedName} 的主键约束不符合规范。");
+            throw new InvalidDataException($"数据表 {TableName} 列 {expected.Name} 的主键约束不符合规范。");
         }
     }
 
