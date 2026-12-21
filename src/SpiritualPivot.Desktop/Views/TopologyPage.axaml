@@ -5,20 +5,71 @@
              x:DataType="vm:TopologyPageViewModel" x:CompileBindings="True"
              IsEnabled="{Binding !IsBusy}"
              Background="{StaticResource WorkspaceBrush}">
-  <Grid>
-    <StackPanel IsVisible="{Binding !HasProject}" HorizontalAlignment="Center"
-                VerticalAlignment="Center" Spacing="8">
-      <TextBlock Text="拓扑结构" HorizontalAlignment="Center" FontSize="20" FontWeight="SemiBold" />
-      <TextBlock Text="新建项目或打开已有项目，开始配置拓扑结构。" Foreground="{StaticResource SecondaryTextBrush}" />
-    </StackPanel>
-    <Grid IsVisible="{Binding HasProject}">
+  <Grid RowDefinitions="Auto,*">
+    <Grid.Styles>
+      <Style Selector="Border.projectActions">
+        <Setter Property="Padding" Value="16,8" />
+        <Setter Property="Background" Value="{StaticResource SurfaceBrush}" />
+        <Setter Property="BorderBrush" Value="{StaticResource DividerBrush}" />
+        <Setter Property="BorderThickness" Value="0,0,0,1" />
+      </Style>
+      <Style Selector="Border.projectActions.start">
+        <Setter Property="Grid.RowSpan" Value="2" />
+        <Setter Property="HorizontalAlignment" Value="Center" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+      </Style>
+      <Style Selector="Border.projectActions.start Grid#ActionsRow">
+        <Setter Property="HorizontalAlignment" Value="Center" />
+      </Style>
+    </Grid.Styles>
+    <Border Classes="projectActions" Classes.start="{Binding !HasProject}">
+      <StackPanel Spacing="20">
+        <StackPanel IsVisible="{Binding !HasProject}" Spacing="8">
+          <TextBlock Text="尚未打开项目" HorizontalAlignment="Center" FontSize="20" FontWeight="SemiBold" />
+          <TextBlock Text="新建或打开项目后，即可从柜体开始配置。" TextWrapping="Wrap"
+                     HorizontalAlignment="Center" Foreground="{StaticResource SecondaryTextBrush}" />
+        </StackPanel>
+        <Grid x:Name="ActionsRow" ColumnDefinitions="*,Auto">
+          <TextBlock Text="{Binding ProjectName}" IsVisible="{Binding HasProject}" Margin="4,0,12,0"
+                     FontSize="16" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+            <Button x:Name="NewProjectButton" Classes="projectAction" Classes.accent="{Binding !HasProject}" Click="OnNewProjectClick"
+                    AutomationProperties.Name="新建项目">
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <Path Width="16" Height="16" Stroke="{Binding $parent[Button].Foreground}" StrokeThickness="1.6"
+                      Data="M1,8 H15 M8,1 V15" />
+                <TextBlock Text="新建项目" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+            <Button x:Name="OpenProjectButton" Classes="projectAction" Click="OnOpenProjectClick" AutomationProperties.Name="打开项目">
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <Path Width="16" Height="16" Stroke="{Binding $parent[Button].Foreground}" StrokeThickness="1.4"
+                      Data="M1,14 V2 H6 L8,4 H14 V6 M1,14 L3,6 H15 L13,14 Z" />
+                <TextBlock Text="打开项目" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+            <Button x:Name="SaveProjectButton" Classes="projectAction accent" IsVisible="{Binding HasProject}"
+                    Click="OnSaveProjectClick" IsEnabled="{Binding CanSave}" AutomationProperties.Name="保存项目">
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <Path Width="16" Height="16" Stroke="{Binding $parent[Button].Foreground}" StrokeThickness="1.4"
+                      Data="M1,1 H12 L15,4 V15 H1 Z M4,1 V6 H11 V1 M4,15 V10 H12 V15" />
+                <TextBlock Text="保存项目" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+          </StackPanel>
+        </Grid>
+      </StackPanel>
+    </Border>
+    <Grid Grid.Row="1" IsVisible="{Binding HasProject}">
       <Grid.ColumnDefinitions>
         <ColumnDefinition Width="3*" MinWidth="168" />
         <ColumnDefinition Width="5" />
         <ColumnDefinition Width="7*" MinWidth="256" />
       </Grid.ColumnDefinitions>
       <Grid RowDefinitions="Auto,*" Background="{StaticResource SurfaceBrush}">
-        <TextBlock Text="拓扑结构" FontSize="18" FontWeight="SemiBold" Margin="20,16,20,12" />
+        <TextBlock Text="节点树" FontSize="16" FontWeight="SemiBold" Margin="20,16,20,12" />
         <TreeView x:Name="TopologyTreeView" Grid.Row="1" ItemsSource="{Binding Roots}"
                   SelectedItem="{Binding SelectedNode, Mode=TwoWay}" Margin="4,0,4,8"
                   ScrollViewer.HorizontalScrollBarVisibility="Auto">

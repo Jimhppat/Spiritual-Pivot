@@ -1,6 +1,73 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:SpiritualPivot.Desktop.ViewModels"
         x:Class="SpiritualPivot.Desktop.Views.SettingsWindow"
-        Title="设置" Width="560" Height="360"
+        x:DataType="vm:SettingsViewModel" x:CompileBindings="True"
+        Title="设置" Width="968" Height="624" MinWidth="520" MinHeight="300"
         WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
-        Background="{StaticResource WorkspaceBrush}" />
+        FontFamily="Microsoft YaHei UI" Foreground="{StaticResource PrimaryTextBrush}"
+        Background="{StaticResource WorkspaceBrush}">
+  <Grid x:Name="SettingsLayout">
+    <Grid.ColumnDefinitions>
+      <ColumnDefinition Width="1*" MinWidth="128" MaxWidth="216" />
+      <ColumnDefinition Width="3.5*" />
+    </Grid.ColumnDefinitions>
+    <Border BorderBrush="{StaticResource DividerBrush}" BorderThickness="0,0,1,0" Padding="12,28">
+      <StackPanel Spacing="20">
+        <TextBlock Text="设置" FontSize="22" FontWeight="SemiBold" Margin="12,0" />
+        <Button x:Name="StartupGroup" Click="OnStartupGroupClick" AutomationProperties.Name="启动"
+                Height="44" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                VerticalContentAlignment="Center" Padding="0" BorderThickness="0"
+                Background="{StaticResource SurfaceBrush}" Foreground="{StaticResource BrandBrush}">
+          <StackPanel Orientation="Horizontal" Spacing="12">
+            <Border Width="3" Height="20" CornerRadius="1" Background="{StaticResource BrandBrush}" />
+            <Path Width="18" Height="18" Stroke="{StaticResource BrandBrush}" StrokeThickness="1.5"
+                  Data="M9,1 V9 M5,3 A7,7 0 1 0 13,3" />
+            <TextBlock Text="启动" FontWeight="SemiBold" VerticalAlignment="Center" />
+          </StackPanel>
+        </Button>
+      </StackPanel>
+    </Border>
+    <Grid Grid.Column="1" RowDefinitions="*,Auto" Background="{StaticResource SurfaceBrush}">
+      <ScrollViewer x:Name="SettingsScroll" HorizontalScrollBarVisibility="Disabled"
+                    VerticalScrollBarVisibility="Auto" IsScrollInertiaEnabled="True" VerticalSnapPointsType="None">
+        <StackPanel Margin="32,28,32,32" Spacing="24">
+          <TextBlock Text="启动" FontSize="22" FontWeight="SemiBold" />
+          <Border Height="1" Background="{StaticResource DividerBrush}" />
+          <StackPanel Spacing="8">
+            <TextBlock Text="默认启动项目" FontSize="16" FontWeight="SemiBold" />
+            <TextBlock Text="下次启动时自动打开此项目并进入拓扑结构。未设置时可手动新建或打开项目。"
+                       Foreground="{StaticResource SecondaryTextBrush}" TextWrapping="Wrap" LineHeight="22" />
+          </StackPanel>
+          <StackPanel Spacing="12">
+            <Border CornerRadius="4" BorderThickness="1" BorderBrush="{StaticResource DividerBrush}" Padding="16">
+              <Grid ColumnDefinitions="Auto,*" ColumnSpacing="16">
+                <Path Width="24" Height="24" Stroke="{StaticResource BrandBrush}" StrokeThickness="1.5"
+                      VerticalAlignment="Center" Data="M2,20 V4 H10 L13,7 H21 V10 M2,20 L5,10 H23 L20,20 Z" />
+                <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
+                  <TextBlock Text="{Binding ProjectName}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                  <TextBlock Text="{Binding SelectedPath}" IsVisible="{Binding HasSelection}" TextWrapping="Wrap"
+                             FontSize="13" Foreground="{StaticResource SecondaryTextBrush}" />
+                </StackPanel>
+              </Grid>
+            </Border>
+            <WrapPanel ItemSpacing="8" LineSpacing="8">
+              <Button x:Name="ChooseProject" Classes="projectAction" Content="选择项目…" Click="OnChooseProjectClick" />
+              <Button x:Name="UseCurrent" Classes="projectAction" Content="使用当前项目" IsEnabled="{Binding CanUseCurrent}"
+                      ToolTip.Tip="{Binding CurrentProjectPath}" Click="OnUseCurrentClick" />
+              <Button x:Name="ClearProject" Classes="projectAction" Content="清除" IsEnabled="{Binding HasSelection}"
+                      Click="OnClearProjectClick" AutomationProperties.Name="清除默认启动项目" />
+            </WrapPanel>
+          </StackPanel>
+        </StackPanel>
+      </ScrollViewer>
+      <Border Grid.Row="1" Padding="32,16" BorderBrush="{StaticResource DividerBrush}" BorderThickness="0,1,0,0">
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="12">
+          <Button x:Name="Cancel" Classes="projectAction" Content="取消" IsCancel="True" Click="OnCancelClick" MinWidth="84" />
+          <Button x:Name="SaveSettings" Content="保存设置" Classes="projectAction accent" IsDefault="True"
+                  Click="OnSaveSettingsClick" MinWidth="96" />
+        </StackPanel>
+      </Border>
+    </Grid>
+  </Grid>
+</Window>
