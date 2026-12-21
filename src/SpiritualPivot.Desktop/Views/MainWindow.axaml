@@ -191,6 +191,14 @@
                 <TextBlock Text="条码扫描" VerticalAlignment="Center" />
               </StackPanel>
             </Button>
+            <Button x:Name="ConsoleButton" Classes="drawerItem"
+                    AutomationProperties.Name="控制台" Click="OnConsoleClick">
+              <StackPanel Orientation="Horizontal" Spacing="12">
+                <Path Width="20" Height="20" Stroke="{Binding $parent[Button].Foreground}"
+                      StrokeThickness="1.8" Data="M1,3 H19 V17 H1 Z M5,7.5 L8.5,10 L5,12.5 M10.5,12.5 H15" />
+                <TextBlock Text="控制台" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
             <Button x:Name="SettingsButton" Classes="drawerItem"
                     AutomationProperties.Name="设置" Click="OnSettingsClick">
               <StackPanel Orientation="Horizontal" Spacing="12">

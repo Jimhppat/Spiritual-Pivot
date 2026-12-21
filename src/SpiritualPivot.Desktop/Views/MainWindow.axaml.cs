@@ -10,8 +10,10 @@ public partial class MainWindow : Window
     private readonly TopologyPageViewModel _topology = new();
     private readonly MonitorPageViewModel _monitor = new();
     private readonly ScanPageViewModel _scan = new();
+    private readonly ConsolePageViewModel _console = new();
     private MonitorPage? _monitorPage;
     private ScanPage? _scanPage;
+    private ConsolePage? _consolePage;
     private readonly StartupSettings _settings = StartupSettings.ForCurrentUser();
     private bool _confirmingClose;
     private bool _allowClose;
@@ -27,13 +29,14 @@ public partial class MainWindow : Window
         ShowTopology();
         Opened += OnOpened;
 
-        // 项目切换后关闭旧扫描会话并同步刷新监控投影。
+        // 项目切换后关闭旧扫描会话，并同步刷新监控投影和控制台。
         _topology.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName == nameof(TopologyPageViewModel.Roots))
             {
                 _scan.Attach(_topology.Project as TopologyProject, null);
                 _monitor.Attach(_topology.Project);
+                _console.Attach(_topology.Project);
             }
         };
     }
@@ -116,11 +119,29 @@ public partial class MainWindow : Window
         SetActiveDrawerButton(ScanButton);
     }
 
+    // 与其他页面一致，离开拓扑页前先处理未保存的修改，拓扑页以外只呈现已保存的项目。
+    private async void OnConsoleClick(object? sender, RoutedEventArgs e)
+    {
+        MainContent.IsPaneOpen = false;
+        if (!await Topology.CanLeaveProjectAsync(this)) return;
+        if (_consolePage is null)
+        {
+            _consolePage = new ConsolePage { DataContext = _console };
+            _consolePage.NavigateToTopologyRequested += (_, _) => ShowTopology();
+        }
+
+        MainContent.Content = _consolePage;
+        CurrentPageTitle.Text = "控制台";
+        TopologyStatusText.IsVisible = false;
+        SetActiveDrawerButton(ConsoleButton);
+    }
+
     private void SetActiveDrawerButton(Button active)
     {
         MonitorButton.Classes.Set("current", ReferenceEquals(active, MonitorButton));
         TopologyButton.Classes.Set("current", ReferenceEquals(active, TopologyButton));
         ScanButton.Classes.Set("current", ReferenceEquals(active, ScanButton));
+        ConsoleButton.Classes.Set("current", ReferenceEquals(active, ConsoleButton));
     }
 
     private async void OnSettingsClick(object? sender, RoutedEventArgs e)
