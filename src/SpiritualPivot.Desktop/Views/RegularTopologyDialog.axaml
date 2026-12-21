@@ -1,0 +1,60 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:SpiritualPivot.Desktop.ViewModels"
+        x:Class="SpiritualPivot.Desktop.Views.RegularTopologyDialog"
+        x:DataType="vm:RegularTopologyViewModel" x:CompileBindings="True"
+        Title="一键拓扑" Width="504" SizeToContent="Height" CanResize="False"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False" FontFamily="Microsoft YaHei UI"
+        Background="{StaticResource SurfaceBrush}" Foreground="{StaticResource PrimaryTextBrush}">
+  <Grid RowDefinitions="*,Auto">
+    <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+      <StackPanel Margin="24,20" Spacing="16">
+        <StackPanel Spacing="6">
+          <TextBlock Text="{Binding ProjectName}" FontSize="20" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+          <TextBlock Text="{Binding Instructions}" TextWrapping="Wrap"
+                     Foreground="{StaticResource SecondaryTextBrush}" />
+        </StackPanel>
+        <StackPanel Spacing="4">
+          <Grid ColumnDefinitions="*,112,144" Height="32">
+            <TextBlock Text="层级" VerticalAlignment="Center" Foreground="{StaticResource SecondaryTextBrush}" />
+            <TextBlock Grid.Column="1" Text="每级数量" HorizontalAlignment="Center" VerticalAlignment="Center"
+                       Foreground="{StaticResource SecondaryTextBrush}" />
+            <TextBlock Grid.Column="2" Text="本级合计" HorizontalAlignment="Right" VerticalAlignment="Center"
+                       Foreground="{StaticResource SecondaryTextBrush}" />
+          </Grid>
+          <Border Height="1" Background="{StaticResource DividerBrush}" />
+          <ItemsControl x:Name="LevelInputs" ItemsSource="{Binding Levels}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:RegularTopologyViewModel+Level">
+                <Grid ColumnDefinitions="*,112,144" Height="52">
+                  <TextBlock Text="{Binding Label}" VerticalAlignment="Center" />
+                  <TextBox Grid.Column="1" Text="{Binding Input, Mode=TwoWay}" AutomationProperties.Name="{Binding Label}"
+                           GotFocus="OnQuantityFocus"
+                           Height="36" VerticalContentAlignment="Center" TextAlignment="Center" />
+                  <TextBlock Grid.Column="2" Text="{Binding Total}" HorizontalAlignment="Right"
+                             VerticalAlignment="Center" FontWeight="SemiBold" />
+                </Grid>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+        <Border Background="{StaticResource WorkspaceBrush}" Padding="16,12" CornerRadius="4">
+          <StackPanel Spacing="4">
+            <TextBlock x:Name="Preview" Text="{Binding Summary}" TextWrapping="Wrap" FontWeight="SemiBold" />
+            <TextBlock Text="点击“保存项目”后写入磁盘。" Foreground="{StaticResource SecondaryTextBrush}" FontSize="13" />
+          </StackPanel>
+        </Border>
+      </StackPanel>
+    </ScrollViewer>
+    <Border Grid.Row="1" BorderBrush="{StaticResource DividerBrush}" BorderThickness="0,1,0,0" Padding="24,16">
+      <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="12">
+        <TextBlock x:Name="Progress" IsVisible="False" Text="正在生成拓扑…" VerticalAlignment="Center"
+                   Foreground="{StaticResource SecondaryTextBrush}" />
+        <Button Grid.Column="1" x:Name="Cancel" Classes="projectAction" Content="取消"
+                IsCancel="True" Click="OnCancelClick" MinWidth="84" />
+        <Button Grid.Column="2" x:Name="Generate" Classes="projectAction accent" Content="生成拓扑"
+                IsDefault="True" IsEnabled="{Binding CanGenerate}" Click="OnGenerateClick" MinWidth="100" />
+      </Grid>
+    </Border>
+  </Grid>
+</Window>

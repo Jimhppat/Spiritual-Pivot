@@ -52,6 +52,15 @@ public partial class TopologyPage : ContentPage
 
     private async void OnSaveProjectClick(object? sender, RoutedEventArgs e) => await TrySaveAsync();
 
+    private async void OnGenerateTopologyClick(object? sender, RoutedEventArgs e)
+    {
+        if (!ViewModel.CanGenerateTopology) return;
+        var dialog = new RegularTopologyDialog(ViewModel);
+        if (Owner.Screens.ScreenFromWindow(Owner) is { } screen)
+            dialog.MaxHeight = screen.WorkingArea.Height / screen.Scaling - 80;
+        await dialog.ShowDialog(Owner);
+    }
+
     private async Task<bool> TrySaveAsync()
     {
         try
