@@ -146,6 +146,20 @@
               <TextBlock Text="{Binding MaximumCount, StringFormat='上限 {0}'}" Foreground="{StaticResource SecondaryTextBrush}" />
             </StackPanel>
           </StackPanel>
+          <StackPanel IsVisible="{Binding CanGenerateTopology}" Spacing="12">
+            <Border Height="1" Background="{StaticResource DividerBrush}" Margin="0,4" />
+            <TextBlock Text="规则柜体" FontWeight="SemiBold" />
+            <TextBlock Text="柜体规格相同时，可一次生成从柜体到产品位的五层结构。" TextWrapping="Wrap"
+                       Foreground="{StaticResource SecondaryTextBrush}" LineHeight="22" />
+            <Button x:Name="GenerateTopologyButton" Classes="projectAction accent" Click="OnGenerateTopologyClick"
+                    AutomationProperties.Name="一键拓扑">
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <Path Width="20" Height="20" Stroke="{Binding $parent[Button].Foreground}" StrokeThickness="1.5"
+                      Data="M7,2 H13 V7 H7 Z M10,7 V10 H4 V13 M10,10 H16 V13 M1,13 H7 V18 H1 Z M13,13 H19 V18 H13 Z" />
+                <TextBlock Text="一键拓扑" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+          </StackPanel>
           <TextBlock IsVisible="{Binding !CanConfigure}" Text="产品位是末级节点，无下级配置。"
                      TextWrapping="Wrap" Foreground="{StaticResource SecondaryTextBrush}" />
         </StackPanel>

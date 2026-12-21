@@ -26,6 +26,9 @@ public sealed class TopologyEditor
 
     public bool HasChanges => _hasChanges && !_isCommitted;
 
+    public bool CanGenerateRegularTopology =>
+        !_isCommitted && !_isFaulted && !_hasChanges && _snapshot.NodeCount == 1;
+
     public TopologyNode GetNode(Guid nodeId) => _snapshot.GetNode(nodeId);
 
     public IReadOnlyList<TopologyNode> GetChildren(Guid parentId) => _snapshot.GetChildren(parentId);
@@ -44,6 +47,44 @@ public sealed class TopologyEditor
 
     private int CountDescendants(TopologyNode node) =>
         GetChildren(node.Id).Sum(child => 1 + CountDescendants(child));
+
+    /// <summary>仅在空项目上生成五级拓扑，仍由调用方显式保存。</summary>
+    public void GenerateRegularTopology(RegularTopologyPlan plan, CancellationToken cancellationToken = default)
+    {
+        EnsureSessionEditable();
+        ArgumentNullException.ThrowIfNull(plan);
+        if (!CanGenerateRegularTopology)
+            throw new InvalidOperationException("一键拓扑仅适用于没有未保存修改的空项目。");
+        if (!plan.FitsInMemory)
+            throw new InvalidOperationException("预计节点数超出当前可用内存，请减少数量。");
+
+        try
+        {
+            Populate(Root.Id, 0);
+            cancellationToken.ThrowIfCancellationRequested();
+        }
+        catch
+        {
+            // 进入时仅有项目根节点，移除本次创建的柜体即可回到原始签出快照。
+            _isFaulted = true;
+            foreach (var cabinet in GetChildren(Root.Id))
+                _snapshot.RemoveNode(cabinet.Id);
+            _snapshot.Validate();
+            _hasChanges = false;
+            _isFaulted = false;
+            throw;
+        }
+
+        void Populate(Guid parentId, int level)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            SetChildCount(parentId, plan.Counts[level]);
+            if (level + 1 == plan.Counts.Count) return;
+
+            foreach (var child in GetChildren(parentId))
+                Populate(child.Id, level + 1);
+        }
+    }
 
     /// <summary>
     /// 将指定父节点的直接子节点总数量调整为 <paramref name="targetCount"/>。

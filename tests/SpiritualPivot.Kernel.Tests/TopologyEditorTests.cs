@@ -26,6 +26,105 @@ public sealed class TopologyEditorTests : IDisposable
         }
     }
 
+    #region 空项目一键拓扑
+
+    [Fact]
+    public void GenerateRegularTopology_PreviewMatchesAllLevels_AndSavePersistsOriginalRootAndPositions()
+    {
+        var project = TopologyProject.Create(_tempRoot, "规则柜");
+        var editor = new TopologyEditor(project);
+        var plan = new RegularTopologyPlan(2, 3, 4, 2, 3);
+        Assert.Equal([2L, 6L, 24L, 48L, 144L], plan.Totals);
+        Assert.Equal(224, plan.NodeCount);
+        Assert.True(editor.CanGenerateRegularTopology);
+
+        editor.GenerateRegularTopology(plan);
+        Assert.True(editor.HasChanges);
+        Assert.False(editor.CanGenerateRegularTopology);
+        Assert.Throws<InvalidOperationException>(() => editor.GenerateRegularTopology(plan));
+        Assert.Equal(1, TopologyProject.Open(project.DatabaseFilePath).NodeCount);
+        var ids = editor.GetChildren(editor.Root.Id).Select(n => n.Id).ToArray();
+        editor.Save();
+
+        var reopened = TopologyProject.Open(project.DatabaseFilePath);
+        Assert.Equal(editor.Root.Id, reopened.Root.Id);
+        Assert.Equal(ids, reopened.GetChildren(reopened.Root.Id).Select(n => n.Id));
+        Assert.Equal(plan.NodeCount + 1, reopened.NodeCount);
+        Assert.Equal(plan.NodeCount, reopened.Positions.Count);
+        TopologyNode[] parents = [reopened.Root];
+        for (var level = 0; level < plan.Counts.Count; level++)
+        {
+            foreach (var parent in parents)
+            {
+                var children = reopened.GetChildren(parent.Id);
+                Assert.Equal(plan.Counts[level], children.Count);
+                Assert.Equal(Enumerable.Range(1, children.Count), children.Select(c => reopened.GetPosition(c.Id)));
+                Assert.All(children, child =>
+                {
+                    Assert.True(TopologyTree.IsValidNodeId(child.Id));
+                    Assert.Equal(TopologyTree.GetAllowedChildType(parent.Type), child.Type);
+                });
+            }
+            parents = parents.SelectMany(n => reopened.GetChildren(n.Id)).ToArray();
+            Assert.Equal(plan.Totals[level], parents.Length);
+        }
+        Assert.All(parents, n => Assert.Empty(reopened.GetChildren(n.Id)));
+    }
+
+    [Fact]
+    public void GenerateRegularTopology_NonEmptyOrUnsavedReduction_RejectsWithoutReplacingData()
+    {
+        var tree = TopologyTree.CreateProject("非空项目");
+        var cabinet = tree.AddNode(tree.Root.Id, NodeType.Cabinet, "原柜");
+        var editor = new TopologyEditor(new SpyTopologyProject(tree));
+        var plan = new RegularTopologyPlan(2, 1, 1, 1, 1);
+        Assert.False(editor.CanGenerateRegularTopology);
+        Assert.Throws<InvalidOperationException>(() => editor.GenerateRegularTopology(plan));
+        Assert.Equal(cabinet.Id, Assert.Single(editor.GetChildren(editor.Root.Id)).Id);
+        Assert.False(editor.HasChanges);
+
+        editor.SetChildCount(editor.Root.Id, 0);
+        Assert.Throws<InvalidOperationException>(() => editor.GenerateRegularTopology(plan));
+        Assert.Empty(editor.GetChildren(editor.Root.Id));
+        Assert.True(editor.HasChanges);
+    }
+
+    [Fact]
+    public void GenerateRegularTopology_InvalidOrCancelledPlan_LeavesEmptySessionReusable()
+    {
+        var spy = new SpyTopologyProject(TopologyTree.CreateProject("空项目"));
+        var editor = new TopologyEditor(spy);
+        Assert.Throws<ArgumentOutOfRangeException>(() => new RegularTopologyPlan(0, 1, 1, 1, 1));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new RegularTopologyPlan(1, -1, 1, 1, 1));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new RegularTopologyPlan(1, 1, 1, 1, 129));
+        var huge = new RegularTopologyPlan(128, 128, 128, 128, 128);
+        Assert.Equal(34_630_287_488L, huge.NodeCount);
+        Assert.Throws<InvalidOperationException>(() => editor.GenerateRegularTopology(huge));
+
+        var plan = new RegularTopologyPlan(2, 1, 128, 1, 1);
+        Assert.Throws<OperationCanceledException>(() =>
+            editor.GenerateRegularTopology(plan, new CancellationToken(canceled: true)));
+        Assert.True(editor.CanGenerateRegularTopology);
+        Assert.Empty(editor.GetChildren(editor.Root.Id));
+        Assert.False(editor.HasChanges);
+
+        editor.GenerateRegularTopology(plan);
+        var cabinets = editor.GetChildren(editor.Root.Id);
+        Assert.Equal(["柜体01", "柜体02"], cabinets.Select(n => n.Name));
+        editor.SetChildCount(cabinets[0].Id, 3);
+        Assert.Equal(3, editor.GetChildren(cabinets[0].Id).Count);
+        var layer = Assert.Single(editor.GetChildren(cabinets[1].Id));
+        Assert.Equal(128, editor.GetChildren(layer.Id).Count);
+        Assert.Equal(0, spy.SaveCallCount);
+        editor.Save();
+        Assert.Equal(1, spy.SnapshotCallCount);
+        Assert.Equal(1, spy.SaveCallCount);
+        Assert.Same(spy.LastCheckedOutSnapshot, spy.LastSavedSnapshot);
+        Assert.Throws<InvalidOperationException>(() => editor.GenerateRegularTopology(plan));
+    }
+
+    #endregion
+
     #region 节点增加
 
     [Fact]

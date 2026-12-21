@@ -19,6 +19,7 @@ public sealed class TopologyPageViewModel : INotifyPropertyChanged
     public int? TargetCount => int.TryParse(CountText, out var count) && count >= 0 && count <= MaximumCount
         ? count : null;
     public bool CanApply => HasPendingCount && TargetCount.HasValue;
+    public bool CanGenerateTopology => !IsBusy && !HasPendingCount && _editor?.CanGenerateRegularTopology == true;
     public bool HasUnsavedChanges => _editor?.HasChanges == true || HasPendingCount;
     public bool CanSave => HasUnsavedChanges && (!HasPendingCount || CanApply) && !IsBarcodeTextInvalid && !IsBusy;
     public int MaximumBarcodeCount => TopologyTree.MaxBarcodesPerNode;
@@ -38,7 +39,7 @@ public sealed class TopologyPageViewModel : INotifyPropertyChanged
         private set
         {
             field = value;
-            Notify(nameof(IsBusy), nameof(CanSave), nameof(Status));
+            Notify(nameof(IsBusy), nameof(CanSave), nameof(CanGenerateTopology), nameof(Status));
         }
     }
 
@@ -85,7 +86,7 @@ public sealed class TopologyPageViewModel : INotifyPropertyChanged
         {
             field = value;
             Notify(nameof(CountText), nameof(TargetCount), nameof(HasPendingCount), nameof(CanApply),
-                nameof(HasUnsavedChanges), nameof(CanSave), nameof(Status));
+                nameof(HasUnsavedChanges), nameof(CanSave), nameof(CanGenerateTopology), nameof(Status));
         }
     }
 
@@ -108,6 +109,27 @@ public sealed class TopologyPageViewModel : INotifyPropertyChanged
             Roots = [root];
             Notify(nameof(Roots), nameof(HasProject), nameof(ProjectName));
             SelectedNode = root;
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    internal async Task GenerateTopologyAsync(RegularTopologyPlan plan, CancellationToken cancellationToken)
+    {
+        if (!CanGenerateTopology || _editor is not { } editor)
+            throw new InvalidOperationException("请先打开空项目，并确认没有待应用的数量。");
+
+        IsBusy = true;
+        try
+        {
+            await Task.Run(() => editor.GenerateRegularTopology(plan, cancellationToken), cancellationToken);
+            var root = Roots.Single();
+            root.RefreshChildren();
+            SelectedNode = root;
+            CountText = CurrentCount.ToString();
+            Notify(nameof(CurrentCount));
         }
         finally
         {
