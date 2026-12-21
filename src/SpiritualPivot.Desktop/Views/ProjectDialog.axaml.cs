@@ -36,6 +36,9 @@ public partial class ProjectDialog : Window
     internal static async Task<bool> ConfirmReductionAsync(Window owner, string message) =>
         await new ProjectDialog("确认缩减拓扑", message, "确认移除").ShowDialog<Choice>(owner) == Choice.Accept;
 
+    internal static async Task<bool> ConfirmAsync(Window owner, string title, string message, string action) =>
+        await new ProjectDialog(title, message, action).ShowDialog<Choice>(owner) == Choice.Accept;
+
     internal static Task ShowErrorAsync(Window owner, string title, Exception error)
     {
         var dialog = new ProjectDialog(title, error.Message, "确定");

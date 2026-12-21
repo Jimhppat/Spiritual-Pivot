@@ -1,6 +1,6 @@
 # T005 节点条码配置与深度优先扫描会话设计
 
-**状态：草案，待确认**　分支 `feature/node-barcode-scan`（基于 `develop@8271a16`）
+**状态：已实现（第 8 节待定项均按默认方案）**　分支 `feature/node-barcode-scan`（基于 `develop@8271a16`）
 
 ## 1. 需求
 
@@ -118,8 +118,9 @@ public IEnumerable<TopologyNode> EnumerateDepthFirst(Guid startNodeId)
 | `Restore(contexts, barcodes)` | 从会话文件重建 |
 | `Cursor` | DFS 顺序中**第一个空槽位**（NodeId, SlotIndex），全部扫完时为 null |
 | `Validate(value)` | 去除首尾空白后不能为空；同一会话内不能重复（见待定项 A） |
-| `Fill(slot, value)` / `ClearSlot(slot)` / `ClearNode(nodeId)` | 只影响该节点自己的上下文，其他节点不受影响 |
-| `Select(nodeId)` | 手动跳到某节点的第一个空槽位，用于重扫或补扫 |
+| `PlanScan(raw)` → `Fill(slot, value)` | 先校验并确定槽位（不改状态），落盘成功后再写入 |
+| `ClearNode(nodeId)` | 清空该节点全部条码并选中它，其他节点不受影响（不做单槽位清空） |
+| `Focus(nodeId)` | 手动选中节点：游标优先落在它的第一个空槽位，扫满后回到 DFS 顺序 |
 
 游标不存储，每次由“第一个空槽位”推导。这样清空某个节点后，游标会自动回到那里；续扫也不需要额外记录状态。
 
@@ -173,9 +174,8 @@ CREATE TABLE ScanSession (            -- 只有一行
     SessionId    TEXT NOT NULL PRIMARY KEY,
     ProjectId    TEXT NOT NULL,       -- 来源项目根节点 Id
     ScopeNodeId  TEXT NOT NULL,       -- DFS 起点
-    CreatedAt    TEXT NOT NULL,       -- ISO 8601 UTC
-    CompletedAt  TEXT NULL
-);
+    CreatedAt    TEXT NOT NULL        -- ISO 8601 UTC
+);                                    -- 是否完成由“是否还有空槽位”推导，不存储
 
 CREATE TABLE ScanNodes (              -- 节点快照：冻结配置
     NodeId        TEXT NOT NULL PRIMARY KEY,
@@ -202,7 +202,7 @@ CREATE TABLE ScanBarcodes (           -- 节点快照：动态数据
 
 ### 6.4 并发与连接
 
-- 会话打开期间保持**一条长连接**，设置 `journal_mode=WAL`、`synchronous=FULL`，每枪一个短事务。
+- 会话打开期间保持**一条长连接**，使用默认回滚日志（不产生 -wal/-shm 附属文件）并设置 `synchronous=FULL`，每枪一个短事务。
 - 打开时设置 `locking_mode=EXCLUSIVE`，同一个会话文件不能被第二个程序同时写入。不再另外写锁。
 - 创建会话时先写到临时文件，填好 `ScanSession` 和 `ScanNodes` 后再重命名为正式文件，沿用 `TopologyProject.Create` 的做法。
 
@@ -227,7 +227,9 @@ src/SpiritualPivot.Desktop/
   扫描页（第三阶段，界面另行设计，遵循 docs/ui/visual-style.md）
 ```
 
-新增 7 个文件，其余为在已有文件上修改。
+新增 7 个源文件（另有 `Desktop/ViewModels/ScanPageViewModel.cs`、`Desktop/Views/ScanPage.axaml(.cs)` 三个界面文件），其余为在已有文件上修改。
+
+扫描页入口在侧边抽屉“条码扫描”。进入前若拓扑有未保存修改会先提示保存；新建会话的范围取拓扑页当前选中的节点（选中项目即整个项目）。
 
 ### 实施阶段（每阶段一次提交，均带测试）
 
@@ -235,7 +237,7 @@ src/SpiritualPivot.Desktop/
 2. **DFS 与扫描会话**：`EnumerateDepthFirst`、`ScanSession`、`SqliteScanSessionStore`、`ScanSessionService`。测试覆盖顺序（含 0 码节点被跳过但子节点保留）、重复 SN、清空节点后游标回退、关闭后续扫、拓扑修改不影响旧会话。
 3. **扫描页 UI**：扫码枪键盘输入、当前节点高亮、节点状态列表、单节点重扫。
 
-## 8. 待你确认
+## 8. 待定项（均已按默认方案实现）
 
 | # | 问题 | 默认方案 |
 |---|---|---|

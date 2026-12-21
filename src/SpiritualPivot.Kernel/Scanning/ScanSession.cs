@@ -224,7 +224,7 @@ public sealed class ScanSession
         var value = rawValue?.Trim();
         if (string.IsNullOrEmpty(value))
         {
-            throw new ArgumentException("条码不能为空。", nameof(rawValue));
+            throw new ArgumentException("条码不能为空。");
         }
 
         return value;

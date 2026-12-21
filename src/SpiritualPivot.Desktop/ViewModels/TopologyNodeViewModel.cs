@@ -52,7 +52,7 @@ public sealed class TopologyNodeViewModel(
         IsExpanded = current.Count > 0;
     }
 
-    private static string Label(NodeType type) => type switch
+    internal static string Label(NodeType type) => type switch
     {
         NodeType.Project => "项目",
         NodeType.Cabinet => "柜体",

@@ -144,6 +144,14 @@
                 <TextBlock Text="拓扑结构" VerticalAlignment="Center" />
               </StackPanel>
             </Button>
+            <Button x:Name="ScanButton" Classes="drawerItem"
+                    AutomationProperties.Name="条码扫描" Click="OnScanClick">
+              <StackPanel Orientation="Horizontal" Spacing="12">
+                <Path Width="20" Height="20" Stroke="{Binding $parent[Button].Foreground}"
+                      StrokeThickness="1.5" Data="M1,5 V1 H5 M15,1 H19 V5 M19,15 V19 H15 M5,19 H1 V15 M5,6 V14 M8,6 V14 M11,6 V14 M15,6 V14" />
+                <TextBlock Text="条码扫描" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
             <Button Classes="drawerItem" AutomationProperties.Name="设置" Click="OnSettingsClick">
               <StackPanel Orientation="Horizontal" Spacing="12">
                 <Path Width="20" Height="20" Stroke="{Binding $parent[Button].Foreground}"

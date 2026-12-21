@@ -10,6 +10,7 @@ public sealed class TopologyPageViewModel : INotifyPropertyChanged
     private TopologyEditor? _editor;
 
     public IReadOnlyList<TopologyNodeViewModel> Roots { get; private set; } = [];
+    public ITopologyProject? Project => _project;
     public bool HasProject => _project is not null;
     public string ProjectName => _editor?.Root.Name ?? "未打开项目";
     public int MaximumCount => TopologyTree.MaxChildrenPerNode;

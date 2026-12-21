@@ -10,6 +10,9 @@ namespace SpiritualPivot.Desktop.Views;
 public partial class MainWindow : Window
 {
     private readonly TopologyPageViewModel _topology = new();
+    private readonly ScanPageViewModel _scan = new();
+    private TopologyPage? _topologyPage;
+    private ScanPage? _scanPage;
     private bool _confirmingClose;
     private bool _allowClose;
 
@@ -31,9 +34,21 @@ public partial class MainWindow : Window
 
     private void ShowTopology()
     {
-        MainContent.Content ??= new TopologyPage();
+        MainContent.Content = _topologyPage ??= new TopologyPage();
         TopologyButton.Classes.Set("current", true);
+        ScanButton.Classes.Set("current", false);
         MainContent.IsPaneOpen = false;
+    }
+
+    // 扫描基于已保存的拓扑配置，进入前先处理未保存的修改；新建会话的范围取拓扑页当前选中的节点。
+    private async void OnScanClick(object? sender, RoutedEventArgs e)
+    {
+        MainContent.IsPaneOpen = false;
+        if (!await CanLeaveProjectAsync()) return;
+        _scan.Attach(_topology.Project as TopologyProject, _topology.SelectedNode?.Id);
+        MainContent.Content = _scanPage ??= new ScanPage { DataContext = _scan };
+        TopologyButton.Classes.Set("current", false);
+        ScanButton.Classes.Set("current", true);
     }
 
     private async void OnSettingsClick(object? sender, RoutedEventArgs e)
@@ -80,6 +95,7 @@ public partial class MainWindow : Window
         try
         {
             await _topology.LoadAsync(open);
+            _scan.Attach(null, null);
             ShowTopology();
         }
         catch (Exception ex)
@@ -121,7 +137,7 @@ public partial class MainWindow : Window
     {
         base.OnClosing(e);
         if (e.Cancel || _allowClose) return;
-        if (_confirmingClose || _topology.IsBusy)
+        if (_confirmingClose || _topology.IsBusy || _scan.IsBusy)
         {
             e.Cancel = true;
             return;
@@ -134,5 +150,11 @@ public partial class MainWindow : Window
         _allowClose = await CanLeaveProjectAsync();
         _confirmingClose = false;
         if (_allowClose) Close();
+    }
+
+    protected override void OnClosed(EventArgs e)
+    {
+        _scan.Close();
+        base.OnClosed(e);
     }
 }
