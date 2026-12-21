@@ -21,7 +21,6 @@ internal sealed class RegularTopologyViewModel : INotifyPropertyChanged
     }
 
     public string ProjectName { get; }
-    public string Instructions => $"每项填写 1 到 {TopologyTree.MaxChildrenPerNode} 之间的整数。生成后仍可逐个调整。";
     public IReadOnlyList<Level> Levels { get; }
     public RegularTopologyPlan? Plan { get; private set; }
     public bool CanGenerate => Plan is not null;

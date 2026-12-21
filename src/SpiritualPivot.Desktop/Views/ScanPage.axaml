@@ -9,32 +9,21 @@
     <Border IsVisible="{Binding !HasProject}" HorizontalAlignment="Center" VerticalAlignment="Center"
             Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource InkBrush}"
             BorderThickness="2.5" BoxShadow="6 6 0 0 #0D0D0D" Padding="32,28" MaxWidth="440">
-      <StackPanel Spacing="10">
-        <Border Background="{StaticResource InkBrush}" Padding="8,3" HorizontalAlignment="Left">
-          <TextBlock Text="BARCODE SCAN" FontFamily="Bahnschrift, Segoe UI" FontSize="12"
-                     FontWeight="ExtraBold" Foreground="{StaticResource AcidBrush}" />
-        </Border>
-        <TextBlock Text="条码扫描" FontSize="22" FontWeight="ExtraBold" />
-        <TextBlock Text="请先新建或打开项目，并在拓扑结构中为节点配置条码数量。"
-                   TextWrapping="Wrap" LineHeight="22" Foreground="{StaticResource SecondaryTextBrush}" />
-      </StackPanel>
+      <TextBlock Text="尚未打开项目" FontSize="22" FontWeight="ExtraBold" />
     </Border>
 
     <Grid IsVisible="{Binding HasProject}" RowDefinitions="Auto,*">
       <Border Background="{StaticResource DeckBrush}" BorderBrush="{StaticResource InkBrush}"
               BorderThickness="0,0,0,2.5" Padding="20,12">
         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
-          <StackPanel Spacing="4">
-            <StackPanel Orientation="Horizontal" Spacing="14">
-              <TextBlock Text="{Binding SessionTitle}" FontSize="18" FontWeight="ExtraBold" VerticalAlignment="Center" />
-              <Border IsVisible="{Binding HasSession}" Background="{StaticResource InkBrush}" Padding="8,2" VerticalAlignment="Center">
-                <TextBlock Text="{Binding Progress}" FontSize="13" FontWeight="ExtraBold"
-                           FontFamily="Bahnschrift, Consolas, Microsoft YaHei UI"
-                           Foreground="#FFFFFF" />
-              </Border>
-            </StackPanel>
-            <TextBlock Text="{Binding ScopeText}" FontWeight="SemiBold" Foreground="{StaticResource SecondaryTextBrush}" />
-          </StackPanel>
+          <WrapPanel ItemSpacing="16" LineSpacing="8" VerticalAlignment="Center">
+            <TextBlock Text="{Binding SessionTitle}" FontSize="16" FontWeight="ExtraBold" VerticalAlignment="Center" />
+            <Border IsVisible="{Binding HasSession}" Background="{StaticResource InkBrush}" Padding="8,2" VerticalAlignment="Center">
+              <TextBlock Text="{Binding Progress}" FontSize="13" FontWeight="ExtraBold"
+                         FontFamily="Bahnschrift, Consolas, Microsoft YaHei UI" Foreground="#FFFFFF" />
+            </Border>
+            <TextBlock Text="{Binding ScopeText}" FontWeight="Bold" VerticalAlignment="Center" TextWrapping="Wrap" />
+          </WrapPanel>
           <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
             <Button x:Name="NewSessionButton" Content="新建会话" Classes="projectAction accent" Padding="18,0"
                     Click="OnNewSessionClick" />
@@ -42,13 +31,6 @@
                     Click="OnOpenSessionClick" />
           </StackPanel>
         </Grid>
-      </Border>
-
-      <Border Grid.Row="1" IsVisible="{Binding !HasSession}" HorizontalAlignment="Center" VerticalAlignment="Center"
-              Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource InkBrush}"
-              BorderThickness="2.5" BoxShadow="5 5 0 0 #0D0D0D" Padding="28,22">
-        <TextBlock Text="新建会话开始扫描，或打开已有会话继续扫描。" FontWeight="Bold"
-                   Foreground="{StaticResource SecondaryTextBrush}" />
       </Border>
 
       <Grid Grid.Row="1" IsVisible="{Binding HasSession}">
@@ -102,10 +84,10 @@
                   Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource InkBrush}"
                   BorderThickness="2.5" BoxShadow="5 5 0 0 #0D0D0D" Padding="24,22">
             <StackPanel Spacing="16">
-              <TextBlock Text="下一个扫描位置" FontWeight="Bold" Foreground="{StaticResource SecondaryTextBrush}" />
-              <TextBlock Text="{Binding CursorText}" FontSize="22" FontWeight="ExtraBold" TextWrapping="Wrap" />
+              <TextBlock Text="{Binding CursorText}" FontSize="22" FontWeight="ExtraBold" TextWrapping="Wrap"
+                         AutomationProperties.Name="下一个扫描位置" />
               <TextBox x:Name="ScanInput" Text="{Binding InputText, Mode=TwoWay}" IsEnabled="{Binding CanScan}"
-                       PlaceholderText="扫码枪输入，回车提交" Height="42" FontSize="16" FontWeight="Bold"
+                       PlaceholderText="条码" Height="42" FontSize="16" FontWeight="Bold"
                        VerticalContentAlignment="Center" AutomationProperties.Name="条码输入"
                        KeyDown="OnScanInputKeyDown" />
               <TextBlock Text="{Binding Message}" FontWeight="SemiBold" TextWrapping="Wrap" />

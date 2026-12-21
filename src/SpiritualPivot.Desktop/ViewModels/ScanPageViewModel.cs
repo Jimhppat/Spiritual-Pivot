@@ -37,7 +37,7 @@ public sealed class ScanPageViewModel : INotifyPropertyChanged
             if (_service?.Session is not { } session) return string.Empty;
             if (session.Cursor is not { } cursor) return "全部条码已扫描完成";
             var node = session.GetNode(cursor.NodeId);
-            return $"{node.Path}　第 {cursor.SlotIndex} / {node.ExpectedCount} 个";
+            return $"待扫　{node.Path}　第 {cursor.SlotIndex} / {node.ExpectedCount} 个";
         }
     }
 
@@ -109,7 +109,7 @@ public sealed class ScanPageViewModel : INotifyPropertyChanged
             var session = ScanSession.Create(project.SnapshotTree(), scope);
             return (SqliteScanSessionStore.Create(project.DatabaseFilePath, session), session);
         });
-        Message = "已新建扫描会话，请开始扫码";
+        Message = "已新建扫描会话";
     }
 
     public async Task OpenSessionAsync(string sessionFilePath)
@@ -126,7 +126,7 @@ public sealed class ScanPageViewModel : INotifyPropertyChanged
 
             return (store, session);
         });
-        Message = "已打开扫描会话，从第一个未扫槽位继续";
+        Message = "已打开扫描会话";
     }
 
     /// <summary>
@@ -154,7 +154,7 @@ public sealed class ScanPageViewModel : INotifyPropertyChanged
     {
         if (_service is null || SelectedNode is not { } item || IsBusy) return;
         _service.ClearNode(item.NodeId);
-        Message = $"已清空　{item.Path}，请重新扫描该节点";
+        Message = $"已清空　{item.Path}";
         Refresh(item.NodeId);
     }
 
