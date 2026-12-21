@@ -16,9 +16,13 @@ public partial class MainWindow : Window
     private bool _confirmingClose;
     private bool _allowClose;
 
+    internal string ProjectDirectory => _settings.ProjectDirectory;
+
     public MainWindow()
     {
         InitializeComponent();
+        // 切换页面时拓扑页会离开可视树，显式保留编辑上下文和节点选择。
+        Topology.DataContext = _topology;
         DataContext = _topology;
         ShowTopology();
         Opened += OnOpened;
@@ -39,11 +43,11 @@ public partial class MainWindow : Window
         Opened -= OnOpened;
         try
         {
-            await _topology.LoadAsync(() =>
+            await Topology.OpenProjectAsync(() =>
             {
                 _settings.Load();
-                return _settings.DefaultProjectPath is { } path ? TopologyProject.Open(path) : null;
-            });
+                return _settings.DefaultProjectPath;
+            }, "无法打开默认启动项目");
 
             // 默认启动项目已包含柜体时直接进入产品监控视图；空项目留在拓扑页便于新建或配置。
             if (_monitor.HasCabinets)
@@ -53,8 +57,8 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            var title = _settings.DefaultProjectPath is null ? "读取启动设置失败" : "无法打开默认启动项目";
-            await ProjectDialog.ShowErrorAsync(this, title, ex);
+            var title = _settings.DefaultProjectPath is null ? "读取项目设置失败" : "无法打开默认启动项目";
+            ProjectError.Show(title, ex.Message);
         }
     }
 
@@ -65,7 +69,7 @@ public partial class MainWindow : Window
     private async void OnMonitorClick(object? sender, RoutedEventArgs e)
     {
         MainContent.IsPaneOpen = false;
-        if (ReferenceEquals(MainContent.Content, Topology) && !await Topology.CanLeaveProjectAsync())
+        if (ReferenceEquals(MainContent.Content, Topology) && !await Topology.CanLeaveProjectAsync(this))
         {
             return;
         }
@@ -104,7 +108,7 @@ public partial class MainWindow : Window
     private async void OnScanClick(object? sender, RoutedEventArgs e)
     {
         MainContent.IsPaneOpen = false;
-        if (!await Topology.CanLeaveProjectAsync()) return;
+        if (!await Topology.CanLeaveProjectAsync(this)) return;
         _scan.Attach(_topology.Project as TopologyProject, _topology.SelectedNode?.Id);
         MainContent.Content = _scanPage ??= new ScanPage { DataContext = _scan };
         CurrentPageTitle.Text = "条码扫描";
@@ -147,7 +151,7 @@ public partial class MainWindow : Window
         // 首次关闭先取消，等待用户决策和可能的磁盘写入，再放行一次关闭。
         e.Cancel = true;
         _confirmingClose = true;
-        _allowClose = await Topology.CanLeaveProjectAsync();
+        _allowClose = await Topology.CanLeaveProjectAsync(this);
         _confirmingClose = false;
         if (_allowClose) Close();
     }

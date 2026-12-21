@@ -6,9 +6,21 @@ namespace SpiritualPivot.Desktop.ViewModels;
 internal sealed class SettingsViewModel(StartupSettings settings, string? currentProjectPath) : INotifyPropertyChanged
 {
     public string? CurrentProjectPath => currentProjectPath;
+    public bool CanResetDirectory => ProjectDirectory != StartupSettings.DefaultProjectDirectory;
     public bool HasSelection => SelectedPath is not null;
-    public string ProjectName => Path.GetFileNameWithoutExtension(SelectedPath) ?? "未设置";
     public bool CanUseCurrent => currentProjectPath is not null && currentProjectPath != SelectedPath;
+
+    public string ProjectDirectory
+    {
+        get;
+        set
+        {
+            if (field == value) return;
+            field = value;
+            PropertyChanged?.Invoke(this, new(nameof(ProjectDirectory)));
+            PropertyChanged?.Invoke(this, new(nameof(CanResetDirectory)));
+        }
+    } = settings.ProjectDirectory;
 
     public string? SelectedPath
     {
@@ -19,20 +31,50 @@ internal sealed class SettingsViewModel(StartupSettings settings, string? curren
             field = value;
             PropertyChanged?.Invoke(this, new(nameof(SelectedPath)));
             PropertyChanged?.Invoke(this, new(nameof(HasSelection)));
-            PropertyChanged?.Invoke(this, new(nameof(ProjectName)));
             PropertyChanged?.Invoke(this, new(nameof(CanUseCurrent)));
         }
     } = settings.DefaultProjectPath;
 
-    public Task SaveAsync()
+    public Task<(string Title, string Message)?> SaveAsync()
     {
+        var directory = ProjectDirectory;
         var path = SelectedPath;
-        return Task.Run(() =>
+        return Task.Run<(string Title, string Message)?>(() =>
         {
-            // 复用项目打开流程校验数据库和配套的物理编号文件，不替换当前编辑会话。
-            if (path is not null) TopologyProject.Open(path);
-            settings.Save(path);
+            // 只校验本次修改的选项，避免离线目录和失效的启动项目互相阻塞。
+            if (directory != settings.ProjectDirectory && ValidateDirectory(directory) is { } directoryError)
+                return ("无法设置项目存储路径", directoryError);
+
+            if (path is not null && path != settings.DefaultProjectPath &&
+                !TopologyProject.TryOpen(path, out _, out var error))
+                return ($"无法设置默认打开项目 · {Path.GetFileName(path)}", error);
+
+            settings.Save(directory, path);
+            return null;
         });
+    }
+
+    private static string? ValidateDirectory(string directory)
+    {
+        if (!Path.IsPathFullyQualified(directory)) return "请选择本地文件夹的完整路径。";
+        if (!Directory.Exists(directory))
+        {
+            // 默认目录由首次新建项目时创建。
+            if (directory == StartupSettings.DefaultProjectDirectory && !File.Exists(directory)) return null;
+            return "文件夹不存在或无法访问，请重新选择。";
+        }
+
+        try
+        {
+            // 只尝试创建全新的临时文件，关闭时由系统清理。
+            using var probe = File.OpenHandle(Path.Combine(directory, Path.GetRandomFileName()),
+                FileMode.CreateNew, FileAccess.Write, FileShare.None, FileOptions.DeleteOnClose);
+            return null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return "无法写入该文件夹，请检查目录权限或选择其他位置。";
+        }
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;

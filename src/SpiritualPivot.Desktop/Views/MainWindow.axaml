@@ -1,6 +1,7 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:views="using:SpiritualPivot.Desktop.Views"
+        xmlns:controls="using:SpiritualPivot.Desktop.Controls"
         xmlns:vm="using:SpiritualPivot.Desktop.ViewModels"
         x:Class="SpiritualPivot.Desktop.Views.MainWindow"
         x:DataType="vm:TopologyPageViewModel"
@@ -25,7 +26,7 @@
   </Window.Resources>
 
   <Grid RowDefinitions="48,52,*,32">
-    <!-- 第一层：重黑标题栏（48 DIP）—— 仅品牌五斜杠点亮荧光黄，副标题与分割线收敛为暖骨灰与暗钢灰 -->
+    <!-- 第一层：品牌标题栏（48 DIP） -->
     <Border Grid.Row="0" x:Name="TitleBar"
             WindowDecorationProperties.ElementRole="TitleBar"
             Background="{StaticResource InkBrush}"
@@ -42,9 +43,6 @@
         <TextBlock Text="SPIRITUAL PIVOT" VerticalAlignment="Center"
                    FontFamily="Bahnschrift, Segoe UI" FontSize="18" FontWeight="ExtraBold"
                    LetterSpacing="0.8" Foreground="#FFFFFF" />
-        <Rectangle Width="1.5" Height="16" Fill="{StaticResource DarkBarDividerBrush}" />
-        <TextBlock Text="老化测试平台" FontSize="13" FontWeight="SemiBold" LetterSpacing="1.6"
-                   VerticalAlignment="Center" Foreground="{StaticResource DarkBarSubtleTextBrush}" />
       </StackPanel>
     </Border>
 
@@ -221,5 +219,6 @@
                    Foreground="{StaticResource AcidBrush}" />
       </Grid>
     </Border>
+    <controls:ProjectErrorToast x:Name="ProjectError" Grid.Row="1" Grid.RowSpan="2" />
   </Grid>
 </Window>

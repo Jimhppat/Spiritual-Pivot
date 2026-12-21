@@ -1,6 +1,5 @@
 using Avalonia.Controls;
 using Avalonia.Interactivity;
-using SpiritualPivot.Application.Topology;
 using SpiritualPivot.Desktop.ViewModels;
 using SpiritualPivot.Persistence;
 
@@ -13,44 +12,55 @@ public partial class TopologyPage : ContentPage
         InitializeComponent();
     }
 
-    private Window Owner => (Window)TopLevel.GetTopLevel(this)!;
+    private MainWindow Owner => (MainWindow)TopLevel.GetTopLevel(this)!;
     private TopologyPageViewModel ViewModel => (TopologyPageViewModel)DataContext!;
 
     private async void OnNewProjectClick(object? sender, RoutedEventArgs e)
     {
-        var name = await ProjectDialog.GetProjectNameAsync(Owner);
-        if (name is not null)
-            await SwitchProjectAsync(() => TopologyProject.Create(ProjectDialog.ProjectDirectory, name));
+        var directory = Owner.ProjectDirectory;
+        var name = await ProjectDialog.GetProjectNameAsync(Owner, directory);
+        if (name is null || !await CanLeaveProjectAsync(Owner)) return;
+        Owner.ProjectError.Dismiss();
+        try
+        {
+            await ViewModel.LoadAsync(() => TopologyProject.Create(directory, name));
+        }
+        catch (Exception ex)
+        {
+            Owner.ProjectError.Show("新建项目失败", ex.Message);
+        }
     }
 
     private async void OnOpenProjectClick(object? sender, RoutedEventArgs e)
     {
         try
         {
-            var path = await ProjectDialog.PickProjectAsync(Owner, "打开项目");
-            if (path is not null)
-                await SwitchProjectAsync(() => TopologyProject.Open(path));
+            var path = await ProjectDialog.PickProjectAsync(Owner, "打开项目", Owner.ProjectDirectory);
+            if (path is null || !await CanLeaveProjectAsync(Owner)) return;
+            await OpenProjectAsync(() => path, "无法打开项目");
         }
         catch (Exception ex)
         {
-            await ProjectDialog.ShowErrorAsync(Owner, "打开项目失败", ex);
+            Owner.ProjectError.Show("打开项目失败", ex.Message);
         }
     }
 
-    private async Task SwitchProjectAsync(Func<ITopologyProject> open)
+    internal async Task OpenProjectAsync(Func<string?> getPath, string title)
     {
-        if (!await CanLeaveProjectAsync()) return;
-        try
+        Owner.ProjectError.Dismiss();
+        string? path = null;
+        string? error = null;
+        await ViewModel.LoadAsync(() =>
         {
-            await ViewModel.LoadAsync(open);
-        }
-        catch (Exception ex)
-        {
-            await ProjectDialog.ShowErrorAsync(Owner, "无法载入项目", ex);
-        }
+            path = getPath();
+            if (path is null) return null;
+            TopologyProject.TryOpen(path, out var project, out error);
+            return project;
+        });
+        if (error is not null) Owner.ProjectError.Show($"{title} · {Path.GetFileName(path)}", error);
     }
 
-    private async void OnSaveProjectClick(object? sender, RoutedEventArgs e) => await TrySaveAsync();
+    private async void OnSaveProjectClick(object? sender, RoutedEventArgs e) => await TrySaveAsync(Owner);
 
     private async void OnGenerateTopologyClick(object? sender, RoutedEventArgs e)
     {
@@ -61,12 +71,12 @@ public partial class TopologyPage : ContentPage
         await dialog.ShowDialog(Owner);
     }
 
-    private async Task<bool> TrySaveAsync()
+    private async Task<bool> TrySaveAsync(Window owner)
     {
         try
         {
             if (ViewModel.HasPendingCount &&
-                !await ViewModel.ApplyAsync(message => ProjectDialog.ConfirmReductionAsync(Owner, message)))
+                !await ViewModel.ApplyAsync(message => ProjectDialog.ConfirmReductionAsync(owner, message)))
                 return false;
 
             await ViewModel.SaveAsync();
@@ -74,17 +84,17 @@ public partial class TopologyPage : ContentPage
         }
         catch (Exception ex)
         {
-            await ProjectDialog.ShowErrorAsync(Owner, "保存项目失败", ex);
+            await ProjectDialog.ShowErrorAsync(owner, "保存项目失败", ex);
             return false;
         }
     }
 
-    internal async Task<bool> CanLeaveProjectAsync()
+    internal async Task<bool> CanLeaveProjectAsync(Window owner)
     {
         if (!ViewModel.HasUnsavedChanges) return true;
-        var choice = await ProjectDialog.AskToSaveAsync(Owner, ViewModel.ProjectName);
+        var choice = await ProjectDialog.AskToSaveAsync(owner, ViewModel.ProjectName);
         return choice == ProjectDialog.Choice.Discard ||
-               choice == ProjectDialog.Choice.Accept && await TrySaveAsync();
+               choice == ProjectDialog.Choice.Accept && await TrySaveAsync(owner);
     }
 
     private async void OnApplyClick(object? sender, RoutedEventArgs e)
