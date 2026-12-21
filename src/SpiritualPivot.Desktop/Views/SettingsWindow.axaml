@@ -9,49 +9,66 @@
         Background="{StaticResource WorkspaceBrush}">
   <Grid x:Name="SettingsLayout">
     <Grid.ColumnDefinitions>
-      <ColumnDefinition Width="1*" MinWidth="128" MaxWidth="216" />
+      <ColumnDefinition Width="1*" MinWidth="148" MaxWidth="220" />
       <ColumnDefinition Width="3.5*" />
     </Grid.ColumnDefinitions>
-    <Border BorderBrush="{StaticResource DividerBrush}" BorderThickness="0,0,1,0" Padding="12,28">
-      <StackPanel Spacing="20">
-        <TextBlock Text="设置" FontSize="22" FontWeight="SemiBold" Margin="12,0" />
+
+    <Border Background="{StaticResource InkBrush}" BorderBrush="{StaticResource InkBrush}" BorderThickness="0,0,2.5,0" Padding="14,24">
+      <StackPanel Spacing="18">
+        <StackPanel Spacing="6" Margin="6,0">
+          <TextBlock Text="设置" FontSize="22" FontWeight="ExtraBold" Foreground="#FFFFFF" />
+          <Rectangle Width="28" Height="3" HorizontalAlignment="Left" Fill="{StaticResource AcidBrush}" />
+        </StackPanel>
         <Button x:Name="StartupGroup" Click="OnStartupGroupClick" AutomationProperties.Name="启动"
                 Height="44" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
-                VerticalContentAlignment="Center" Padding="0" BorderThickness="0"
-                Background="{StaticResource SurfaceBrush}" Foreground="{StaticResource BrandBrush}">
-          <StackPanel Orientation="Horizontal" Spacing="12">
-            <Border Width="3" Height="20" CornerRadius="1" Background="{StaticResource BrandBrush}" />
-            <Path Width="18" Height="18" Stroke="{StaticResource BrandBrush}" StrokeThickness="1.5"
+                VerticalContentAlignment="Center" Padding="12,0" CornerRadius="0"
+                BorderThickness="2" BorderBrush="{StaticResource AcidBrush}"
+                Background="{StaticResource AcidBrush}" Foreground="{StaticResource InkBrush}" Cursor="Hand">
+          <Button.Styles>
+            <Style Selector="Button#StartupGroup:pointerover /template/ ContentPresenter#PART_ContentPresenter,
+                             Button#StartupGroup:pressed /template/ ContentPresenter#PART_ContentPresenter">
+              <Setter Property="Background" Value="{StaticResource AcidBrush}" />
+              <Setter Property="BorderBrush" Value="{StaticResource AcidBrush}" />
+              <Setter Property="Foreground" Value="{StaticResource InkBrush}" />
+            </Style>
+          </Button.Styles>
+          <StackPanel Orientation="Horizontal" Spacing="10">
+            <Path Width="18" Height="18" Stroke="{StaticResource InkBrush}" StrokeThickness="1.8"
                   Data="M9,1 V9 M5,3 A7,7 0 1 0 13,3" />
-            <TextBlock Text="启动" FontWeight="SemiBold" VerticalAlignment="Center" />
+            <TextBlock Text="启动" FontWeight="ExtraBold" VerticalAlignment="Center" />
           </StackPanel>
         </Button>
       </StackPanel>
     </Border>
-    <Grid Grid.Column="1" RowDefinitions="*,Auto" Background="{StaticResource SurfaceBrush}">
+
+    <Grid Grid.Column="1" RowDefinitions="*,Auto" Background="{StaticResource WorkspaceBrush}">
       <ScrollViewer x:Name="SettingsScroll" HorizontalScrollBarVisibility="Disabled"
                     VerticalScrollBarVisibility="Auto" IsScrollInertiaEnabled="True" VerticalSnapPointsType="None">
-        <StackPanel Margin="32,28,32,32" Spacing="24">
-          <TextBlock Text="启动" FontSize="22" FontWeight="SemiBold" />
-          <Border Height="1" Background="{StaticResource DividerBrush}" />
+        <StackPanel Margin="32,28,32,32" Spacing="22">
+          <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+            <Rectangle Width="4" Height="22" Fill="{StaticResource SignalBrush}" VerticalAlignment="Center" />
+            <TextBlock Text="启动" FontSize="22" FontWeight="ExtraBold" VerticalAlignment="Center" />
+          </StackPanel>
+          <Border Height="2.5" Background="{StaticResource InkBrush}" />
           <StackPanel Spacing="8">
-            <TextBlock Text="默认启动项目" FontSize="16" FontWeight="SemiBold" />
-            <TextBlock Text="下次启动时自动打开此项目并进入拓扑结构。未设置时可手动新建或打开项目。"
+            <TextBlock Text="默认启动项目" FontSize="16" FontWeight="ExtraBold" />
+            <TextBlock Text="下次启动时自动打开此项目。未设置时可手动新建或打开项目。"
                        Foreground="{StaticResource SecondaryTextBrush}" TextWrapping="Wrap" LineHeight="22" />
           </StackPanel>
-          <StackPanel Spacing="12">
-            <Border CornerRadius="4" BorderThickness="1" BorderBrush="{StaticResource DividerBrush}" Padding="16">
+          <StackPanel Spacing="14">
+            <Border CornerRadius="0" BorderThickness="2.5" BorderBrush="{StaticResource InkBrush}"
+                    Background="{StaticResource SurfaceBrush}" BoxShadow="4 4 0 0 #0D0D0D" Padding="16">
               <Grid ColumnDefinitions="Auto,*" ColumnSpacing="16">
-                <Path Width="24" Height="24" Stroke="{StaticResource BrandBrush}" StrokeThickness="1.5"
+                <Path Width="24" Height="24" Stroke="{StaticResource SignalBrush}" StrokeThickness="1.8"
                       VerticalAlignment="Center" Data="M2,20 V4 H10 L13,7 H21 V10 M2,20 L5,10 H23 L20,20 Z" />
                 <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
-                  <TextBlock Text="{Binding ProjectName}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                  <TextBlock Text="{Binding ProjectName}" FontWeight="ExtraBold" TextWrapping="Wrap" />
                   <TextBlock Text="{Binding SelectedPath}" IsVisible="{Binding HasSelection}" TextWrapping="Wrap"
                              FontSize="13" Foreground="{StaticResource SecondaryTextBrush}" />
                 </StackPanel>
               </Grid>
             </Border>
-            <WrapPanel ItemSpacing="8" LineSpacing="8">
+            <WrapPanel ItemSpacing="10" LineSpacing="10">
               <Button x:Name="ChooseProject" Classes="projectAction" Content="选择项目…" Click="OnChooseProjectClick" />
               <Button x:Name="UseCurrent" Classes="projectAction" Content="使用当前项目" IsEnabled="{Binding CanUseCurrent}"
                       ToolTip.Tip="{Binding CurrentProjectPath}" Click="OnUseCurrentClick" />
@@ -61,11 +78,12 @@
           </StackPanel>
         </StackPanel>
       </ScrollViewer>
-      <Border Grid.Row="1" Padding="32,16" BorderBrush="{StaticResource DividerBrush}" BorderThickness="0,1,0,0">
+      <Border Grid.Row="1" Padding="32,16" Background="{StaticResource DeckBrush}"
+              BorderBrush="{StaticResource InkBrush}" BorderThickness="0,2.5,0,0">
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="12">
-          <Button x:Name="Cancel" Classes="projectAction" Content="取消" IsCancel="True" Click="OnCancelClick" MinWidth="84" />
+          <Button x:Name="Cancel" Classes="projectAction" Content="取消" IsCancel="True" Click="OnCancelClick" MinWidth="88" />
           <Button x:Name="SaveSettings" Content="保存设置" Classes="projectAction accent" IsDefault="True"
-                  Click="OnSaveSettingsClick" MinWidth="96" />
+                  Click="OnSaveSettingsClick" MinWidth="104" />
         </StackPanel>
       </Border>
     </Grid>

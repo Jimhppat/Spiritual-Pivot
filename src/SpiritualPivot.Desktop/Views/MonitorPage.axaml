@@ -1,0 +1,62 @@
+<ContentPage xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:SpiritualPivot.Desktop.ViewModels"
+             xmlns:controls="using:SpiritualPivot.Desktop.Controls"
+             x:Class="SpiritualPivot.Desktop.Views.MonitorPage"
+             x:DataType="vm:MonitorPageViewModel" x:CompileBindings="True"
+             Background="{StaticResource WorkspaceBrush}">
+  <Grid>
+    <!-- 未打开项目时的空状态 -->
+    <Border IsVisible="{Binding !HasProject}"
+            HorizontalAlignment="Center" VerticalAlignment="Center"
+            Background="{StaticResource SurfaceBrush}"
+            BorderBrush="{StaticResource InkBrush}" BorderThickness="2.5"
+            BoxShadow="6 6 0 0 #0D0D0D" Padding="32,28" MaxWidth="460">
+      <StackPanel Spacing="14">
+        <Border Background="{StaticResource InkBrush}" Padding="8,3" HorizontalAlignment="Left">
+          <TextBlock Text="产品监控" FontWeight="ExtraBold" FontSize="12" Foreground="{StaticResource AcidBrush}" />
+        </Border>
+        <TextBlock Text="尚未打开项目" FontSize="22" FontWeight="ExtraBold" />
+        <TextBlock Text="请先在拓扑结构页新建或打开项目并配置柜体与产品位，随后即可在此实时监控全部产品。"
+                   TextWrapping="Wrap" LineHeight="22" Foreground="{StaticResource SecondaryTextBrush}" />
+        <Button x:Name="OpenTopologyButton" Classes="projectAction accent" Content="前往拓扑结构"
+                HorizontalAlignment="Left" Margin="0,4,0,0" Click="OnNavigateTopologyClick" />
+      </StackPanel>
+    </Border>
+
+    <!-- 已打开项目但尚无柜体时的空状态 -->
+    <Border IsVisible="{Binding ShowEmptyCabinetState}"
+            HorizontalAlignment="Center" VerticalAlignment="Center"
+            Background="{StaticResource SurfaceBrush}"
+            BorderBrush="{StaticResource InkBrush}" BorderThickness="2.5"
+            BoxShadow="6 6 0 0 #0D0D0D" Padding="32,28" MaxWidth="460">
+      <StackPanel Spacing="14">
+        <Border Background="{StaticResource InkBrush}" Padding="8,3" HorizontalAlignment="Left">
+          <TextBlock Text="{Binding ProjectName}" FontWeight="ExtraBold" FontSize="12" Foreground="{StaticResource AcidBrush}" />
+        </Border>
+        <TextBlock Text="当前项目尚未配置柜体" FontSize="22" FontWeight="ExtraBold" />
+        <TextBlock Text="请先在拓扑结构页添加柜体、层、槽位、治具与产品位并保存，产品监控视图将自动按物理顺序展开。"
+                   TextWrapping="Wrap" LineHeight="22" Foreground="{StaticResource SecondaryTextBrush}" />
+        <Button x:Name="ConfigureTopologyButton" Classes="projectAction accent" Content="配置项目拓扑"
+                HorizontalAlignment="Left" Margin="0,4,0,0" Click="OnNavigateTopologyClick" />
+      </StackPanel>
+    </Border>
+
+    <!-- 监控主体：顶部最左侧胶囊柜体滑块 + 动态自适应层/产品矩阵 -->
+    <Grid IsVisible="{Binding HasCabinets}" RowDefinitions="Auto,*">
+      <Border Padding="24,16,24,10">
+        <controls:CabinetCapsuleSlider x:Name="CabinetSlider"
+                                       HorizontalAlignment="Left"
+                                       Items="{Binding CabinetNames}"
+                                       SelectedIndex="{Binding SelectedCabinetIndex, Mode=TwoWay}" />
+      </Border>
+
+      <controls:AdaptiveMonitorBoard Grid.Row="1"
+                                     x:Name="MonitorBoard"
+                                     Margin="24,2,20,16"
+                                     Cabinet="{Binding SelectedCabinet}"
+                                     SelectedProductId="{Binding SelectedProductId}"
+                                     ProductClicked="OnProductClicked" />
+    </Grid>
+  </Grid>
+</ContentPage>

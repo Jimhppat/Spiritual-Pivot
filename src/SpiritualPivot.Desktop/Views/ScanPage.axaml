@@ -6,102 +6,132 @@
              IsEnabled="{Binding !IsBusy}"
              Background="{StaticResource WorkspaceBrush}">
   <Grid>
-    <StackPanel IsVisible="{Binding !HasProject}" HorizontalAlignment="Center"
-                VerticalAlignment="Center" Spacing="8">
-      <TextBlock Text="条码扫描" HorizontalAlignment="Center" FontSize="20" FontWeight="SemiBold" />
-      <TextBlock Text="请先新建或打开项目，并在拓扑结构中为节点配置条码数量。"
-                 Foreground="{StaticResource SecondaryTextBrush}" />
-    </StackPanel>
+    <Border IsVisible="{Binding !HasProject}" HorizontalAlignment="Center" VerticalAlignment="Center"
+            Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource InkBrush}"
+            BorderThickness="2.5" BoxShadow="6 6 0 0 #0D0D0D" Padding="32,28" MaxWidth="440">
+      <StackPanel Spacing="10">
+        <Border Background="{StaticResource InkBrush}" Padding="8,3" HorizontalAlignment="Left">
+          <TextBlock Text="BARCODE SCAN" FontFamily="Bahnschrift, Segoe UI" FontSize="12"
+                     FontWeight="ExtraBold" Foreground="{StaticResource AcidBrush}" />
+        </Border>
+        <TextBlock Text="条码扫描" FontSize="22" FontWeight="ExtraBold" />
+        <TextBlock Text="请先新建或打开项目，并在拓扑结构中为节点配置条码数量。"
+                   TextWrapping="Wrap" LineHeight="22" Foreground="{StaticResource SecondaryTextBrush}" />
+      </StackPanel>
+    </Border>
 
     <Grid IsVisible="{Binding HasProject}" RowDefinitions="Auto,*">
-      <Border Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource DividerBrush}"
-              BorderThickness="0,0,0,1" Padding="20,12">
+      <Border Background="{StaticResource DeckBrush}" BorderBrush="{StaticResource InkBrush}"
+              BorderThickness="0,0,0,2.5" Padding="20,12">
         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
           <StackPanel Spacing="4">
-            <StackPanel Orientation="Horizontal" Spacing="16">
-              <TextBlock Text="{Binding SessionTitle}" FontSize="18" FontWeight="SemiBold" />
-              <TextBlock Text="{Binding Progress}" FontSize="18" VerticalAlignment="Bottom" />
+            <StackPanel Orientation="Horizontal" Spacing="14">
+              <TextBlock Text="{Binding SessionTitle}" FontSize="18" FontWeight="ExtraBold" VerticalAlignment="Center" />
+              <Border IsVisible="{Binding HasSession}" Background="{StaticResource InkBrush}" Padding="8,2" VerticalAlignment="Center">
+                <TextBlock Text="{Binding Progress}" FontSize="13" FontWeight="ExtraBold"
+                           FontFamily="Bahnschrift, Consolas, Microsoft YaHei UI"
+                           Foreground="#FFFFFF" />
+              </Border>
             </StackPanel>
-            <TextBlock Text="{Binding ScopeText}" Foreground="{StaticResource SecondaryTextBrush}" />
+            <TextBlock Text="{Binding ScopeText}" FontWeight="SemiBold" Foreground="{StaticResource SecondaryTextBrush}" />
           </StackPanel>
-          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-            <Button x:Name="NewSessionButton" Content="新建会话" Classes="accent" Height="36" Padding="16,0"
-                    VerticalContentAlignment="Center" Click="OnNewSessionClick" />
-            <Button x:Name="OpenSessionButton" Content="打开会话" Height="36" Padding="16,0"
-                    VerticalContentAlignment="Center" Click="OnOpenSessionClick" />
+          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+            <Button x:Name="NewSessionButton" Content="新建会话" Classes="projectAction accent" Padding="18,0"
+                    Click="OnNewSessionClick" />
+            <Button x:Name="OpenSessionButton" Content="打开会话" Classes="projectAction" Padding="18,0"
+                    Click="OnOpenSessionClick" />
           </StackPanel>
         </Grid>
       </Border>
 
-      <TextBlock Grid.Row="1" IsVisible="{Binding !HasSession}" HorizontalAlignment="Center" VerticalAlignment="Center"
-                 Text="新建会话开始扫描，或打开已有会话继续扫描。" Foreground="{StaticResource SecondaryTextBrush}" />
+      <Border Grid.Row="1" IsVisible="{Binding !HasSession}" HorizontalAlignment="Center" VerticalAlignment="Center"
+              Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource InkBrush}"
+              BorderThickness="2.5" BoxShadow="5 5 0 0 #0D0D0D" Padding="28,22">
+        <TextBlock Text="新建会话开始扫描，或打开已有会话继续扫描。" FontWeight="Bold"
+                   Foreground="{StaticResource SecondaryTextBrush}" />
+      </Border>
 
       <Grid Grid.Row="1" IsVisible="{Binding HasSession}">
         <Grid.ColumnDefinitions>
-          <ColumnDefinition Width="4*" MinWidth="240" />
+          <ColumnDefinition Width="4*" MinWidth="260" />
           <ColumnDefinition Width="5" />
-          <ColumnDefinition Width="6*" MinWidth="280" />
+          <ColumnDefinition Width="6*" MinWidth="300" />
         </Grid.ColumnDefinitions>
 
         <ListBox x:Name="NodeList" ItemsSource="{Binding Nodes}" SelectedItem="{Binding SelectedNode, Mode=TwoWay}"
-                 Background="{StaticResource SurfaceBrush}" AutomationProperties.Name="扫描节点">
+                 Background="{StaticResource SurfaceBrush}" Padding="6" AutomationProperties.Name="扫描节点">
           <ListBox.Styles>
             <Style Selector="ListBoxItem" x:DataType="vm:ScanNodeItemViewModel">
-              <Setter Property="BorderThickness" Value="3,0,0,0" />
-              <Setter Property="BorderBrush" Value="Transparent" />
+              <Setter Property="Margin" Value="0,0,0,4" />
+              <Setter Property="Padding" Value="10,8" />
+              <Setter Property="BorderThickness" Value="2" />
+              <Setter Property="BorderBrush" Value="{StaticResource SubtleDividerBrush}" />
+              <Setter Property="Background" Value="{StaticResource DeckBrush}" />
             </Style>
             <Style Selector="ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
-              <Setter Property="Background" Value="{StaticResource WorkspaceBrush}" />
+              <Setter Property="Background" Value="{StaticResource AcidBrush}" />
+              <Setter Property="BorderBrush" Value="{StaticResource InkBrush}" />
+              <Setter Property="BorderThickness" Value="2" />
             </Style>
           </ListBox.Styles>
           <ListBox.ItemTemplate>
             <DataTemplate DataType="vm:ScanNodeItemViewModel">
-              <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
-                <!-- 钴蓝竖线标出当前扫描位置（焦点），同时以文字“当前”提示。 -->
-                <Rectangle Width="3" Fill="{StaticResource BrandBrush}" IsVisible="{Binding IsCurrent}" />
-                <StackPanel Grid.Column="1" Spacing="2">
-                  <TextBlock Text="{Binding Path}" TextTrimming="CharacterEllipsis" />
-                  <StackPanel Orientation="Horizontal" Spacing="12">
-                    <TextBlock Text="{Binding TypeName}" FontSize="12" Foreground="{StaticResource SecondaryTextBrush}" />
-                    <TextBlock Text="{Binding StatusText}" FontSize="12" Foreground="{StaticResource SecondaryTextBrush}" />
-                    <TextBlock Text="当前" FontSize="12" Foreground="{StaticResource BrandBrush}" IsVisible="{Binding IsCurrent}" />
+              <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+                <Rectangle Width="4" Fill="{StaticResource SignalBrush}" IsVisible="{Binding IsCurrent}" />
+                <StackPanel Grid.Column="1" Spacing="3">
+                  <TextBlock Text="{Binding Path}" FontWeight="Bold" TextTrimming="CharacterEllipsis" />
+                  <StackPanel Orientation="Horizontal" Spacing="10">
+                    <TextBlock Text="{Binding TypeName}" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource SecondaryTextBrush}" />
+                    <TextBlock Text="{Binding StatusText}" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource SecondaryTextBrush}" />
+                    <Border Background="{StaticResource SignalBrush}" Padding="5,1" IsVisible="{Binding IsCurrent}">
+                      <TextBlock Text="当前" FontSize="11" FontWeight="ExtraBold" Foreground="#FFFFFF" />
+                    </Border>
                   </StackPanel>
                 </StackPanel>
-                <TextBlock Grid.Column="2" Text="{Binding ProgressText}" VerticalAlignment="Center" />
+                <TextBlock Grid.Column="2" Text="{Binding ProgressText}" FontFamily="Bahnschrift, Consolas"
+                           FontWeight="ExtraBold" VerticalAlignment="Center" />
               </Grid>
             </DataTemplate>
           </ListBox.ItemTemplate>
         </ListBox>
 
-        <GridSplitter Grid.Column="1" ResizeDirection="Columns" Background="Transparent"
-                      BorderBrush="{StaticResource DividerBrush}" BorderThickness="1,0,0,0" />
+        <GridSplitter Grid.Column="1" ResizeDirection="Columns" Background="{StaticResource InkBrush}" BorderThickness="0" />
 
         <ScrollViewer Grid.Column="2" HorizontalScrollBarVisibility="Disabled">
-          <StackPanel Margin="24,20" Spacing="16" MaxWidth="560" HorizontalAlignment="Left">
-            <TextBlock Text="下一个扫描位置" Foreground="{StaticResource SecondaryTextBrush}" />
-            <TextBlock Text="{Binding CursorText}" FontSize="22" FontWeight="SemiBold" TextWrapping="Wrap" />
-            <TextBox x:Name="ScanInput" Text="{Binding InputText, Mode=TwoWay}" IsEnabled="{Binding CanScan}"
-                     PlaceholderText="扫码枪输入，回车提交" Height="40" FontSize="16" VerticalContentAlignment="Center"
-                     AutomationProperties.Name="条码输入" KeyDown="OnScanInputKeyDown" />
-            <TextBlock Text="{Binding Message}" TextWrapping="Wrap" />
+          <Border Margin="24,20" MaxWidth="580" HorizontalAlignment="Left" VerticalAlignment="Top"
+                  Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource InkBrush}"
+                  BorderThickness="2.5" BoxShadow="5 5 0 0 #0D0D0D" Padding="24,22">
+            <StackPanel Spacing="16">
+              <TextBlock Text="下一个扫描位置" FontWeight="Bold" Foreground="{StaticResource SecondaryTextBrush}" />
+              <TextBlock Text="{Binding CursorText}" FontSize="22" FontWeight="ExtraBold" TextWrapping="Wrap" />
+              <TextBox x:Name="ScanInput" Text="{Binding InputText, Mode=TwoWay}" IsEnabled="{Binding CanScan}"
+                       PlaceholderText="扫码枪输入，回车提交" Height="42" FontSize="16" FontWeight="Bold"
+                       VerticalContentAlignment="Center" AutomationProperties.Name="条码输入"
+                       KeyDown="OnScanInputKeyDown" />
+              <TextBlock Text="{Binding Message}" FontWeight="SemiBold" TextWrapping="Wrap" />
 
-            <Border Height="1" Background="{StaticResource DividerBrush}" Margin="0,4"
-                    IsVisible="{Binding SelectedNode, Converter={x:Static ObjectConverters.IsNotNull}}" />
-            <StackPanel Spacing="12" IsVisible="{Binding SelectedNode, Converter={x:Static ObjectConverters.IsNotNull}}">
-              <TextBlock Text="{Binding SelectedNode.Path}" FontWeight="SemiBold" TextWrapping="Wrap" />
-              <TextBlock Text="{Binding SelectedNode.ProgressText, StringFormat='已扫 {0}'}"
-                         Foreground="{StaticResource SecondaryTextBrush}" />
-              <ItemsControl ItemsSource="{Binding SelectedNode.Slots}">
-                <ItemsControl.ItemTemplate>
-                  <DataTemplate x:DataType="x:String">
-                    <TextBlock Text="{Binding}" FontFamily="Consolas, Microsoft YaHei UI" Margin="0,2" />
-                  </DataTemplate>
-                </ItemsControl.ItemTemplate>
-              </ItemsControl>
-              <Button x:Name="ClearNodeButton" Content="清空并重扫此节点" Height="36" Padding="16,0"
-                      VerticalContentAlignment="Center" Click="OnClearNodeClick" />
+              <Border Height="2" Background="{StaticResource InkBrush}" Margin="0,4"
+                      IsVisible="{Binding SelectedNode, Converter={x:Static ObjectConverters.IsNotNull}}" />
+
+              <StackPanel Spacing="12" IsVisible="{Binding SelectedNode, Converter={x:Static ObjectConverters.IsNotNull}}">
+                <TextBlock Text="{Binding SelectedNode.Path}" FontWeight="ExtraBold" TextWrapping="Wrap" />
+                <TextBlock Text="{Binding SelectedNode.ProgressText, StringFormat='已扫 {0}'}"
+                           FontWeight="Bold" Foreground="{StaticResource SecondaryTextBrush}" />
+                <Border Background="{StaticResource DeckBrush}" BorderBrush="{StaticResource InkBrush}"
+                        BorderThickness="1.5" Padding="12,10">
+                  <ItemsControl ItemsSource="{Binding SelectedNode.Slots}">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="x:String">
+                        <TextBlock Text="{Binding}" FontFamily="Consolas, Microsoft YaHei UI" FontWeight="SemiBold" Margin="0,2" />
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </Border>
+                <Button x:Name="ClearNodeButton" Content="清空并重扫此节点" Classes="projectAction"
+                        HorizontalAlignment="Left" Padding="18,0" Click="OnClearNodeClick" />
+              </StackPanel>
             </StackPanel>
-          </StackPanel>
+          </Border>
         </ScrollViewer>
       </Grid>
     </Grid>

@@ -8,44 +8,53 @@
   <Grid RowDefinitions="Auto,*">
     <Grid.Styles>
       <Style Selector="Border.projectActions">
-        <Setter Property="Padding" Value="16,8" />
-        <Setter Property="Background" Value="{StaticResource SurfaceBrush}" />
-        <Setter Property="BorderBrush" Value="{StaticResource DividerBrush}" />
-        <Setter Property="BorderThickness" Value="0,0,0,1" />
+        <Setter Property="Padding" Value="20,10" />
+        <Setter Property="Background" Value="{StaticResource DeckBrush}" />
+        <Setter Property="BorderBrush" Value="{StaticResource InkBrush}" />
+        <Setter Property="BorderThickness" Value="0,0,0,2.5" />
       </Style>
       <Style Selector="Border.projectActions.start">
         <Setter Property="Grid.RowSpan" Value="2" />
         <Setter Property="HorizontalAlignment" Value="Center" />
         <Setter Property="VerticalAlignment" Value="Center" />
-        <Setter Property="Background" Value="Transparent" />
-        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Background" Value="{StaticResource SurfaceBrush}" />
+        <Setter Property="BorderBrush" Value="{StaticResource InkBrush}" />
+        <Setter Property="BorderThickness" Value="2.5" />
+        <Setter Property="BoxShadow" Value="6 6 0 0 #0D0D0D" />
+        <Setter Property="Padding" Value="36,32" />
       </Style>
       <Style Selector="Border.projectActions.start Grid#ActionsRow">
         <Setter Property="HorizontalAlignment" Value="Center" />
       </Style>
     </Grid.Styles>
+
     <Border Classes="projectActions" Classes.start="{Binding !HasProject}">
-      <StackPanel Spacing="20">
-        <StackPanel IsVisible="{Binding !HasProject}" Spacing="8">
-          <TextBlock Text="尚未打开项目" HorizontalAlignment="Center" FontSize="20" FontWeight="SemiBold" />
+      <StackPanel Spacing="18">
+        <StackPanel IsVisible="{Binding !HasProject}" Spacing="10">
+          <Border Background="{StaticResource AcidBrush}" BorderBrush="{StaticResource InkBrush}"
+                  BorderThickness="2" Padding="8,3" HorizontalAlignment="Center">
+            <TextBlock Text="TOPOLOGY SETUP" FontFamily="Bahnschrift, Segoe UI" FontSize="12"
+                       FontWeight="ExtraBold" LetterSpacing="0.8" />
+          </Border>
+          <TextBlock Text="尚未打开项目" HorizontalAlignment="Center" FontSize="22" FontWeight="ExtraBold" />
           <TextBlock Text="新建或打开项目后，即可从柜体开始配置。" TextWrapping="Wrap"
                      HorizontalAlignment="Center" Foreground="{StaticResource SecondaryTextBrush}" />
         </StackPanel>
         <Grid x:Name="ActionsRow" ColumnDefinitions="*,Auto">
           <TextBlock Text="{Binding ProjectName}" IsVisible="{Binding HasProject}" Margin="4,0,12,0"
-                     FontSize="16" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                     FontSize="16" FontWeight="ExtraBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10">
             <Button x:Name="NewProjectButton" Classes="projectAction" Classes.accent="{Binding !HasProject}" Click="OnNewProjectClick"
                     AutomationProperties.Name="新建项目">
               <StackPanel Orientation="Horizontal" Spacing="8">
-                <Path Width="16" Height="16" Stroke="{Binding $parent[Button].Foreground}" StrokeThickness="1.6"
+                <Path Width="16" Height="16" Stroke="{Binding $parent[Button].Foreground}" StrokeThickness="2"
                       Data="M1,8 H15 M8,1 V15" />
                 <TextBlock Text="新建项目" VerticalAlignment="Center" />
               </StackPanel>
             </Button>
             <Button x:Name="OpenProjectButton" Classes="projectAction" Click="OnOpenProjectClick" AutomationProperties.Name="打开项目">
               <StackPanel Orientation="Horizontal" Spacing="8">
-                <Path Width="16" Height="16" Stroke="{Binding $parent[Button].Foreground}" StrokeThickness="1.4"
+                <Path Width="16" Height="16" Stroke="{Binding $parent[Button].Foreground}" StrokeThickness="1.8"
                       Data="M1,14 V2 H6 L8,4 H14 V6 M1,14 L3,6 H15 L13,14 Z" />
                 <TextBlock Text="打开项目" VerticalAlignment="Center" />
               </StackPanel>
@@ -53,7 +62,7 @@
             <Button x:Name="SaveProjectButton" Classes="projectAction accent" IsVisible="{Binding HasProject}"
                     Click="OnSaveProjectClick" IsEnabled="{Binding CanSave}" AutomationProperties.Name="保存项目">
               <StackPanel Orientation="Horizontal" Spacing="8">
-                <Path Width="16" Height="16" Stroke="{Binding $parent[Button].Foreground}" StrokeThickness="1.4"
+                <Path Width="16" Height="16" Stroke="{Binding $parent[Button].Foreground}" StrokeThickness="1.8"
                       Data="M1,1 H12 L15,4 V15 H1 Z M4,1 V6 H11 V1 M4,15 V10 H12 V15" />
                 <TextBlock Text="保存项目" VerticalAlignment="Center" />
               </StackPanel>
@@ -62,107 +71,125 @@
         </Grid>
       </StackPanel>
     </Border>
+
     <Grid Grid.Row="1" IsVisible="{Binding HasProject}">
       <Grid.ColumnDefinitions>
-        <ColumnDefinition Width="3*" MinWidth="168" />
+        <ColumnDefinition Width="3*" MinWidth="200" />
         <ColumnDefinition Width="5" />
-        <ColumnDefinition Width="7*" MinWidth="256" />
+        <ColumnDefinition Width="7*" MinWidth="280" />
       </Grid.ColumnDefinitions>
+
       <Grid RowDefinitions="Auto,*" Background="{StaticResource SurfaceBrush}">
-        <TextBlock Text="节点树" FontSize="16" FontWeight="SemiBold" Margin="20,16,20,12" />
+        <Border Background="{StaticResource InkBrush}" Padding="20,12">
+          <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+            <Rectangle Width="6" Height="6" Fill="{StaticResource AcidBrush}" VerticalAlignment="Center" />
+            <TextBlock Text="节点树" FontSize="15" FontWeight="ExtraBold" LetterSpacing="0.8"
+                       Foreground="#FFFFFF" VerticalAlignment="Center" />
+          </StackPanel>
+        </Border>
         <TreeView x:Name="TopologyTreeView" Grid.Row="1" ItemsSource="{Binding Roots}"
-                  SelectedItem="{Binding SelectedNode, Mode=TwoWay}" Margin="4,0,4,8"
+                  SelectedItem="{Binding SelectedNode, Mode=TwoWay}" Margin="6,8"
                   ScrollViewer.HorizontalScrollBarVisibility="Auto">
           <TreeView.Styles>
             <Style Selector="TreeViewItem" x:DataType="vm:TopologyNodeViewModel">
               <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}" />
-              <Setter Property="BorderThickness" Value="3,0,0,0" />
+              <Setter Property="BorderThickness" Value="4,0,0,0" />
+              <Setter Property="BorderBrush" Value="Transparent" />
             </Style>
             <Style Selector="TreeViewItem:selected /template/ Border#PART_LayoutRoot">
-              <Setter Property="Background" Value="{StaticResource WorkspaceBrush}" />
-              <Setter Property="BorderBrush" Value="{StaticResource BrandBrush}" />
+              <Setter Property="Background" Value="{StaticResource AcidBrush}" />
+              <Setter Property="BorderBrush" Value="{StaticResource InkBrush}" />
+              <Setter Property="BorderThickness" Value="2" />
             </Style>
             <Style Selector="TreeViewItem:selected /template/ ContentPresenter#PART_HeaderPresenter">
-              <Setter Property="Foreground" Value="{StaticResource BrandBrush}" />
+              <Setter Property="Foreground" Value="{StaticResource InkBrush}" />
             </Style>
           </TreeView.Styles>
           <TreeView.ItemTemplate>
             <TreeDataTemplate DataType="vm:TopologyNodeViewModel" ItemsSource="{Binding Children}">
-              <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
-                <TextBlock Text="{Binding Name}" />
-                <TextBlock Text="{Binding Children.Count}" IsVisible="{Binding !!Children.Count}"
-                           Foreground="{StaticResource SecondaryTextBrush}" FontSize="12" VerticalAlignment="Center" />
+              <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                <TextBlock Text="{Binding Name}" FontWeight="Bold" />
+                <Border IsVisible="{Binding !!Children.Count}" Background="{StaticResource InkBrush}"
+                        Padding="6,1" VerticalAlignment="Center">
+                  <TextBlock Text="{Binding Children.Count}" Foreground="#FFFFFF"
+                             FontFamily="Bahnschrift, Consolas" FontSize="11" FontWeight="Bold" />
+                </Border>
               </StackPanel>
             </TreeDataTemplate>
           </TreeView.ItemTemplate>
         </TreeView>
       </Grid>
-      <GridSplitter Grid.Column="1" ResizeDirection="Columns" Background="Transparent"
-                    BorderBrush="{StaticResource DividerBrush}" BorderThickness="1,0,0,0" />
+
+      <GridSplitter Grid.Column="1" ResizeDirection="Columns" Background="{StaticResource InkBrush}"
+                    BorderThickness="0" />
+
       <ScrollViewer Grid.Column="2" HorizontalScrollBarVisibility="Disabled">
-        <StackPanel Margin="24,20" Spacing="16" MaxWidth="480" HorizontalAlignment="Left"
-                    IsVisible="{Binding SelectedNode, Converter={x:Static ObjectConverters.IsNotNull}}">
-          <TextBlock Text="{Binding SelectedNode.ParentPath, TargetNullValue=节点配置}" Foreground="{StaticResource SecondaryTextBrush}"
-                     TextWrapping="Wrap" />
-          <TextBlock Text="{Binding SelectedNode.Name}" FontSize="22" FontWeight="SemiBold"
-                     TextWrapping="Wrap" />
-          <StackPanel Orientation="Horizontal" Spacing="16">
-            <TextBlock Text="节点类型" Foreground="{StaticResource SecondaryTextBrush}" />
-            <TextBlock Text="{Binding SelectedNode.TypeName}" />
-          </StackPanel>
-          <Border Height="1" Background="{StaticResource DividerBrush}" Margin="0,4" />
-          <StackPanel IsVisible="{Binding CanConfigureBarcodes}" Spacing="12">
-            <TextBlock Text="条码数量" FontWeight="SemiBold" />
-            <NumericUpDown x:Name="BarcodeCount" Value="{Binding CurrentBarcodeCount, Mode=OneWay}"
-                           Text="{Binding BarcodeText, Mode=TwoWay}"
-                           Minimum="0" Maximum="{Binding MaximumBarcodeCount}" Increment="1" ParsingNumberStyle="Integer"
-                           VerticalContentAlignment="Center" Width="120" Height="36" HorizontalAlignment="Left"
-                           AutomationProperties.Name="节点条码数量" />
-            <TextBlock Text="{Binding MaximumBarcodeCount, StringFormat='本节点需扫描的 SN 条码数量，0 表示不扫码，上限 {0}'}"
+        <Border Margin="24,20" MaxWidth="540" HorizontalAlignment="Left" VerticalAlignment="Top"
+                Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource InkBrush}"
+                BorderThickness="2.5" BoxShadow="5 5 0 0 #0D0D0D" Padding="24,22"
+                IsVisible="{Binding SelectedNode, Converter={x:Static ObjectConverters.IsNotNull}}">
+          <StackPanel Spacing="16">
+            <TextBlock Text="{Binding SelectedNode.ParentPath, TargetNullValue=节点配置}"
+                       Foreground="{StaticResource SecondaryTextBrush}" FontWeight="SemiBold" TextWrapping="Wrap" />
+            <TextBlock Text="{Binding SelectedNode.Name}" FontSize="24" FontWeight="ExtraBold" TextWrapping="Wrap" />
+            <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+              <TextBlock Text="节点类型" Foreground="{StaticResource SecondaryTextBrush}" VerticalAlignment="Center" />
+              <Border Background="{StaticResource WorkspaceBrush}" BorderBrush="{StaticResource InkBrush}"
+                      BorderThickness="1.5" Padding="8,2">
+                <TextBlock Text="{Binding SelectedNode.TypeName}" FontWeight="ExtraBold" FontSize="13" />
+              </Border>
+            </StackPanel>
+
+            <Border Height="2" Background="{StaticResource InkBrush}" Margin="0,4" />
+
+            <StackPanel IsVisible="{Binding CanConfigureBarcodes}" Spacing="12">
+              <TextBlock Text="条码数量" FontWeight="ExtraBold" />
+              <NumericUpDown x:Name="BarcodeCount" Value="{Binding CurrentBarcodeCount, Mode=OneWay}"
+                             Text="{Binding BarcodeText, Mode=TwoWay}"
+                             Minimum="0" Maximum="{Binding MaximumBarcodeCount}" Increment="1" ParsingNumberStyle="Integer"
+                             VerticalContentAlignment="Center" Width="132" Height="38" HorizontalAlignment="Left"
+                             AutomationProperties.Name="节点条码数量" />
+              <TextBlock Text="{Binding MaximumBarcodeCount, StringFormat='本节点需扫描的 SN 条码数量，0 表示不扫码，上限 {0}'}"
+                         TextWrapping="Wrap" Foreground="{StaticResource SecondaryTextBrush}" />
+            </StackPanel>
+
+            <Border Height="2" Background="{StaticResource SubtleDividerBrush}" Margin="0,4" IsVisible="{Binding CanConfigureBarcodes}" />
+
+            <StackPanel IsVisible="{Binding CanConfigure}" Spacing="12">
+              <TextBlock Text="{Binding SelectedNode.ChildTypeName, StringFormat='{}{0}数量'}" FontWeight="ExtraBold" />
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12" MaxWidth="304" HorizontalAlignment="Left">
+                <NumericUpDown x:Name="ChildCount" Value="{Binding CurrentCount, Mode=OneWay}"
+                               Text="{Binding CountText, Mode=TwoWay}"
+                               Minimum="0" Maximum="{Binding MaximumCount}" Increment="1" ParsingNumberStyle="Integer"
+                               VerticalContentAlignment="Center" Width="132" Height="38" AutomationProperties.Name="目标子节点数量" />
+                <Button Grid.Column="1" x:Name="ApplyButton" Content="应用" Classes="projectAction accent"
+                        IsEnabled="{Binding CanApply}" Click="OnApplyClick" Padding="22,0" />
+              </Grid>
+              <StackPanel Orientation="Horizontal" Spacing="20">
+                <TextBlock Text="{Binding CurrentCount, StringFormat='当前 {0}'}" FontWeight="Bold" Foreground="{StaticResource SecondaryTextBrush}" />
+                <TextBlock Text="{Binding MaximumCount, StringFormat='上限 {0}'}" FontWeight="Bold" Foreground="{StaticResource SecondaryTextBrush}" />
+              </StackPanel>
+            </StackPanel>
+
+            <StackPanel IsVisible="{Binding CanGenerateTopology}" Spacing="12">
+              <Border Height="2" Background="{StaticResource InkBrush}" Margin="0,4" />
+              <TextBlock Text="规则柜体" FontWeight="ExtraBold" />
+              <TextBlock Text="柜体规格相同时，可一次生成从柜体到产品位的五层结构。" TextWrapping="Wrap"
+                         Foreground="{StaticResource SecondaryTextBrush}" LineHeight="22" />
+              <Button x:Name="GenerateTopologyButton" Classes="projectAction accent" Click="OnGenerateTopologyClick"
+                      HorizontalAlignment="Left" AutomationProperties.Name="一键拓扑">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                  <Path Width="20" Height="20" Stroke="{Binding $parent[Button].Foreground}" StrokeThickness="1.8"
+                        Data="M7,2 H13 V7 H7 Z M10,7 V10 H4 V13 M10,10 H16 V13 M1,13 H7 V18 H1 Z M13,13 H19 V18 H13 Z" />
+                  <TextBlock Text="一键拓扑" VerticalAlignment="Center" />
+                </StackPanel>
+              </Button>
+            </StackPanel>
+
+            <TextBlock IsVisible="{Binding !CanConfigure}" Text="产品位是末级节点，无下级配置。"
                        TextWrapping="Wrap" Foreground="{StaticResource SecondaryTextBrush}" />
           </StackPanel>
-          <Border Height="1" Background="{StaticResource DividerBrush}" Margin="0,4" IsVisible="{Binding CanConfigureBarcodes}" />
-          <StackPanel IsVisible="{Binding CanConfigure}" Spacing="12">
-            <TextBlock Text="{Binding SelectedNode.ChildTypeName, StringFormat='{}{0}数量'}" FontWeight="SemiBold" />
-            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12" MaxWidth="304" HorizontalAlignment="Left">
-              <NumericUpDown x:Name="ChildCount" Value="{Binding CurrentCount, Mode=OneWay}"
-                             Text="{Binding CountText, Mode=TwoWay}"
-                             Minimum="0" Maximum="{Binding MaximumCount}" Increment="1" ParsingNumberStyle="Integer"
-                             VerticalContentAlignment="Center" Width="120" Height="36" AutomationProperties.Name="目标子节点数量" />
-              <Button Grid.Column="1" x:Name="ApplyButton" Content="应用" Classes="accent"
-                      IsEnabled="{Binding CanApply}" Click="OnApplyClick" Height="36" Padding="20,0"
-                      VerticalContentAlignment="Center">
-                <Button.Styles>
-                  <Style Selector="Button:disabled /template/ ContentPresenter#PART_ContentPresenter">
-                    <Setter Property="Background" Value="{StaticResource SurfaceBrush}" />
-                    <Setter Property="BorderBrush" Value="{StaticResource DividerBrush}" />
-                    <Setter Property="Foreground" Value="{StaticResource SecondaryTextBrush}" />
-                  </Style>
-                </Button.Styles>
-              </Button>
-            </Grid>
-            <StackPanel Orientation="Horizontal" Spacing="20">
-              <TextBlock Text="{Binding CurrentCount, StringFormat='当前 {0}'}" Foreground="{StaticResource SecondaryTextBrush}" />
-              <TextBlock Text="{Binding MaximumCount, StringFormat='上限 {0}'}" Foreground="{StaticResource SecondaryTextBrush}" />
-            </StackPanel>
-          </StackPanel>
-          <StackPanel IsVisible="{Binding CanGenerateTopology}" Spacing="12">
-            <Border Height="1" Background="{StaticResource DividerBrush}" Margin="0,4" />
-            <TextBlock Text="规则柜体" FontWeight="SemiBold" />
-            <TextBlock Text="柜体规格相同时，可一次生成从柜体到产品位的五层结构。" TextWrapping="Wrap"
-                       Foreground="{StaticResource SecondaryTextBrush}" LineHeight="22" />
-            <Button x:Name="GenerateTopologyButton" Classes="projectAction accent" Click="OnGenerateTopologyClick"
-                    AutomationProperties.Name="一键拓扑">
-              <StackPanel Orientation="Horizontal" Spacing="8">
-                <Path Width="20" Height="20" Stroke="{Binding $parent[Button].Foreground}" StrokeThickness="1.5"
-                      Data="M7,2 H13 V7 H7 Z M10,7 V10 H4 V13 M10,10 H16 V13 M1,13 H7 V18 H1 Z M13,13 H19 V18 H13 Z" />
-                <TextBlock Text="一键拓扑" VerticalAlignment="Center" />
-              </StackPanel>
-            </Button>
-          </StackPanel>
-          <TextBlock IsVisible="{Binding !CanConfigure}" Text="产品位是末级节点，无下级配置。"
-                     TextWrapping="Wrap" Foreground="{StaticResource SecondaryTextBrush}" />
-        </StackPanel>
+        </Border>
       </ScrollViewer>
     </Grid>
   </Grid>

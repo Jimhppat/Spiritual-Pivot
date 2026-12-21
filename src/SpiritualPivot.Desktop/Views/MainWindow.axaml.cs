@@ -8,7 +8,9 @@ namespace SpiritualPivot.Desktop.Views;
 public partial class MainWindow : Window
 {
     private readonly TopologyPageViewModel _topology = new();
+    private readonly MonitorPageViewModel _monitor = new();
     private readonly ScanPageViewModel _scan = new();
+    private MonitorPage? _monitorPage;
     private ScanPage? _scanPage;
     private readonly StartupSettings _settings = StartupSettings.ForCurrentUser();
     private bool _confirmingClose;
@@ -18,12 +20,17 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         DataContext = _topology;
+        ShowTopology();
         Opened += OnOpened;
-        // 拓扑页切换项目后关闭旧项目的扫描会话文件。
+
+        // 项目切换后关闭旧扫描会话并同步刷新监控投影。
         _topology.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName == nameof(TopologyPageViewModel.Roots))
+            {
                 _scan.Attach(_topology.Project as TopologyProject, null);
+                _monitor.Attach(_topology.Project);
+            }
         };
     }
 
@@ -37,6 +44,12 @@ public partial class MainWindow : Window
                 _settings.Load();
                 return _settings.DefaultProjectPath is { } path ? TopologyProject.Open(path) : null;
             });
+
+            // 默认启动项目已包含柜体时直接进入产品监控视图；空项目留在拓扑页便于新建或配置。
+            if (_monitor.HasCabinets)
+            {
+                ShowMonitor();
+            }
         }
         catch (Exception ex)
         {
@@ -45,17 +58,45 @@ public partial class MainWindow : Window
         }
     }
 
-    private void OnDrawerOpened(object? sender, RoutedEventArgs e) => TopologyButton.Focus();
+    private void OnDrawerOpened(object? sender, RoutedEventArgs e) => MonitorButton.Focus();
 
     private void OnDrawerClosed(object? sender, RoutedEventArgs e) => DrawerToggle.Focus();
+
+    private async void OnMonitorClick(object? sender, RoutedEventArgs e)
+    {
+        MainContent.IsPaneOpen = false;
+        if (ReferenceEquals(MainContent.Content, Topology) && !await Topology.CanLeaveProjectAsync())
+        {
+            return;
+        }
+
+        _monitor.Attach(_topology.Project);
+        ShowMonitor();
+    }
+
+    private void ShowMonitor()
+    {
+        if (_monitorPage is null)
+        {
+            _monitorPage = new MonitorPage { DataContext = _monitor };
+            _monitorPage.NavigateToTopologyRequested += (_, _) => ShowTopology();
+        }
+
+        MainContent.Content = _monitorPage;
+        CurrentPageTitle.Text = "产品监控";
+        TopologyStatusText.IsVisible = false;
+        SetActiveDrawerButton(MonitorButton);
+        MainContent.IsPaneOpen = false;
+    }
 
     private void OnTopologyClick(object? sender, RoutedEventArgs e) => ShowTopology();
 
     private void ShowTopology()
     {
         MainContent.Content = Topology;
-        TopologyButton.Classes.Set("current", true);
-        ScanButton.Classes.Set("current", false);
+        CurrentPageTitle.Text = "拓扑结构";
+        TopologyStatusText.IsVisible = true;
+        SetActiveDrawerButton(TopologyButton);
         MainContent.IsPaneOpen = false;
     }
 
@@ -66,8 +107,16 @@ public partial class MainWindow : Window
         if (!await Topology.CanLeaveProjectAsync()) return;
         _scan.Attach(_topology.Project as TopologyProject, _topology.SelectedNode?.Id);
         MainContent.Content = _scanPage ??= new ScanPage { DataContext = _scan };
-        TopologyButton.Classes.Set("current", false);
-        ScanButton.Classes.Set("current", true);
+        CurrentPageTitle.Text = "条码扫描";
+        TopologyStatusText.IsVisible = false;
+        SetActiveDrawerButton(ScanButton);
+    }
+
+    private void SetActiveDrawerButton(Button active)
+    {
+        MonitorButton.Classes.Set("current", ReferenceEquals(active, MonitorButton));
+        TopologyButton.Classes.Set("current", ReferenceEquals(active, TopologyButton));
+        ScanButton.Classes.Set("current", ReferenceEquals(active, ScanButton));
     }
 
     private async void OnSettingsClick(object? sender, RoutedEventArgs e)

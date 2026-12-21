@@ -4,72 +4,126 @@
         xmlns:vm="using:SpiritualPivot.Desktop.ViewModels"
         x:Class="SpiritualPivot.Desktop.Views.MainWindow"
         x:DataType="vm:TopologyPageViewModel"
+        Classes="mainShell"
         Title="Spiritual Pivot"
         WindowState="Maximized"
-        Width="1040" Height="640"
-        MinWidth="480" MinHeight="240"
+        Width="1280" Height="760"
+        MinWidth="520" MinHeight="320"
         ExtendClientAreaToDecorationsHint="True"
         ExtendClientAreaTitleBarHeightHint="48"
         WindowDrawnDecorations.TitleBarDecorations="MinimizeButton, MaximizeButton, CloseButton"
         FontFamily="Microsoft YaHei UI"
         Background="{StaticResource WorkspaceBrush}"
         Foreground="{StaticResource PrimaryTextBrush}">
+  <Window.Resources>
+    <!-- 覆盖 FluentTheme 默认浅色窗口标题栏图标色，确保在 #0D0D0D 深黑标题栏上高对比清晰可见 -->
+    <SolidColorBrush x:Key="CaptionButtonForeground" Color="#EFECE3" />
+    <SolidColorBrush x:Key="CaptionButtonBackground" Color="Transparent" />
+    <SolidColorBrush x:Key="CaptionButtonBorderBrush" Color="Transparent" />
+    <SolidColorBrush x:Key="CaptionButtonCloseBackground" Color="#FF4D00" />
+    <SolidColorBrush x:Key="CaptionButtonCloseBorderBrush" Color="Transparent" />
+  </Window.Resources>
+
   <Grid RowDefinitions="48,52,*,32">
+    <!-- 第一层：重黑标题栏（48 DIP）—— 仅品牌五斜杠点亮荧光黄，副标题与分割线收敛为暖骨灰与暗钢灰 -->
     <Border Grid.Row="0" x:Name="TitleBar"
             WindowDecorationProperties.ElementRole="TitleBar"
-            Background="{StaticResource WorkspaceBrush}"
-            BorderBrush="{StaticResource DividerBrush}" BorderThickness="0,0,0,1">
+            Background="{StaticResource InkBrush}"
+            BorderBrush="{StaticResource InkBrush}" BorderThickness="0,0,0,2">
       <StackPanel Orientation="Horizontal" Spacing="12" Margin="20,0,0,0"
                   VerticalAlignment="Center" IsHitTestVisible="False">
         <Grid Width="56" Height="16">
-          <Rectangle Height="1" Fill="{StaticResource BrandBrush}" />
-          <Path Fill="{StaticResource BrandBrush}"
+          <Rectangle Height="1.2" Fill="{StaticResource AcidBrush}" />
+          <Path Fill="{StaticResource AcidBrush}"
                 Data="M6,16 L16,0 h3 L9,16 Z M14,16 L24,0 h3 L17,16 Z
                       M22,16 L32,0 h3 L25,16 Z M30,16 L40,0 h3 L33,16 Z
                       M38,16 L48,0 h3 L41,16 Z" />
         </Grid>
-        <TextBlock Text="{Binding $parent[Window].Title}" VerticalAlignment="Center"
-                   FontFamily="Segoe UI" FontSize="18" FontWeight="Bold" />
-        <Rectangle Width="1" Height="16" Fill="{StaticResource DividerBrush}" />
-        <TextBlock Text="老化测试平台" FontSize="14" LetterSpacing="1"
-                   VerticalAlignment="Center" Foreground="{StaticResource SecondaryTextBrush}" />
+        <TextBlock Text="SPIRITUAL PIVOT" VerticalAlignment="Center"
+                   FontFamily="Bahnschrift, Segoe UI" FontSize="18" FontWeight="ExtraBold"
+                   LetterSpacing="0.8" Foreground="#FFFFFF" />
+        <Rectangle Width="1.5" Height="16" Fill="{StaticResource DarkBarDividerBrush}" />
+        <TextBlock Text="老化测试平台" FontSize="13" FontWeight="SemiBold" LetterSpacing="1.6"
+                   VerticalAlignment="Center" Foreground="{StaticResource DarkBarSubtleTextBrush}" />
       </StackPanel>
     </Border>
 
+    <!-- 第二层：克制硬朗控制栏（52 DIP） -->
     <Border Grid.Row="1" x:Name="ControlBar"
             IsEnabled="{Binding !IsBusy}"
             Background="{StaticResource SurfaceBrush}"
-            BorderBrush="{StaticResource DividerBrush}" BorderThickness="0,0,0,1">
-      <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0" Spacing="4">
+            BorderBrush="{StaticResource InkBrush}" BorderThickness="0,0,0,2.5">
+      <Border.Styles>
+        <Style Selector="ToggleButton#DrawerToggle">
+          <Setter Property="CornerRadius" Value="0" />
+          <Setter Property="BorderThickness" Value="2" />
+          <Setter Property="BorderBrush" Value="{StaticResource InkBrush}" />
+          <Setter Property="Background" Value="{StaticResource SurfaceBrush}" />
+          <Setter Property="Foreground" Value="{StaticResource InkBrush}" />
+          <Setter Property="Cursor" Value="Hand" />
+        </Style>
+        <Style Selector="ToggleButton#DrawerToggle /template/ ContentPresenter#PART_ContentPresenter">
+          <Setter Property="Background" Value="{StaticResource SurfaceBrush}" />
+          <Setter Property="BorderBrush" Value="{StaticResource InkBrush}" />
+          <Setter Property="Foreground" Value="{StaticResource InkBrush}" />
+          <Setter Property="BoxShadow" Value="2 2 0 0 #0D0D0D" />
+        </Style>
+        <Style Selector="ToggleButton#DrawerToggle:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+          <Setter Property="Background" Value="{StaticResource InkBrush}" />
+          <Setter Property="BorderBrush" Value="{StaticResource InkBrush}" />
+          <Setter Property="Foreground" Value="{StaticResource AcidBrush}" />
+          <Setter Property="BoxShadow" Value="1 1 0 0 #0D0D0D" />
+        </Style>
+        <Style Selector="ToggleButton#DrawerToggle:pointerover">
+          <Setter Property="Foreground" Value="{StaticResource AcidBrush}" />
+        </Style>
+        <Style Selector="ToggleButton#DrawerToggle:checked /template/ ContentPresenter#PART_ContentPresenter">
+          <Setter Property="Background" Value="{StaticResource AcidBrush}" />
+          <Setter Property="BorderBrush" Value="{StaticResource InkBrush}" />
+          <Setter Property="Foreground" Value="{StaticResource InkBrush}" />
+          <Setter Property="BoxShadow" Value="1 1 0 0 #0D0D0D" />
+        </Style>
+        <Style Selector="ToggleButton#DrawerToggle:checked">
+          <Setter Property="Foreground" Value="{StaticResource InkBrush}" />
+        </Style>
+      </Border.Styles>
+      <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0" Spacing="10">
         <ToggleButton x:Name="DrawerToggle" Width="36" Height="36"
                       HorizontalAlignment="Left" VerticalAlignment="Center"
                       HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
-                      Padding="0" Background="Transparent" BorderThickness="0"
+                      Padding="0"
                       AutomationProperties.Name="侧边栏" ToolTip.Tip="侧边栏"
                       IsChecked="{Binding #MainContent.IsPaneOpen, Mode=TwoWay}">
-          <PathIcon Width="20" Height="16" Data="M0,0 H20 V2 H0 Z M0,7 H20 V9 H0 Z M0,14 H20 V16 H0 Z" />
+          <PathIcon Width="18" Height="14" Data="M0,0 H20 V2.4 H0 Z M0,6.8 H20 V9.2 H0 Z M0,13.6 H20 V16 H0 Z" />
         </ToggleButton>
-        <Rectangle Width="1" Height="20" Margin="8,0" Fill="{StaticResource DividerBrush}" />
-        <TextBlock Text="拓扑结构" FontWeight="SemiBold" Margin="8,0" VerticalAlignment="Center" />
+        <Rectangle Width="2" Height="20" Fill="{StaticResource InkBrush}" />
+        <Border Background="{StaticResource WorkspaceBrush}" BorderBrush="{StaticResource InkBrush}"
+                BorderThickness="2" Padding="10,4" VerticalAlignment="Center">
+          <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+            <Rectangle Width="6" Height="6" Fill="{StaticResource SignalBrush}" VerticalAlignment="Center" />
+            <TextBlock x:Name="CurrentPageTitle" Text="产品监控" FontSize="13" FontWeight="ExtraBold"
+                       LetterSpacing="0.8" Foreground="{StaticResource InkBrush}" VerticalAlignment="Center" />
+          </StackPanel>
+        </Border>
       </StackPanel>
     </Border>
 
+    <!-- 第三层：主内容区与覆盖式侧边抽屉 -->
     <SplitView Grid.Row="2" x:Name="MainContent" DisplayMode="Overlay"
-               OpenPaneLength="224" PaneBackground="{x:Null}"
+               OpenPaneLength="236" PaneBackground="{x:Null}"
                PaneOpened="OnDrawerOpened" PaneClosed="OnDrawerClosed">
       <SplitView.Styles>
-        <!-- 在过渡启用前先隐藏抽屉，避免首次显示时闪现。 -->
         <Style Selector="SplitView /template/ Panel#PART_PaneRoot">
           <Setter Property="Opacity" Value="0" />
           <Setter Property="IsHitTestVisible" Value="False" />
         </Style>
         <Style Selector="SplitView:overlay /template/ Panel#PART_PaneRoot">
           <Setter Property="Width" Value="{Binding $parent[SplitView].OpenPaneLength}" />
-          <Setter Property="Margin" Value="8" />
+          <Setter Property="Margin" Value="10" />
           <Setter Property="ClipToBounds" Value="False" />
           <Setter Property="Transitions">
             <Transitions>
-              <DoubleTransition Property="Opacity" Duration="0:0:0.25" />
+              <DoubleTransition Property="Opacity" Duration="0:0:0.18" />
             </Transitions>
           </Setter>
         </Style>
@@ -82,28 +136,52 @@
           <Setter Property="HorizontalContentAlignment" Value="Left" />
           <Setter Property="Height" Value="44" />
           <Setter Property="Padding" Value="12,0" />
-          <Setter Property="BorderThickness" Value="0" />
+          <Setter Property="CornerRadius" Value="0" />
+          <Setter Property="BorderThickness" Value="2" />
+          <Setter Property="BorderBrush" Value="Transparent" />
           <Setter Property="Background" Value="Transparent" />
-          <Setter Property="Foreground" Value="{StaticResource PrimaryTextBrush}" />
+          <Setter Property="Foreground" Value="{StaticResource InkBrush}" />
+          <Setter Property="FontWeight" Value="Bold" />
+          <Setter Property="Cursor" Value="Hand" />
         </Style>
         <Style Selector="SplitView:closed Button.drawerItem">
           <Setter Property="Focusable" Value="False" />
         </Style>
+        <Style Selector="Button.drawerItem:not(.current):pointerover /template/ ContentPresenter#PART_ContentPresenter">
+          <Setter Property="Background" Value="{StaticResource AcidBrush}" />
+          <Setter Property="BorderBrush" Value="{StaticResource InkBrush}" />
+          <Setter Property="Foreground" Value="{StaticResource InkBrush}" />
+        </Style>
         <Style Selector="Button.drawerItem.current">
-          <Setter Property="Background" Value="{StaticResource WorkspaceBrush}" />
-          <Setter Property="Foreground" Value="{StaticResource BrandBrush}" />
+          <Setter Property="Foreground" Value="#FFFFFF" />
+        </Style>
+        <Style Selector="Button.drawerItem.current /template/ ContentPresenter#PART_ContentPresenter,
+                         Button.drawerItem.current:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+          <Setter Property="Background" Value="{StaticResource SignalBrush}" />
+          <Setter Property="BorderBrush" Value="{StaticResource InkBrush}" />
+          <Setter Property="Foreground" Value="#FFFFFF" />
+          <Setter Property="BoxShadow" Value="2 2 0 0 #0D0D0D" />
         </Style>
       </SplitView.Styles>
+
       <SplitView.Pane>
-        <Border Background="{StaticResource SurfaceBrush}" CornerRadius="6"
-                BorderBrush="{StaticResource DividerBrush}" BorderThickness="1"
-                BoxShadow="0 2 6 0 #1A151617" Padding="8">
-          <StackPanel Spacing="4" KeyboardNavigation.TabNavigation="Cycle">
-            <Button x:Name="TopologyButton" Classes="drawerItem current"
+        <Border Background="{StaticResource SurfaceBrush}" CornerRadius="0"
+                BorderBrush="{StaticResource InkBrush}" BorderThickness="2.5"
+                BoxShadow="6 6 0 0 #0D0D0D" Padding="10">
+          <StackPanel Spacing="6" KeyboardNavigation.TabNavigation="Cycle">
+            <Button x:Name="MonitorButton" Classes="drawerItem current"
+                    AutomationProperties.Name="产品监控" Click="OnMonitorClick">
+              <StackPanel Orientation="Horizontal" Spacing="12">
+                <Path Width="20" Height="20" Stroke="{Binding $parent[Button].Foreground}"
+                      StrokeThickness="1.8" Data="M2,3 H8.5 V8.5 H2 Z M11.5,3 H18 V8.5 H11.5 Z M2,11.5 H8.5 V17 H2 Z M11.5,11.5 H18 V17 H11.5 Z" />
+                <TextBlock Text="产品监控" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+            <Button x:Name="TopologyButton" Classes="drawerItem"
                     AutomationProperties.Name="拓扑结构" Click="OnTopologyClick">
               <StackPanel Orientation="Horizontal" Spacing="12">
                 <Path Width="20" Height="20" Stroke="{Binding $parent[Button].Foreground}"
-                      StrokeThickness="1.5" Data="M7,2 H13 V7 H7 Z M10,7 V10 H4 V13 M10,10 H16 V13 M1,13 H7 V18 H1 Z M13,13 H19 V18 H13 Z" />
+                      StrokeThickness="1.8" Data="M7,2 H13 V7 H7 Z M10,7 V10 H4 V13 M10,10 H16 V13 M1,13 H7 V18 H1 Z M13,13 H19 V18 H13 Z" />
                 <TextBlock Text="拓扑结构" VerticalAlignment="Center" />
               </StackPanel>
             </Button>
@@ -111,31 +189,36 @@
                     AutomationProperties.Name="条码扫描" Click="OnScanClick">
               <StackPanel Orientation="Horizontal" Spacing="12">
                 <Path Width="20" Height="20" Stroke="{Binding $parent[Button].Foreground}"
-                      StrokeThickness="1.5" Data="M1,5 V1 H5 M15,1 H19 V5 M19,15 V19 H15 M5,19 H1 V15 M5,6 V14 M8,6 V14 M11,6 V14 M15,6 V14" />
+                      StrokeThickness="1.8" Data="M1,5 V1 H5 M15,1 H19 V5 M19,15 V19 H15 M5,19 H1 V15 M5,6 V14 M8,6 V14 M11,6 V14 M15,6 V14" />
                 <TextBlock Text="条码扫描" VerticalAlignment="Center" />
               </StackPanel>
             </Button>
-            <Button x:Name="SettingsButton" Classes="drawerItem" AutomationProperties.Name="设置" Click="OnSettingsClick">
+            <Button x:Name="SettingsButton" Classes="drawerItem"
+                    AutomationProperties.Name="设置" Click="OnSettingsClick">
               <StackPanel Orientation="Horizontal" Spacing="12">
                 <Path Width="20" Height="20" Stroke="{Binding $parent[Button].Foreground}"
-                      StrokeThickness="1.5" Data="M1,6 H5 M10,6 H19 M5,3.5 H10 V8.5 H5 Z M1,14 H10 M15,14 H19 M10,11.5 H15 V16.5 H10 Z" />
+                      StrokeThickness="1.8" Data="M1,6 H5 M10,6 H19 M5,3.5 H10 V8.5 H5 Z M1,14 H10 M15,14 H19 M10,11.5 H15 V16.5 H10 Z" />
                 <TextBlock Text="设置" VerticalAlignment="Center" />
               </StackPanel>
             </Button>
           </StackPanel>
         </Border>
       </SplitView.Pane>
+
       <views:TopologyPage x:Name="Topology" />
     </SplitView>
 
+    <!-- 第四层：底部信息栏（32 DIP，仅显示基础项目信息） -->
     <Border Grid.Row="3" x:Name="InfoBar" Padding="20,0"
-            Background="{StaticResource SurfaceBrush}"
-            BorderBrush="{StaticResource DividerBrush}" BorderThickness="0,1,0,0">
+            Background="{StaticResource InkBrush}"
+            BorderBrush="{StaticResource InkBrush}" BorderThickness="0,2,0,0">
       <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
-        <TextBlock Text="{Binding ProjectName}" FontSize="13" VerticalAlignment="Center"
-                   TextTrimming="CharacterEllipsis" Foreground="{StaticResource SecondaryTextBrush}" />
-        <TextBlock Grid.Column="1" Text="{Binding Status}" FontSize="13" VerticalAlignment="Center"
-                   Foreground="{StaticResource SecondaryTextBrush}" />
+        <TextBlock Text="{Binding ProjectName}" FontSize="13" FontWeight="SemiBold"
+                   LetterSpacing="0.5" VerticalAlignment="Center"
+                   TextTrimming="CharacterEllipsis" Foreground="{StaticResource DarkBarSubtleTextBrush}" />
+        <TextBlock x:Name="TopologyStatusText" Grid.Column="1" Text="{Binding Status}"
+                   FontSize="12" FontWeight="Bold" VerticalAlignment="Center"
+                   Foreground="{StaticResource AcidBrush}" />
       </Grid>
     </Border>
   </Grid>

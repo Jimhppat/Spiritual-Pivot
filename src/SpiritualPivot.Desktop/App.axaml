@@ -3,13 +3,22 @@
              x:Class="SpiritualPivot.Desktop.App"
              RequestedThemeVariant="Light">
   <Application.Resources>
-    <SolidColorBrush x:Key="WorkspaceBrush" Color="#F5F5F3" />
+    <!-- 工业新野兽派协调色板：60% 骨白/纯白 | 30% 纯黑骨架 | 8% 安全荧光黄 | 2% 信号橙 -->
+    <SolidColorBrush x:Key="WorkspaceBrush" Color="#EFECE3" />
+    <SolidColorBrush x:Key="DeckBrush" Color="#F7F5EE" />
     <SolidColorBrush x:Key="SurfaceBrush" Color="#FFFFFF" />
-    <SolidColorBrush x:Key="DividerBrush" Color="#D9DCDF" />
-    <SolidColorBrush x:Key="SecondaryTextBrush" Color="#686D73" />
-    <SolidColorBrush x:Key="PrimaryTextBrush" Color="#151617" />
-    <Color x:Key="BrandColor">#244BEE</Color>
+    <SolidColorBrush x:Key="InkBrush" Color="#0D0D0D" />
+    <SolidColorBrush x:Key="InkMutedBrush" Color="#26282E" />
+    <SolidColorBrush x:Key="DividerBrush" Color="#0D0D0D" />
+    <SolidColorBrush x:Key="SubtleDividerBrush" Color="#CFCBC0" />
+    <SolidColorBrush x:Key="SecondaryTextBrush" Color="#4E5156" />
+    <SolidColorBrush x:Key="PrimaryTextBrush" Color="#0D0D0D" />
+    <SolidColorBrush x:Key="DarkBarSubtleTextBrush" Color="#C9C6BC" />
+    <SolidColorBrush x:Key="DarkBarDividerBrush" Color="#3A3D42" />
+    <SolidColorBrush x:Key="AcidBrush" Color="#D9FF00" />
+    <Color x:Key="BrandColor">#FF4D00</Color>
     <SolidColorBrush x:Key="BrandBrush" Color="{StaticResource BrandColor}" />
+    <SolidColorBrush x:Key="SignalBrush" Color="#FF4D00" />
   </Application.Resources>
 
   <Application.Styles>
@@ -18,30 +27,214 @@
         <ColorPaletteResources x:Key="Light" Accent="{StaticResource BrandColor}" />
       </FluentTheme.Palettes>
     </FluentTheme>
+
     <Style Selector="Window">
       <Setter Property="Icon" Value="/Assets/SpiritualPivot.ico" />
-    </Style>
-    <Style Selector="Button.projectAction">
-      <Setter Property="Height" Value="36" />
-      <Setter Property="Padding" Value="12,0" />
-      <Setter Property="VerticalContentAlignment" Value="Center" />
-      <Setter Property="HorizontalContentAlignment" Value="Center" />
-    </Style>
-    <Style Selector="Button.projectAction:not(.accent)">
-      <Setter Property="Background" Value="{StaticResource SurfaceBrush}" />
-      <Setter Property="BorderBrush" Value="{StaticResource DividerBrush}" />
+      <Setter Property="FontFamily" Value="Microsoft YaHei UI" />
+      <Setter Property="Background" Value="{StaticResource WorkspaceBrush}" />
       <Setter Property="Foreground" Value="{StaticResource PrimaryTextBrush}" />
     </Style>
-    <Style Selector="Button.projectAction.accent">
-      <Setter Property="Foreground" Value="{StaticResource SurfaceBrush}" />
+
+    <!-- 深黑标题栏下的窗口控制按钮：同时覆盖 Button / ContentPresenter / Path.Fill，解决 Light 主题黑底黑字 -->
+    <Style Selector="Window.mainShell WindowDrawnDecorations Button#PART_MinimizeButton,
+                     Window.mainShell WindowDrawnDecorations Button#PART_MaximizeButton,
+                     Window.mainShell WindowDrawnDecorations Button#PART_CloseButton">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="#EFECE3" />
+      <Setter Property="CornerRadius" Value="0" />
     </Style>
+    <Style Selector="Window.mainShell WindowDrawnDecorations Button#PART_MinimizeButton /template/ ContentPresenter#PART_ContentPresenter,
+                     Window.mainShell WindowDrawnDecorations Button#PART_MaximizeButton /template/ ContentPresenter#PART_ContentPresenter,
+                     Window.mainShell WindowDrawnDecorations Button#PART_CloseButton /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="#EFECE3" />
+    </Style>
+    <Style Selector="Window.mainShell WindowDrawnDecorations Button#PART_MinimizeButton Path,
+                     Window.mainShell WindowDrawnDecorations Button#PART_MaximizeButton Path,
+                     Window.mainShell WindowDrawnDecorations Button#PART_CloseButton Path">
+      <Setter Property="Fill" Value="#EFECE3" />
+    </Style>
+    <Style Selector="Window.mainShell WindowDrawnDecorations Button#PART_MinimizeButton:pointerover /template/ ContentPresenter#PART_ContentPresenter,
+                     Window.mainShell WindowDrawnDecorations Button#PART_MaximizeButton:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{StaticResource InkMutedBrush}" />
+      <Setter Property="Foreground" Value="{StaticResource AcidBrush}" />
+    </Style>
+    <Style Selector="Window.mainShell WindowDrawnDecorations Button#PART_MinimizeButton:pointerover Path,
+                     Window.mainShell WindowDrawnDecorations Button#PART_MaximizeButton:pointerover Path">
+      <Setter Property="Fill" Value="{StaticResource AcidBrush}" />
+    </Style>
+    <Style Selector="Window.mainShell WindowDrawnDecorations Button#PART_MinimizeButton:pressed /template/ ContentPresenter#PART_ContentPresenter,
+                     Window.mainShell WindowDrawnDecorations Button#PART_MaximizeButton:pressed /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{StaticResource AcidBrush}" />
+      <Setter Property="Foreground" Value="{StaticResource InkBrush}" />
+    </Style>
+    <Style Selector="Window.mainShell WindowDrawnDecorations Button#PART_MinimizeButton:pressed Path,
+                     Window.mainShell WindowDrawnDecorations Button#PART_MaximizeButton:pressed Path">
+      <Setter Property="Fill" Value="{StaticResource InkBrush}" />
+    </Style>
+    <Style Selector="Window.mainShell WindowDrawnDecorations Button#PART_CloseButton:pointerover /template/ ContentPresenter#PART_ContentPresenter,
+                     Window.mainShell WindowDrawnDecorations Button#PART_CloseButton:pressed /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{StaticResource SignalBrush}" />
+      <Setter Property="Foreground" Value="#FFFFFF" />
+    </Style>
+    <Style Selector="Window.mainShell WindowDrawnDecorations Button#PART_CloseButton:pointerover Path,
+                     Window.mainShell WindowDrawnDecorations Button#PART_CloseButton:pressed Path">
+      <Setter Property="Fill" Value="#FFFFFF" />
+    </Style>
+
+    <!-- 工业新野兽派按钮：硬黑框 + 直角 + 明确常态/悬停/按压态 -->
+    <Style Selector="Button.projectAction">
+      <Setter Property="Height" Value="38" />
+      <Setter Property="Padding" Value="14,0" />
+      <Setter Property="CornerRadius" Value="0" />
+      <Setter Property="BorderThickness" Value="2" />
+      <Setter Property="FontWeight" Value="Bold" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Button.projectAction:not(.accent)">
+      <Setter Property="Foreground" Value="{StaticResource InkBrush}" />
+    </Style>
+    <Style Selector="Button.projectAction:not(.accent) /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{StaticResource SurfaceBrush}" />
+      <Setter Property="BorderBrush" Value="{StaticResource InkBrush}" />
+      <Setter Property="Foreground" Value="{StaticResource InkBrush}" />
+      <Setter Property="BoxShadow" Value="2 2 0 0 #0D0D0D" />
+    </Style>
+    <Style Selector="Button.projectAction:not(.accent):pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{StaticResource AcidBrush}" />
+      <Setter Property="BorderBrush" Value="{StaticResource InkBrush}" />
+      <Setter Property="Foreground" Value="{StaticResource InkBrush}" />
+      <Setter Property="BoxShadow" Value="1 1 0 0 #0D0D0D" />
+    </Style>
+    <Style Selector="Button.projectAction:not(.accent):pressed /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{StaticResource InkBrush}" />
+      <Setter Property="BorderBrush" Value="{StaticResource InkBrush}" />
+      <Setter Property="Foreground" Value="{StaticResource AcidBrush}" />
+      <Setter Property="BoxShadow" Value="0 0 0 0 Transparent" />
+    </Style>
+    <Style Selector="Button.projectAction:not(.accent):pressed">
+      <Setter Property="Foreground" Value="{StaticResource AcidBrush}" />
+    </Style>
+
+    <Style Selector="Button.projectAction.accent">
+      <Setter Property="Foreground" Value="#FFFFFF" />
+    </Style>
+    <Style Selector="Button.projectAction.accent /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{StaticResource SignalBrush}" />
+      <Setter Property="BorderBrush" Value="{StaticResource InkBrush}" />
+      <Setter Property="Foreground" Value="#FFFFFF" />
+      <Setter Property="BoxShadow" Value="2 2 0 0 #0D0D0D" />
+    </Style>
+    <Style Selector="Button.projectAction.accent:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{StaticResource InkBrush}" />
+      <Setter Property="BorderBrush" Value="{StaticResource InkBrush}" />
+      <Setter Property="Foreground" Value="{StaticResource AcidBrush}" />
+      <Setter Property="BoxShadow" Value="1 1 0 0 #0D0D0D" />
+    </Style>
+    <Style Selector="Button.projectAction.accent:pointerover">
+      <Setter Property="Foreground" Value="{StaticResource AcidBrush}" />
+    </Style>
+    <Style Selector="Button.projectAction.accent:pressed /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{StaticResource InkMutedBrush}" />
+      <Setter Property="BorderBrush" Value="{StaticResource InkBrush}" />
+      <Setter Property="Foreground" Value="#FFFFFF" />
+      <Setter Property="BoxShadow" Value="0 0 0 0 Transparent" />
+    </Style>
+    <Style Selector="Button.projectAction.accent:pressed">
+      <Setter Property="Foreground" Value="#FFFFFF" />
+    </Style>
+
     <Style Selector="Button.projectAction:disabled">
       <Setter Property="Foreground" Value="{StaticResource SecondaryTextBrush}" />
     </Style>
     <Style Selector="Button.projectAction:disabled /template/ ContentPresenter#PART_ContentPresenter">
       <Setter Property="Background" Value="{StaticResource WorkspaceBrush}" />
-      <Setter Property="BorderBrush" Value="{StaticResource DividerBrush}" />
+      <Setter Property="BorderBrush" Value="{StaticResource SubtleDividerBrush}" />
       <Setter Property="Foreground" Value="{StaticResource SecondaryTextBrush}" />
+      <Setter Property="BoxShadow" Value="0 0 0 0 Transparent" />
+    </Style>
+
+    <!-- 输入框与数字框硬朗轮廓 -->
+    <Style Selector="TextBox">
+      <Setter Property="CornerRadius" Value="0" />
+      <Setter Property="BorderThickness" Value="2" />
+      <Setter Property="BorderBrush" Value="{StaticResource InkBrush}" />
+      <Setter Property="Background" Value="{StaticResource SurfaceBrush}" />
+    </Style>
+    <Style Selector="TextBox:focus /template/ Border#PART_BorderElement">
+      <Setter Property="BorderBrush" Value="{StaticResource SignalBrush}" />
+      <Setter Property="BorderThickness" Value="2" />
+    </Style>
+    <Style Selector="NumericUpDown">
+      <Setter Property="CornerRadius" Value="0" />
+      <Setter Property="BorderThickness" Value="2" />
+      <Setter Property="BorderBrush" Value="{StaticResource InkBrush}" />
+      <Setter Property="Background" Value="{StaticResource SurfaceBrush}" />
+    </Style>
+
+    <!-- 产品监控页：工业新野兽派机械按键产品控件 -->
+    <Style Selector="Border.brutal-cell">
+      <Setter Property="Background" Value="{StaticResource SurfaceBrush}" />
+      <Setter Property="BorderBrush" Value="{StaticResource InkBrush}" />
+      <Setter Property="BorderThickness" Value="2" />
+      <Setter Property="BoxShadow" Value="3 3 0 0 #0D0D0D" />
+      <Setter Property="ZIndex" Value="1" />
+    </Style>
+    <Style Selector="Border.brutal-cell.dense">
+      <Setter Property="BorderThickness" Value="1.5" />
+      <Setter Property="BoxShadow" Value="1.5 1.5 0 0 #0D0D0D" />
+    </Style>
+    <Style Selector="Border.brutal-cell:pointerover">
+      <Setter Property="Background" Value="{StaticResource AcidBrush}" />
+      <Setter Property="BoxShadow" Value="1 1 0 0 #0D0D0D" />
+      <Setter Property="RenderTransform" Value="translate(2px, 2px)" />
+      <Setter Property="ZIndex" Value="3" />
+    </Style>
+    <Style Selector="Border.brutal-cell.dense:pointerover">
+      <Setter Property="BoxShadow" Value="0.5 0.5 0 0 #0D0D0D" />
+      <Setter Property="RenderTransform" Value="translate(1px, 1px)" />
+    </Style>
+    <Style Selector="Border.brutal-cell.selected">
+      <Setter Property="Background" Value="{StaticResource SignalBrush}" />
+      <Setter Property="BoxShadow" Value="1 1 0 0 #0D0D0D" />
+      <Setter Property="RenderTransform" Value="translate(2px, 2px)" />
+      <Setter Property="ZIndex" Value="4" />
+    </Style>
+    <Style Selector="Border.brutal-cell.dense.selected">
+      <Setter Property="BoxShadow" Value="0.5 0.5 0 0 #0D0D0D" />
+      <Setter Property="RenderTransform" Value="translate(1px, 1px)" />
+    </Style>
+
+    <Style Selector="Border.brutal-cell-dot">
+      <Setter Property="Width" Value="6" />
+      <Setter Property="Height" Value="6" />
+      <Setter Property="Margin" Value="6,6,0,0" />
+      <Setter Property="Background" Value="{StaticResource InkBrush}" />
+    </Style>
+    <Style Selector="Border.brutal-cell.dense Border.brutal-cell-dot">
+      <Setter Property="Width" Value="4" />
+      <Setter Property="Height" Value="4" />
+      <Setter Property="Margin" Value="3,3,0,0" />
+    </Style>
+    <Style Selector="Border.brutal-cell.selected Border.brutal-cell-dot">
+      <Setter Property="Background" Value="#FFFFFF" />
+    </Style>
+
+    <Style Selector="TextBlock.brutal-cell-label">
+      <Setter Property="FontSize" Value="13" />
+      <Setter Property="FontWeight" Value="ExtraBold" />
+      <Setter Property="LetterSpacing" Value="1.4" />
+      <Setter Property="Foreground" Value="{StaticResource InkBrush}" />
+    </Style>
+    <Style Selector="Border.brutal-cell.dense TextBlock.brutal-cell-label">
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="FontWeight" Value="Bold" />
+      <Setter Property="LetterSpacing" Value="0.5" />
+    </Style>
+    <Style Selector="Border.brutal-cell.selected TextBlock.brutal-cell-label">
+      <Setter Property="Foreground" Value="#FFFFFF" />
     </Style>
   </Application.Styles>
 </Application>
