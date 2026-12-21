@@ -643,11 +643,15 @@ public sealed class TopologyEditorTests : IDisposable
             return LastCheckedOutSnapshot;
         }
 
+        public IReadOnlyList<ControlGroup> ControlGroups { get; private set; } = [];
+
         public BarcodeDefaultProfile GetBarcodeDefaults() => BarcodeDefaults;
 
-        public void Save(TopologyTree tree) => Save(tree, BarcodeDefaults);
+        public IReadOnlyList<ControlGroup> GetControlGroups() => ControlGroups;
 
-        public void Save(TopologyTree tree, BarcodeDefaultProfile barcodeDefaults)
+        public void Save(TopologyTree tree) => Save(tree, BarcodeDefaults, ControlGroups);
+
+        public void Save(TopologyTree tree, BarcodeDefaultProfile barcodeDefaults, IReadOnlyList<ControlGroup> controlGroups)
         {
             SaveCallCount++;
             LastSavedSnapshot = tree;
@@ -659,6 +663,7 @@ public sealed class TopologyEditorTests : IDisposable
 
             CurrentTree = tree.Clone();
             BarcodeDefaults = barcodeDefaults;
+            ControlGroups = controlGroups;
         }
     }
 }

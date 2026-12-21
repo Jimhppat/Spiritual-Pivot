@@ -4,11 +4,15 @@ namespace SpiritualPivot.Application.Topology;
 
 /// <summary>
 /// 拓扑结构编辑会话协调器：基于单次签出的拓扑快照计算目标子节点数量差异并协调 Kernel 执行增减，显式调用 <see cref="Save"/> 时统一持久化。
+/// 控制组的修改在同一会话内进行，与拓扑一起保存；删除节点时被删节点同步移出控制组。
 /// </summary>
 public sealed class TopologyEditor
 {
+    private const string ControlGroupNamePrefix = "控制组";
+
     private readonly ITopologyProject _project;
     private readonly TopologyTree _snapshot;
+    private readonly List<ControlGroup> _controlGroups;
     private BarcodeDefaultProfile _barcodeDefaults;
     private bool _hasChanges;
     private bool _hasTopologyChanges;
@@ -24,11 +28,15 @@ public sealed class TopologyEditor
             ?? throw new InvalidOperationException("项目返回的拓扑快照不能为 null。");
         _barcodeDefaults = project.GetBarcodeDefaults();
         _barcodeDefaults.Validate();
+        _controlGroups = [.. project.GetControlGroups()];
+        ControlGroup.Validate(_snapshot, _controlGroups);
     }
 
     public TopologyNode Root => _snapshot.Root;
 
     public BarcodeDefaultProfile BarcodeDefaults => _barcodeDefaults;
+
+    public IReadOnlyList<ControlGroup> ControlGroups => [.. _controlGroups];
 
     public bool HasChanges => _hasChanges && !_isCommitted;
 
@@ -187,6 +195,152 @@ public sealed class TopologyEditor
     }
 
     /// <summary>
+    /// 新建空的控制组。未指定名称时按「控制组01」「控制组02」的顺序取第一个未被占用的名称。
+    /// </summary>
+    public ControlGroup CreateControlGroup(string? name = null)
+    {
+        EnsureSessionEditable();
+
+        var groupName = name is null ? NextControlGroupName() : ControlGroup.NormalizeName(name, nameof(name));
+        EnsureControlGroupNameAvailable(groupName, exceptGroupId: null);
+
+        var group = new ControlGroup(Guid.CreateVersion7(), groupName, []);
+        _controlGroups.Add(group);
+        _hasChanges = true;
+        return group;
+    }
+
+    public void RenameControlGroup(Guid groupId, string name)
+    {
+        EnsureSessionEditable();
+
+        var index = GetControlGroupIndex(groupId);
+        var group = _controlGroups[index];
+        var groupName = ControlGroup.NormalizeName(name, nameof(name));
+        if (TopologyTree.NameComparer.Equals(group.Name, groupName)) return;
+
+        EnsureControlGroupNameAvailable(groupName, groupId);
+        _controlGroups[index] = new ControlGroup(group.Id, groupName, group.MemberIds);
+        _hasChanges = true;
+    }
+
+    /// <summary>
+    /// 删除控制组，原成员及其子树不再属于任何组。
+    /// </summary>
+    public void DeleteControlGroup(Guid groupId)
+    {
+        EnsureSessionEditable();
+
+        _controlGroups.RemoveAt(GetControlGroupIndex(groupId));
+        _hasChanges = true;
+    }
+
+    /// <summary>
+    /// 把节点连同整棵子树打包进控制组，返回新加入的节点数。
+    /// 节点本身或其子树内的节点原属其他组时一并移入本组；节点已随上级属于其他组时整批拒绝，需先移出上级。
+    /// </summary>
+    public int AddToControlGroup(Guid groupId, IEnumerable<Guid> nodeIds)
+    {
+        EnsureSessionEditable();
+        ArgumentNullException.ThrowIfNull(nodeIds);
+
+        var targetIndex = GetControlGroupIndex(groupId);
+        var targets = nodeIds.Distinct().Select(_snapshot.GetNode).ToArray();
+        if (targets.Any(static node => node.Type == NodeType.Project))
+            throw new ArgumentException("项目根节点不能加入控制组。", nameof(nodeIds));
+
+        var owners = GetControlGroupOwners();
+        var requested = targets.Select(static node => node.Id).ToHashSet();
+        var added = new List<Guid>();
+        foreach (var node in targets)
+        {
+            // 同一批里已选中上级时，由上级的子树一并覆盖。
+            if (FindCoveringNode(node.ParentId, requested.Contains) is not null) continue;
+            if (owners.TryGetValue(node.Id, out var ownerIndex) && ownerIndex == targetIndex) continue;
+
+            if (FindCoveringNode(node.ParentId, owners.ContainsKey) is Guid ancestorId)
+            {
+                if (owners[ancestorId] == targetIndex) continue;
+                throw new InvalidOperationException(
+                    $"{DescribeNode(node.Id)} 已随 {DescribeNode(ancestorId)} 属于{_controlGroups[owners[ancestorId]].Name}，" +
+                    $"请先将 {DescribeNode(ancestorId)} 移出该组。");
+            }
+
+            added.Add(node.Id);
+        }
+
+        if (added.Count == 0) return 0;
+
+        // 新成员的整棵子树归入本组，子树内原有的直接成员从各组移除。
+        var absorbed = added
+            .SelectMany(_snapshot.EnumerateDepthFirst)
+            .Select(static node => node.Id)
+            .ToHashSet();
+        for (var i = 0; i < _controlGroups.Count; i++)
+        {
+            var group = _controlGroups[i];
+            var members = group.MemberIds.Where(id => !absorbed.Contains(id));
+            if (i == targetIndex) members = members.Concat(added);
+            _controlGroups[i] = new ControlGroup(group.Id, group.Name, members);
+        }
+
+        _hasChanges = true;
+        return added.Count;
+    }
+
+    /// <summary>
+    /// 把直接加入控制组的节点移出，子树随之移出，返回移出的节点数。
+    /// 只是随上级打包的节点无法单独移出，整批拒绝，需移出其上级。
+    /// </summary>
+    public int RemoveFromControlGroup(IEnumerable<Guid> nodeIds)
+    {
+        EnsureSessionEditable();
+        ArgumentNullException.ThrowIfNull(nodeIds);
+
+        var targets = nodeIds.Distinct().Select(_snapshot.GetNode).ToArray();
+        var owners = GetControlGroupOwners();
+        var removed = targets.Where(node => owners.ContainsKey(node.Id)).Select(static node => node.Id).ToHashSet();
+        foreach (var node in targets)
+        {
+            if (removed.Contains(node.Id)) continue;
+            if (FindCoveringNode(node.ParentId, owners.ContainsKey) is Guid ancestorId && !removed.Contains(ancestorId))
+            {
+                throw new InvalidOperationException(
+                    $"{DescribeNode(node.Id)} 随 {DescribeNode(ancestorId)} 属于{_controlGroups[owners[ancestorId]].Name}，" +
+                    $"请移出 {DescribeNode(ancestorId)}。");
+            }
+        }
+
+        if (removed.Count == 0) return 0;
+
+        for (var i = 0; i < _controlGroups.Count; i++)
+        {
+            var group = _controlGroups[i];
+            if (group.MemberIds.Any(removed.Contains))
+                _controlGroups[i] = new ControlGroup(group.Id, group.Name, group.MemberIds.Where(id => !removed.Contains(id)));
+        }
+
+        _hasChanges = true;
+        return removed.Count;
+    }
+
+    /// <summary>
+    /// 返回节点所属的控制组：节点本身或某个上级被加入的组；不属于任何组时返回 null。
+    /// </summary>
+    public ControlGroup? FindControlGroup(Guid nodeId)
+    {
+        _snapshot.GetNode(nodeId);
+        var owners = GetControlGroupOwners();
+        return FindCoveringNode(nodeId, owners.ContainsKey) is Guid memberId ? _controlGroups[owners[memberId]] : null;
+    }
+
+    /// <summary>
+    /// 按前序深度优先顺序返回控制组覆盖的全部节点（成员及其整棵子树），供一起控制时使用。
+    /// </summary>
+    public IReadOnlyList<TopologyNode> GetControlGroupNodes(Guid groupId) =>
+        _controlGroups[GetControlGroupIndex(groupId)].GetNodes(_snapshot);
+
+    /// <summary>
     /// 提交当前编辑会话：存在修改时将原始签出快照交由持久化层一次性保存，无修改时不触发持久化，成功后结束当前编辑会话。
     /// </summary>
     public void Save()
@@ -195,7 +349,7 @@ public sealed class TopologyEditor
 
         if (_hasChanges)
         {
-            _project.Save(_snapshot, _barcodeDefaults);
+            _project.Save(_snapshot, _barcodeDefaults, [.. _controlGroups]);
         }
 
         _isCommitted = true;
@@ -264,6 +418,13 @@ public sealed class TopologyEditor
                 removedNodes.AddRange(removedSubtree);
             }
 
+            var pruned = ControlGroup.RemoveMissingMembers(_controlGroups, _snapshot);
+            if (!ReferenceEquals(pruned, _controlGroups))
+            {
+                _controlGroups.Clear();
+                _controlGroups.AddRange(pruned);
+            }
+
             _hasChanges = true;
             _hasTopologyChanges = true;
             return Array.AsReadOnly(removedNodes.ToArray());
@@ -286,6 +447,62 @@ public sealed class TopologyEditor
         {
             throw new InvalidOperationException("当前编辑会话在批量修改中途发生异常并已失效，禁止继续修改或提交，请重新创建 TopologyEditor。");
         }
+    }
+
+    private int GetControlGroupIndex(Guid groupId)
+    {
+        var index = _controlGroups.FindIndex(group => group.Id == groupId);
+        return index >= 0 ? index : throw new KeyNotFoundException($"未找到指定控制组：{groupId:D}。");
+    }
+
+    // 直接成员到所在控制组下标的映射；成员互不重叠，每个节点至多出现一次。
+    private Dictionary<Guid, int> GetControlGroupOwners()
+    {
+        var owners = new Dictionary<Guid, int>();
+        for (var i = 0; i < _controlGroups.Count; i++)
+        {
+            foreach (var memberId in _controlGroups[i].MemberIds)
+                owners.Add(memberId, i);
+        }
+
+        return owners;
+    }
+
+    // 从 startId 起（含自身）向上查找第一个满足条件的节点。
+    private Guid? FindCoveringNode(Guid? startId, Func<Guid, bool> matches)
+    {
+        for (var id = startId; id is Guid current; id = _snapshot.GetNode(current).ParentId)
+        {
+            if (matches(current)) return current;
+        }
+
+        return null;
+    }
+
+    private void EnsureControlGroupNameAvailable(string name, Guid? exceptGroupId)
+    {
+        if (_controlGroups.Any(group => group.Id != exceptGroupId && TopologyTree.NameComparer.Equals(group.Name, name)))
+            throw new InvalidOperationException($"已存在同名控制组 \"{name}\"。");
+    }
+
+    private string NextControlGroupName()
+    {
+        var names = _controlGroups.Select(static group => group.Name).ToHashSet(TopologyTree.NameComparer);
+        for (var sequence = 1; ; sequence++)
+        {
+            var name = $"{ControlGroupNamePrefix}{sequence:D2}";
+            if (!names.Contains(name)) return name;
+        }
+    }
+
+    // 用「柜体01/层02」这样的路径描述节点，便于在提示里区分同名节点。
+    private string DescribeNode(Guid nodeId)
+    {
+        var names = new Stack<string>();
+        for (var node = _snapshot.GetNode(nodeId); node.ParentId is Guid parentId; node = _snapshot.GetNode(parentId))
+            names.Push(node.Name);
+
+        return string.Join("/", names);
     }
 
     private static string GetDefaultNamePrefix(NodeType childType) => childType switch

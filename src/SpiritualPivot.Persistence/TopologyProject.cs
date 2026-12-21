@@ -31,11 +31,12 @@ public sealed class TopologyProject : ITopologyProject
         string databaseFilePath,
         string positionsFilePath,
         TopologyTree tree,
-        BarcodeDefaultProfile? barcodeDefaults = null)
+        BarcodeDefaultProfile? barcodeDefaults = null,
+        IReadOnlyList<ControlGroup>? controlGroups = null)
     {
         DatabaseFilePath = databaseFilePath;
         PositionsFilePath = positionsFilePath;
-        _state = new ProjectState(tree, barcodeDefaults ?? BarcodeDefaultProfile.Empty, Version: 1);
+        _state = new ProjectState(tree, barcodeDefaults ?? BarcodeDefaultProfile.Empty, controlGroups ?? [], Version: 1);
     }
 
     public string DatabaseFilePath { get; }
@@ -256,13 +257,15 @@ public sealed class TopologyProject : ITopologyProject
         using var accessLock = ProjectAccessLock.Acquire(fullDbPath);
         var tree = TryLoadTree(fullDbPath, positionsFilePath, out error);
         if (tree is null) return null;
-        var defaults = LoadBarcodeDefaults(fullDbPath, tree.Root.Id);
-        return new TopologyProject(fullDbPath, positionsFilePath, tree, defaults);
+        var (defaults, controlGroups) = LoadSettings(fullDbPath, tree);
+        return new TopologyProject(fullDbPath, positionsFilePath, tree, defaults, controlGroups);
     }
 
     public TopologyNode GetNode(Guid nodeId) => CurrentTree.GetNode(nodeId);
 
     public BarcodeDefaultProfile GetBarcodeDefaults() => Volatile.Read(ref _state).BarcodeDefaults;
+
+    public IReadOnlyList<ControlGroup> GetControlGroups() => Volatile.Read(ref _state).ControlGroups;
 
     public bool TryGetNode(Guid nodeId, [NotNullWhen(true)] out TopologyNode? node) =>
         CurrentTree.TryGetNode(nodeId, out node);
@@ -328,7 +331,7 @@ public sealed class TopologyProject : ITopologyProject
     }
 
     /// <summary>
-    /// 级联删除目标节点及其后代，并同步删除 SQLite 记录与清理 JSON 物理编号映射。
+    /// 级联删除目标节点及其后代，并同步删除 SQLite 记录与清理 JSON 物理编号映射；被删节点同时移出控制组。
     /// </summary>
     public IReadOnlyList<TopologyNode> RemoveNode(Guid nodeId) =>
         ExecuteWrite<IReadOnlyList<TopologyNode>>(
@@ -346,18 +349,25 @@ public sealed class TopologyProject : ITopologyProject
 
     /// <summary>
     /// 校验快照来源、版本有效性与已有节点不可变属性后，将完整拓扑树同步保存至 SQLite 与 JSON 文件。
+    /// 条码默认值与控制组保持不变，快照中已删除的节点移出控制组。
     /// </summary>
     public void Save(TopologyTree tree)
-        => Save(tree, GetBarcodeDefaults());
+    {
+        ArgumentNullException.ThrowIfNull(tree);
+        var state = Volatile.Read(ref _state);
+        Save(tree, state.BarcodeDefaults, ControlGroup.RemoveMissingMembers(state.ControlGroups, tree));
+    }
 
     /// <summary>
-    /// 保存拓扑与项目级条码默认值。两者在同一个 SQLite 事务中提交。
+    /// 保存拓扑、项目级条码默认值和控制组，三者在同一个 SQLite 事务中提交。
     /// </summary>
-    public void Save(TopologyTree tree, BarcodeDefaultProfile barcodeDefaults)
+    public void Save(TopologyTree tree, BarcodeDefaultProfile barcodeDefaults, IReadOnlyList<ControlGroup> controlGroups)
     {
         ArgumentNullException.ThrowIfNull(tree);
         ArgumentNullException.ThrowIfNull(barcodeDefaults);
+        ArgumentNullException.ThrowIfNull(controlGroups);
         barcodeDefaults.Validate();
+        var groups = Array.AsReadOnly(controlGroups.ToArray());
 
         ExecuteWrite<bool>(
             updateJson: true,
@@ -366,6 +376,7 @@ public sealed class TopologyProject : ITopologyProject
             {
                 var candidate = tree.Clone();
                 ValidateSnapshotImmutableAttributes(currentTree, candidate);
+                ControlGroup.Validate(candidate, groups);
                 return (
                     candidate,
                     true,
@@ -374,9 +385,11 @@ public sealed class TopologyProject : ITopologyProject
                         SqliteTopologyStore.ReplaceAllNodes(connection, transaction, candidate);
                         SqliteTopologyStore.UpsertBarcodeDefaults(
                             connection, transaction, candidate.Root.Id, barcodeDefaults);
+                        SqliteTopologyStore.ReplaceControlGroups(connection, transaction, groups);
                     });
             },
-            replacementDefaults: barcodeDefaults);
+            replacementDefaults: barcodeDefaults,
+            replacementGroups: groups);
     }
 
     /// <summary>
@@ -387,8 +400,8 @@ public sealed class TopologyProject : ITopologyProject
         using var accessLock = ProjectAccessLock.Acquire(DatabaseFilePath);
         var currentState = Volatile.Read(ref _state);
         var reloaded = TryLoadTree(DatabaseFilePath, PositionsFilePath, out var error) ?? throw error!.ToException();
-        var defaults = LoadBarcodeDefaults(DatabaseFilePath, reloaded.Root.Id);
-        Volatile.Write(ref _state, new ProjectState(reloaded, defaults, currentState.Version + 1));
+        var (defaults, controlGroups) = LoadSettings(DatabaseFilePath, reloaded);
+        Volatile.Write(ref _state, new ProjectState(reloaded, defaults, controlGroups, currentState.Version + 1));
     }
 
     /// <summary>
@@ -399,7 +412,8 @@ public sealed class TopologyProject : ITopologyProject
         Action<ProjectState>? preCheck,
         Func<TopologyTree, BarcodeDefaultProfile,
             (TopologyTree Candidate, TResult Result, Action<SqliteConnection, SqliteTransaction> ApplyDbChanges)> prepareChange,
-        BarcodeDefaultProfile? replacementDefaults = null)
+        BarcodeDefaultProfile? replacementDefaults = null,
+        IReadOnlyList<ControlGroup>? replacementGroups = null)
     {
         using var accessLock = ProjectAccessLock.Acquire(DatabaseFilePath);
 
@@ -427,6 +441,10 @@ public sealed class TopologyProject : ITopologyProject
 
             var (candidate, changeResult, applyDbChanges) = prepareChange(currentState.Tree, candidateDefaults);
             result = changeResult;
+
+            // 未整体替换控制组的写入（如删除节点）只需去掉已删除的成员，数据库中的成员记录由外键级联删除。
+            var candidateGroups = replacementGroups ??
+                ControlGroup.RemoveMissingMembers(currentState.ControlGroups, candidate);
 
             if (updateJson)
             {
@@ -471,7 +489,7 @@ public sealed class TopologyProject : ITopologyProject
             dbCommitted = true;
 
             // 阶段 5：原子提交内存状态并递增版本号，使既有快照自动失效。
-            Volatile.Write(ref _state, new ProjectState(candidate, candidateDefaults, currentState.Version + 1));
+            Volatile.Write(ref _state, new ProjectState(candidate, candidateDefaults, candidateGroups, currentState.Version + 1));
         }
         catch (Exception primaryEx) when (!dbCommitted)
         {
@@ -597,6 +615,13 @@ public sealed class TopologyProject : ITopologyProject
             throw new InvalidOperationException(
                 "当前项目实例状态已过期（磁盘上的条码默认值已被其他实例或进程修改），请先调用 Reload() 重新加载后再执行写入。"
             );
+        }
+
+        var persistedGroups = SqliteTopologyStore.LoadControlGroups(connection, transaction);
+        if (!persistedGroups.SequenceEqual(expectedState.ControlGroups))
+        {
+            throw new InvalidOperationException(
+                "当前项目实例状态已过期（磁盘上的控制组已被其他实例或进程修改），请先调用 Reload() 重新加载后再执行写入。");
         }
 
         return baselineJsonBytes;
@@ -834,13 +859,30 @@ public sealed class TopologyProject : ITopologyProject
         }
     }
 
-    private static BarcodeDefaultProfile LoadBarcodeDefaults(string databaseFilePath, Guid projectId)
+    private static (BarcodeDefaultProfile Defaults, IReadOnlyList<ControlGroup> ControlGroups) LoadSettings(
+        string databaseFilePath,
+        TopologyTree tree)
     {
         using var connection = SqliteTopologyStore.OpenConnection(databaseFilePath, SqliteOpenMode.ReadOnly);
-        return SqliteTopologyStore.LoadBarcodeDefaults(connection, transaction: null, projectId);
+        var defaults = SqliteTopologyStore.LoadBarcodeDefaults(connection, transaction: null, tree.Root.Id);
+        var controlGroups = SqliteTopologyStore.LoadControlGroups(connection, transaction: null);
+        try
+        {
+            ControlGroup.Validate(tree, controlGroups);
+        }
+        catch (InvalidOperationException ex)
+        {
+            throw new InvalidDataException($"项目控制组数据非法：{ex.Message}", ex);
+        }
+
+        return (defaults, controlGroups);
     }
 
-    private sealed record ProjectState(TopologyTree Tree, BarcodeDefaultProfile BarcodeDefaults, long Version);
+    private sealed record ProjectState(
+        TopologyTree Tree,
+        BarcodeDefaultProfile BarcodeDefaults,
+        IReadOnlyList<ControlGroup> ControlGroups,
+        long Version);
 
     private sealed record SnapshotOrigin(long BaseVersion);
 }

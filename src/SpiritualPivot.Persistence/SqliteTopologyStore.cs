@@ -16,6 +16,8 @@ internal static class SqliteTopologyStore
 
     private const string TableName = "TopologyNodes";
     private const string SettingsTableName = "ProjectSettings";
+    private const string ControlGroupsTableName = "ControlGroups";
+    private const string ControlGroupMembersTableName = "ControlGroupMembers";
     private const string SiblingNameUniqueIndex = "UX_TopologyNodes_ParentId_Name";
     private const string SingleRootUniqueIndex = "UX_TopologyNodes_SingleRoot";
 
@@ -80,6 +82,29 @@ internal static class SqliteTopologyStore
             CHECK (FixtureDefaultCount BETWEEN 0 AND 64),
             CHECK (ProductPositionDefaultCount BETWEEN 0 AND 64)
         );
+        """;
+
+    // 成员表以 NodeId 为主键，保证一个节点至多直接属于一个控制组；成员子树互不重叠由 ControlGroup.Validate 保证。
+    // 节点被删除时成员记录随之级联删除。
+    private const string CreateControlGroupSchemaSql = """
+        CREATE TABLE IF NOT EXISTS ControlGroups (
+            Id TEXT NOT NULL PRIMARY KEY,
+            Name TEXT NOT NULL UNIQUE,
+            Position INTEGER NOT NULL UNIQUE,
+            CHECK (length(trim(Id)) > 0),
+            CHECK (length(trim(Name)) > 0),
+            CHECK (Position >= 0)
+        );
+
+        CREATE TABLE IF NOT EXISTS ControlGroupMembers (
+            NodeId TEXT NOT NULL PRIMARY KEY,
+            GroupId TEXT NOT NULL,
+            FOREIGN KEY (NodeId) REFERENCES TopologyNodes(Id) ON DELETE CASCADE,
+            FOREIGN KEY (GroupId) REFERENCES ControlGroups(Id) ON DELETE CASCADE
+        );
+
+        CREATE INDEX IF NOT EXISTS IX_ControlGroupMembers_GroupId
+            ON ControlGroupMembers (GroupId);
         """;
 
     private const string InsertNodeSql = """
@@ -153,6 +178,7 @@ internal static class SqliteTopologyStore
     {
         connection.Execute(CreateSchemaSql, transaction: transaction);
         connection.Execute(CreateSettingsSchemaSql, transaction: transaction);
+        connection.Execute(CreateControlGroupSchemaSql, transaction: transaction);
 
         // 按层级广度优先顺序插入，保证父节点总是先于子节点写入以满足外键约束。
         var queue = new Queue<TopologyNode>();
@@ -243,6 +269,64 @@ internal static class SqliteTopologyStore
                 ProductPositionDefaultCount = barcodeDefaults.ProductPositionCount
             },
             transaction);
+    }
+
+    /// <summary>
+    /// 按保存顺序读取控制组。旧项目没有控制组表时视为没有分组，首次保存时补建。与拓扑树的一致性由调用方校验。
+    /// </summary>
+    public static IReadOnlyList<ControlGroup> LoadControlGroups(SqliteConnection connection, SqliteTransaction? transaction)
+    {
+        if (!TableExists(connection, transaction, ControlGroupsTableName)) return [];
+
+        var rows = connection.Query<ControlGroupRow>(
+            "SELECT Id, Name FROM ControlGroups ORDER BY Position;",
+            transaction: transaction).ToList();
+        var members = TableExists(connection, transaction, ControlGroupMembersTableName)
+            ? connection.Query<ControlGroupMemberRow>(
+                "SELECT NodeId, GroupId FROM ControlGroupMembers;",
+                transaction: transaction).ToList()
+            : [];
+
+        var groupIds = rows.Select(static row => row.Id).ToHashSet();
+        if (members.Any(member => !groupIds.Contains(member.GroupId)))
+        {
+            throw new InvalidDataException("项目控制组成员指向不存在的控制组。");
+        }
+
+        var membersByGroup = members.ToLookup(static member => member.GroupId, static member => member.NodeId);
+        try
+        {
+            return Array.AsReadOnly(rows.Select(row => new ControlGroup(row.Id, row.Name, membersByGroup[row.Id])).ToArray());
+        }
+        catch (ArgumentException ex)
+        {
+            throw new InvalidDataException("项目控制组数据非法。", ex);
+        }
+    }
+
+    /// <summary>
+    /// 整体替换控制组。须在 <see cref="ReplaceAllNodes"/> 之后调用，成员外键指向新写入的节点。
+    /// </summary>
+    public static void ReplaceControlGroups(
+        SqliteConnection connection,
+        SqliteTransaction transaction,
+        IReadOnlyList<ControlGroup> groups)
+    {
+        connection.Execute(CreateControlGroupSchemaSql, transaction: transaction);
+        connection.Execute("DELETE FROM ControlGroupMembers; DELETE FROM ControlGroups;", transaction: transaction);
+
+        for (var position = 0; position < groups.Count; position++)
+        {
+            var group = groups[position];
+            connection.Execute(
+                "INSERT INTO ControlGroups (Id, Name, Position) VALUES (@Id, @Name, @Position);",
+                new { group.Id, group.Name, Position = position },
+                transaction);
+            connection.Execute(
+                "INSERT INTO ControlGroupMembers (NodeId, GroupId) VALUES (@NodeId, @GroupId);",
+                group.MemberIds.Select(nodeId => new { NodeId = nodeId, GroupId = group.Id }),
+                transaction);
+        }
     }
 
     public static void InsertNode(
@@ -457,6 +541,12 @@ internal static class SqliteTopologyStore
         return null;
     }
 
+    private static bool TableExists(SqliteConnection connection, SqliteTransaction? transaction, string tableName) =>
+        connection.ExecuteScalar<long>(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = @TableName;",
+            new { TableName = tableName },
+            transaction) == 1;
+
     private static SchemaError? GetColumnError(Dictionary<string, TableColumnInfo> columns, ColumnDefinition expected)
     {
         if (!columns.TryGetValue(expected.Name, out var column))
@@ -520,6 +610,18 @@ internal static class SqliteTopologyStore
         public int SlotDefaultCount { get; init; }
         public int FixtureDefaultCount { get; init; }
         public int ProductPositionDefaultCount { get; init; }
+    }
+
+    private sealed class ControlGroupRow
+    {
+        public Guid Id { get; init; }
+        public string Name { get; init; } = string.Empty;
+    }
+
+    private sealed class ControlGroupMemberRow
+    {
+        public Guid NodeId { get; init; }
+        public Guid GroupId { get; init; }
     }
 
     private sealed class TableColumnInfo

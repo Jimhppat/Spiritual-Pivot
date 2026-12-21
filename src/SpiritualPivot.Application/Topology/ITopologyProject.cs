@@ -11,7 +11,12 @@ public interface ITopologyProject
 
     BarcodeDefaultProfile GetBarcodeDefaults();
 
+    IReadOnlyList<ControlGroup> GetControlGroups();
+
     void Save(TopologyTree tree);
 
-    void Save(TopologyTree tree, BarcodeDefaultProfile barcodeDefaults);
+    /// <summary>
+    /// 保存拓扑、项目级条码默认值和控制组，三者一起提交。
+    /// </summary>
+    void Save(TopologyTree tree, BarcodeDefaultProfile barcodeDefaults, IReadOnlyList<ControlGroup> controlGroups);
 }
