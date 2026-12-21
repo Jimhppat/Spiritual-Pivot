@@ -9,8 +9,10 @@ public partial class MainWindow : Window
 {
     private readonly TopologyPageViewModel _topology = new();
     private readonly MonitorPageViewModel _monitor = new();
+    private readonly ControlGroupPageViewModel _controlGroups = new();
     private readonly ScanPageViewModel _scan = new();
     private MonitorPage? _monitorPage;
+    private ControlGroupPage? _controlGroupPage;
     private ScanPage? _scanPage;
     private readonly StartupSettings _settings = StartupSettings.ForCurrentUser();
     private bool _confirmingClose;
@@ -104,6 +106,24 @@ public partial class MainWindow : Window
         MainContent.IsPaneOpen = false;
     }
 
+    // 与其他页面一致，离开拓扑页前先处理未保存的修改。项目只在拓扑页切换，进入时同步即可。
+    private async void OnControlGroupClick(object? sender, RoutedEventArgs e)
+    {
+        MainContent.IsPaneOpen = false;
+        if (!await Topology.CanLeaveProjectAsync(this)) return;
+        _controlGroups.Attach(_topology.Project);
+        if (_controlGroupPage is null)
+        {
+            _controlGroupPage = new ControlGroupPage { DataContext = _controlGroups };
+            _controlGroupPage.NavigateToTopologyRequested += (_, _) => ShowTopology();
+        }
+
+        MainContent.Content = _controlGroupPage;
+        CurrentPageTitle.Text = "控制分组";
+        TopologyStatusText.IsVisible = false;
+        SetActiveDrawerButton(ControlGroupButton);
+    }
+
     // 扫描基于已保存的拓扑配置，进入前先处理未保存的修改；新建会话的范围取拓扑页当前选中的节点。
     private async void OnScanClick(object? sender, RoutedEventArgs e)
     {
@@ -120,6 +140,7 @@ public partial class MainWindow : Window
     {
         MonitorButton.Classes.Set("current", ReferenceEquals(active, MonitorButton));
         TopologyButton.Classes.Set("current", ReferenceEquals(active, TopologyButton));
+        ControlGroupButton.Classes.Set("current", ReferenceEquals(active, ControlGroupButton));
         ScanButton.Classes.Set("current", ReferenceEquals(active, ScanButton));
     }
 
