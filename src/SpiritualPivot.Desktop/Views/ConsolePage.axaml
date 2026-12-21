@@ -1,0 +1,24 @@
+<ContentPage xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:SpiritualPivot.Desktop.ViewModels"
+             x:Class="SpiritualPivot.Desktop.Views.ConsolePage"
+             x:DataType="vm:ConsolePageViewModel" x:CompileBindings="True"
+             Background="{StaticResource WorkspaceBrush}">
+  <Grid>
+    <!-- 未打开项目时的空状态 -->
+    <Border IsVisible="{Binding !HasProject}"
+            HorizontalAlignment="Center" VerticalAlignment="Center"
+            Background="{StaticResource SurfaceBrush}"
+            BorderBrush="{StaticResource InkBrush}" BorderThickness="2.5"
+            BoxShadow="6 6 0 0 #0D0D0D" Padding="32,28" MaxWidth="460">
+      <StackPanel Spacing="18">
+        <TextBlock Text="尚未打开项目" FontSize="22" FontWeight="ExtraBold" />
+        <Button x:Name="OpenTopologyButton" Classes="projectAction accent" Content="前往拓扑结构"
+                HorizontalAlignment="Center" Click="OnNavigateTopologyClick" />
+      </StackPanel>
+    </Border>
+
+    <!-- 控制台主体：打开项目后显示，内容待定 -->
+    <Grid IsVisible="{Binding HasProject}" />
+  </Grid>
+</ContentPage>
