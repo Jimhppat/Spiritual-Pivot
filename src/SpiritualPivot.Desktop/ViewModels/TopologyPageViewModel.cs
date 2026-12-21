@@ -6,11 +6,11 @@ namespace SpiritualPivot.Desktop.ViewModels;
 
 public sealed class TopologyPageViewModel : INotifyPropertyChanged
 {
-    private ITopologyProject? _project;
+    internal ITopologyProject? Project { get; private set; }
     private TopologyEditor? _editor;
 
     public IReadOnlyList<TopologyNodeViewModel> Roots { get; private set; } = [];
-    public bool HasProject => _project is not null;
+    public bool HasProject => Project is not null;
     public string ProjectName => _editor?.Root.Name ?? "未打开项目";
     public int MaximumCount => TopologyTree.MaxChildrenPerNode;
     public bool CanConfigure => SelectedNode?.ChildTypeName is not null;
@@ -61,7 +61,7 @@ public sealed class TopologyPageViewModel : INotifyPropertyChanged
         }
     }
 
-    public async Task LoadAsync(Func<ITopologyProject> open)
+    public async Task LoadAsync(Func<ITopologyProject?> open)
     {
         if (IsBusy) return;
         IsBusy = true;
@@ -71,9 +71,10 @@ public sealed class TopologyPageViewModel : INotifyPropertyChanged
             var (project, editor) = await Task.Run(() =>
             {
                 var opened = open();
-                return (opened, new TopologyEditor(opened));
+                return (opened, opened is null ? null : new TopologyEditor(opened));
             });
-            _project = project;
+            if (editor is null) return;
+            Project = project;
             _editor = editor;
             var root = new TopologyNodeViewModel(editor.Root, id => _editor.GetChildren(id)) { IsExpanded = true };
             Roots = [root];
@@ -108,7 +109,7 @@ public sealed class TopologyPageViewModel : INotifyPropertyChanged
 
     public async Task SaveAsync()
     {
-        if (IsBusy || _project is null || _editor?.HasChanges != true) return;
+        if (IsBusy || Project is null || _editor?.HasChanges != true) return;
         IsBusy = true;
         try
         {
@@ -116,7 +117,7 @@ public sealed class TopologyPageViewModel : INotifyPropertyChanged
             _editor = await Task.Run(() =>
             {
                 _editor.Save();
-                return new TopologyEditor(_project);
+                return new TopologyEditor(Project);
             });
             Notify(nameof(HasUnsavedChanges));
         }

@@ -1,11 +1,16 @@
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using Avalonia.Platform.Storage;
 
 namespace SpiritualPivot.Desktop.Views;
 
 public partial class ProjectDialog : Window
 {
     internal enum Choice { Cancel, Accept, Discard }
+
+    internal static readonly string ProjectDirectory = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments, Environment.SpecialFolderOption.DoNotVerify),
+        "Spiritual Pivot", "Projects");
 
     public ProjectDialog() => InitializeComponent();
 
@@ -16,9 +21,24 @@ public partial class ProjectDialog : Window
         Accept.Content = action;
     }
 
-    internal static async Task<string?> GetProjectNameAsync(Window owner, string directory)
+    internal static async Task<string?> PickProjectAsync(Window owner, string title)
     {
-        var dialog = new ProjectDialog("新建项目", $"项目将保存在\n{directory}", "创建");
+        using var directory = Directory.Exists(ProjectDirectory)
+            ? await owner.StorageProvider.TryGetFolderFromPathAsync(ProjectDirectory) : null;
+        var files = await owner.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = title,
+            FileTypeFilter = [new FilePickerFileType("项目数据库") { Patterns = ["*.db"] }],
+            SuggestedStartLocation = directory
+        });
+        if (files.Count == 0) return null;
+        using var file = files[0];
+        return file.TryGetLocalPath() ?? throw new IOException("请选择本地项目数据库文件。");
+    }
+
+    internal static async Task<string?> GetProjectNameAsync(Window owner)
+    {
+        var dialog = new ProjectDialog("新建项目", $"项目将保存在\n{ProjectDirectory}", "创建");
         dialog.ProjectName.IsVisible = true;
         dialog.Accept.IsEnabled = false;
         dialog.Accept.IsDefault = true;
