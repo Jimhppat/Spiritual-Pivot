@@ -9,6 +9,7 @@
         MinWidth="480" MinHeight="240"
         ExtendClientAreaToDecorationsHint="True"
         ExtendClientAreaTitleBarHeightHint="48"
+        WindowDrawnDecorations.TitleBarDecorations="MinimizeButton, MaximizeButton, CloseButton"
         FontFamily="Microsoft YaHei UI"
         Background="{StaticResource WorkspaceBrush}"
         Foreground="{StaticResource PrimaryTextBrush}">

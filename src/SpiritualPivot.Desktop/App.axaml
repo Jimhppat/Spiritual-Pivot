@@ -18,5 +18,8 @@
         <ColorPaletteResources x:Key="Light" Accent="{StaticResource BrandColor}" />
       </FluentTheme.Palettes>
     </FluentTheme>
+    <Style Selector="Window">
+      <Setter Property="Icon" Value="/Assets/SpiritualPivot.ico" />
+    </Style>
   </Application.Styles>
 </Application>
