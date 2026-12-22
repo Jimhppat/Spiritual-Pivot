@@ -1,5 +1,6 @@
 using System.Text.Json;
 using SpiritualPivot.Application.Connections;
+using SpiritualPivot.Application.Devices;
 using SpiritualPivot.Application.Topology;
 using SpiritualPivot.Kernel.Channels;
 using SpiritualPivot.Kernel.Topology;
@@ -679,11 +680,16 @@ public sealed class TopologyEditorTests : IDisposable
         private IReadOnlyList<BusDefinition> _buses = [];
         public IReadOnlyList<BusDefinition> GetBuses() => _buses;
 
+        private IReadOnlyList<DeviceDefinition> _devices = [];
+        public IReadOnlyList<DeviceDefinition> GetDevices() => _devices;
+
         public void Save(TopologyTree tree, BarcodeDefaultProfile barcodeDefaults,
-            IReadOnlyList<ControlGroup> controlGroups, IReadOnlyList<ChannelTwin> channels, IReadOnlyList<BusDefinition> buses)
+            IReadOnlyList<ControlGroup> controlGroups, IReadOnlyList<ChannelTwin> channels, IReadOnlyList<BusDefinition> buses,
+            IReadOnlyList<DeviceDefinition> devices)
         {
             Save(tree, barcodeDefaults, controlGroups, channels);
             _buses = buses;
+            _devices = devices;
         }
 
         private IReadOnlyList<ChannelTwin> Channels { get; set; } = [];

@@ -16,6 +16,23 @@
 
 项目 SQLite 的可选表 `ConnectionBuses` 在第一次提交非空总线列表时创建。没有该表的项目按空列表读取，既有拓扑版本和物理编号文件格式不变。存储层在事务内核对已保存的总线基线，过期实例需要重载。整树重写和删节点都保留总线。连接、占用、故障和正在传输的数据只存在于内存。
 
+## 总线上的模块
+
+在“连接管理”左侧选中总线，右侧列出挂在上面的模块。模块在代码中是 [DeviceDefinition](../../src/SpiritualPivot.Application/Devices/DeviceDefinition.cs)。能否共用总线由型号决定。
+
+| 型号 | 从站号 | 一条总线上能挂几个 |
+|---|---|---|
+| 有从站号 | 必填，从 1 到该型号的上限，同一条总线上不能重复 | 多个，可以一次新增一批，从站号连续 |
+| 没有从站号 | 不填 | 1 个，独占总线 |
+
+- 可选型号列在 `DeviceModel.All`，目前只有汇川 Easy302，从站号 1 至 247。`MaxStation` 为 null 的型号独占总线。
+- 一次新增多个时，名称后加上从站号，例如“电源-02”。其中一个有冲突，整批都不加入。
+- 名称在同一条总线上唯一。不同总线可以使用相同的名称和从站号。
+- 删除总线时，挂在上面的模块一起删除。
+- 模块目前只是配置，程序还不会与它们通信。“串口已打开”和“TCP 已连接”不代表模块有应答。
+
+模块随项目保存在可选表 `ConnectionDevices`，第一次保存模块时创建，与总线在同一个事务内提交。没有该表的项目按没有模块读取。模块对总线的归属在提交时检查，不认识模块的旧版程序仍可修改总线，但删除挂着模块的总线会保存失败。型号不受支持或从站号无效的项目不能打开。
+
 ## 打开失败与日志
 
 配置允许离线保存。每次点击连接时，Windows 适配器先查询目标 COM 设备。系统明确报告端口不存在时，直接返回 `PortNotFound`，不调用 `SerialPort.Open()`。只有实际打开成功才进入已连接状态。检查后拔出、端口占用和 TCP 拒绝连接也会返回失败结果。排除故障后可手动重试，其他总线保持原状态。
@@ -46,7 +63,7 @@ int received = await pipe.ReadAsync(buffer, cancellationToken);
 
 ```powershell
 dotnet build SpiritualPivot.slnx
-dotnet test tests/SpiritualPivot.Kernel.Tests/SpiritualPivot.Kernel.Tests.csproj --filter "FullyQualifiedName~BusProjectTests|FullyQualifiedName~ConnectionManagerTests|FullyQualifiedName~LoggingTests"
+dotnet test tests/SpiritualPivot.Kernel.Tests/SpiritualPivot.Kernel.Tests.csproj --filter "FullyQualifiedName~BusProjectTests|FullyQualifiedName~BusDeviceTests|FullyQualifiedName~ConnectionManagerTests|FullyQualifiedName~LoggingTests"
 ```
 
-[项目测试](../../tests/SpiritualPivot.Kernel.Tests/BusProjectTests.cs) 使用临时项目库。[连接测试](../../tests/SpiritualPivot.Kernel.Tests/ConnectionManagerTests.cs) 使用模拟传输和本机 TCP 回环。串口驱动、实际线路参数、拔插与硬件响应需要另行在获准的设备上验证。
+[项目测试](../../tests/SpiritualPivot.Kernel.Tests/BusProjectTests.cs) 和 [模块测试](../../tests/SpiritualPivot.Kernel.Tests/BusDeviceTests.cs) 使用临时项目库。[连接测试](../../tests/SpiritualPivot.Kernel.Tests/ConnectionManagerTests.cs) 使用模拟传输和本机 TCP 回环。串口驱动、实际线路参数、拔插与硬件响应需要另行在获准的设备上验证。

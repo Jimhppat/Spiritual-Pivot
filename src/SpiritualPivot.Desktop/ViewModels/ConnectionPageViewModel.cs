@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using Avalonia.Threading;
 using SpiritualPivot.Application.Connections;
+using SpiritualPivot.Application.Devices;
 using SpiritualPivot.Application.Topology;
 using SpiritualPivot.Desktop.Logging;
 
@@ -40,7 +41,24 @@ public sealed class ConnectionPageViewModel : INotifyPropertyChanged, IAsyncDisp
         {
             if (ReferenceEquals(field, value)) return;
             field = value;
-            Notify(nameof(Selected), nameof(CanEdit), nameof(CanDelete));
+            Notify(nameof(Selected), nameof(CanEdit), nameof(CanDelete), nameof(CanCreateDevice), nameof(Devices), nameof(HasDevices));
+            SelectedDevice = Devices.FirstOrDefault();
+        }
+    }
+
+    /// <summary>选中总线上的模块。</summary>
+    public IReadOnlyList<DeviceItem> Devices => Selected?.Devices ?? [];
+    public bool HasDevices => Devices.Count > 0;
+    public bool CanCreateDevice => Selected is { IsExclusive: false };
+    public bool CanEditDevice => SelectedDevice is not null;
+    public DeviceItem? SelectedDevice
+    {
+        get;
+        set
+        {
+            if (ReferenceEquals(field, value)) return;
+            field = value;
+            Notify(nameof(SelectedDevice), nameof(CanEditDevice));
         }
     }
 
@@ -92,18 +110,21 @@ public sealed class ConnectionPageViewModel : INotifyPropertyChanged, IAsyncDisp
         _stateLogger!.Rename(buses);
     }
 
-    internal void Reload(Guid? select = null)
+    internal void Reload(Guid? select = null, Guid? selectDevice = null)
     {
         select ??= Selected?.Bus.Id;
+        selectDevice ??= SelectedDevice?.Device.Id;
         var saved = _topology.Project?.GetBuses().ToDictionary(item => item.Id);
+        var devices = _topology.Editor?.GetDevices().ToLookup(device => device.BusId, device => new DeviceItem(device));
         Buses = _topology.Editor?.GetBuses().Select(bus =>
         {
             var baseline = saved?.GetValueOrDefault(bus.Id);
             var state = baseline is null ? null : _manager?.GetSnapshot(bus.Id);
-            return new BusRow(bus, baseline, state);
+            return new BusRow(bus, baseline, state, [.. devices![bus.Id].OrderBy(item => item.Station)]);
         }).ToArray() ?? [];
         Notify(nameof(HasProject), nameof(HasBuses), nameof(Buses));
         Selected = Buses.FirstOrDefault(item => item.Bus.Id == select) ?? Buses.FirstOrDefault();
+        SelectedDevice = Devices.FirstOrDefault(item => item.Device.Id == selectDevice) ?? Devices.FirstOrDefault();
     }
 
     internal void Apply(BusDefinition bus, bool create)
@@ -126,6 +147,30 @@ public sealed class ConnectionPageViewModel : INotifyPropertyChanged, IAsyncDisp
         if (IsBusy || _topology.Editor is not { } editor) return;
         if (Buses.Single(row => row.Bus.Id == id).Active) throw new InvalidOperationException("请先断开总线。");
         editor.DeleteBus(id);
+        _topology.NotifyEdited();
+        Reload();
+    }
+
+    internal void CreateDevices(Guid busId, DeviceModel model, string name, int station, int count)
+    {
+        if (IsBusy || _topology.Editor is not { } editor) return;
+        var created = editor.CreateDevices(busId, model, name, station, count);
+        _topology.NotifyEdited();
+        Reload(busId, created[0].Id);
+    }
+
+    internal void UpdateDevice(DeviceDefinition device)
+    {
+        if (IsBusy || _topology.Editor is not { } editor) return;
+        editor.UpdateDevice(device);
+        _topology.NotifyEdited();
+        Reload(device.BusId, device.Id);
+    }
+
+    internal void DeleteDevice(Guid id)
+    {
+        if (IsBusy || _topology.Editor is not { } editor) return;
+        editor.DeleteDevice(id);
         _topology.NotifyEdited();
         Reload();
     }
@@ -194,8 +239,24 @@ public sealed class ConnectionPageViewModel : INotifyPropertyChanged, IAsyncDisp
     }
 }
 
-public sealed class BusRow(BusDefinition bus, BusDefinition? saved, BusSnapshot? snapshot)
+/// <summary>总线上的一个模块。</summary>
+public sealed class DeviceItem(DeviceDefinition device)
 {
+    public DeviceDefinition Device => device;
+    public DeviceModel Model { get; } = DeviceModel.All.Single(model => model.Id == device.Model);
+    public string Name => device.Name;
+    public bool IsExclusive => Model.MaxStation is null;
+    public int Station => IsExclusive ? 0 : int.Parse(device.Address);
+    public string Slot => IsExclusive ? "独占" : $"从站 {device.Address}";
+}
+
+public sealed class BusRow(BusDefinition bus, BusDefinition? saved, BusSnapshot? snapshot, IReadOnlyList<DeviceItem> devices)
+{
+    public IReadOnlyList<DeviceItem> Devices => devices;
+    public bool IsExclusive => devices.Any(item => item.IsExclusive);
+    /// <summary>最小的空闲从站号。</summary>
+    public int NextStation => Enumerable.Range(1, devices.Count + 1).First(number => devices.All(item => item.Station != number));
+    public string Summary => $"{Endpoint}  ·  模块 {devices.Count}";
     public BusDefinition Bus => bus;
     public string Name => bus.Name;
     public string Kind => bus.Endpoint is SerialEndpoint ? "串口" : "TCP";

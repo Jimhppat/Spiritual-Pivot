@@ -34,10 +34,12 @@ public sealed partial class TopologyEditor
         _hasChanges = true;
     }
 
+    /// <summary>删除总线，挂在上面的模块一起删除。</summary>
     public void DeleteBus(Guid id)
     {
         EnsureSessionEditable();
         _buses.RemoveAt(FindBus(id));
+        _devices.RemoveAll(device => device.BusId == id);
         _hasChanges = true;
     }
 

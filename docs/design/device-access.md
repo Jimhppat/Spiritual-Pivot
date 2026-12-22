@@ -13,7 +13,7 @@
 
 依赖方向是 Drivers → Application → Kernel。`SpiritualPivot.Drivers` 项目在接入第一台真实设备时建立，只引用 Application。
 
-驱动只认“第几路”，内核只认 `ChannelId`，两者只在 `ChannelBinding(ChannelId, DeviceId, Line)` 里对应。
+驱动只认“第几路”，内核只认 `ChannelId`，两者只在 `ChannelBinding(ChannelId, DeviceId, Line)` 里对应。界面上的“模块”就是这里的设备。
 
 ## 数据怎么走
 
@@ -37,8 +37,9 @@
 
 1. 实现 `IDeviceDriver` 和 `IDevice`。可参照 [DemoPsuDriver](../../tests/SpiritualPivot.Kernel.Tests/DemoPsuDriver.cs)，它是测试用的虚构两路电源，走 Modbus RTU。
 2. 照 [DeviceContractTests](../../tests/SpiritualPivot.Kernel.Tests/DeviceContractTests.cs) 写虚拟设备测试，至少覆盖碎片应答、不应答、迟到应答、设备拒绝和断线重连。
-3. 把驱动加入装配处的驱动列表。
-4. 用真实设备核对：每个物理量的单位和量程、最慢应答时间，以及拔线、断电、重新上电后的输出状态。
+3. 在 `DeviceModel.All` 登记型号，`Id` 与驱动的 `Model` 一致，并写明从站号的上限。没有从站号的填 null，它会独占总线。
+4. 把驱动加入装配处的驱动列表。
+5. 用真实设备核对：每个物理量的单位和量程、最慢应答时间，以及拔线、断电、重新上电后的输出状态。
 
 厂商只提供 DLL 的设备不经过 `IBytePipe`。`IDevice` 和内核类型不变，`AttachAsync` 需要另加入口，接入时再定。
 
@@ -113,7 +114,7 @@ var phase = runtime.GetPhase(channelId);                            // 以之后
 
 ## 当前范围
 
-已有内核类型、驱动接口、总线调度、运行层、仿真和虚拟设备测试，控制台的开始和停止在仿真中可用。尚无设备与绑定的保存和编辑界面、多条总线的装配以及真实设备驱动，因此实机下控制台显示“未接入设备”，不会向硬件下发。监控页还不显示运行状态。
+已有内核类型、驱动接口、总线调度、运行层、仿真和虚拟设备测试，控制台的开始和停止在仿真中可用。总线上的模块可以配置和保存，规则见 [项目总线与连接管理](connection-manager.md)。尚无通道与模块的绑定、多条总线的装配以及真实设备驱动，因此实机下控制台显示“未接入设备”，不会向硬件下发。监控页还不显示运行状态。
 
 断线后的 `ChannelState` 分不清关闭是否已经确认，接入真实设备前需要补上。
 

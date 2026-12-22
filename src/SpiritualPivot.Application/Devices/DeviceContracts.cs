@@ -38,8 +38,5 @@ public sealed record LineTarget(int Line, bool OutputOn, IReadOnlyDictionary<Qua
 /// <summary>目标被明确拒绝：设备回了拒绝，或驱动在发送前判定超出范围。其他异常一律视为结果未知。</summary>
 public sealed class DeviceRejectedException(string reason) : Exception(reason);
 
-/// <summary>项目中的一台设备：挂在哪条总线、什么型号、什么地址。</summary>
-public sealed record DeviceDefinition(Guid Id, string Name, Guid BusId, string Model, string Address);
-
 /// <summary>通道对应哪台设备的第几路。这是内核标识与硬件位置唯一相遇的地方。</summary>
 public sealed record ChannelBinding(Guid ChannelId, Guid DeviceId, int Line);

@@ -1,4 +1,5 @@
 using SpiritualPivot.Application.Connections;
+using SpiritualPivot.Application.Devices;
 using SpiritualPivot.Kernel.Channels;
 using SpiritualPivot.Kernel.Topology;
 
@@ -33,6 +34,8 @@ public sealed partial class TopologyEditor
         _controlGroups = [.. project.GetControlGroups()];
         _buses = [.. project.GetBuses()];
         BusDefinition.Validate(_buses);
+        _devices = [.. project.GetDevices()];
+        DeviceDefinition.Validate(_devices, _buses);
         ControlGroup.Validate(_snapshot, _controlGroups);
         var channels = project.GetChannels();
         ChannelTwin.Validate(_snapshot, channels);
@@ -353,7 +356,7 @@ public sealed partial class TopologyEditor
         if (_hasChanges)
         {
             _project.Save(_snapshot, _barcodeDefaults, [.. _controlGroups],
-                _channelsByNode.Values.SelectMany(list => list).ToArray(), _buses.ToArray());
+                _channelsByNode.Values.SelectMany(list => list).ToArray(), _buses.ToArray(), _devices.ToArray());
         }
 
         _isCommitted = true;
