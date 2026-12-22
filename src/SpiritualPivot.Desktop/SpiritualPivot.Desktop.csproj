@@ -20,6 +20,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\SpiritualPivot.Application\SpiritualPivot.Application.csproj" />
+    <ProjectReference Include="..\SpiritualPivot.Communication\SpiritualPivot.Communication.csproj" />
     <ProjectReference Include="..\SpiritualPivot.Persistence\SpiritualPivot.Persistence.csproj" />
   </ItemGroup>
 

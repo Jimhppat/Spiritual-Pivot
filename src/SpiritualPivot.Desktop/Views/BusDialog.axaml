@@ -1,0 +1,87 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="SpiritualPivot.Desktop.Views.BusDialog"
+        Title="新增总线" Width="472" SizeToContent="Height" CanResize="False"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False" FontFamily="Microsoft YaHei UI"
+        Background="{StaticResource SurfaceBrush}" Foreground="{StaticResource InkBrush}">
+  <Window.Styles>
+    <Style Selector="TextBlock.field">
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="FontWeight" Value="Bold" />
+    </Style>
+    <Style Selector="ComboBox">
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="CornerRadius" Value="0" />
+      <Setter Property="BorderBrush" Value="{StaticResource InkBrush}" />
+      <Setter Property="BorderThickness" Value="2" />
+    </Style>
+  </Window.Styles>
+  <Border BorderBrush="{StaticResource InkBrush}" BorderThickness="2" Background="{StaticResource SurfaceBrush}">
+    <Grid RowDefinitions="*,Auto">
+      <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Margin="22,18" Spacing="12">
+          <Grid ColumnDefinitions="108,*">
+            <TextBlock Classes="field" Text="总线名称" />
+            <TextBox Grid.Column="1" x:Name="BusName" AutomationProperties.Name="总线名称" />
+          </Grid>
+          <StackPanel x:Name="Parameters" Spacing="12">
+            <Grid ColumnDefinitions="108,*">
+              <TextBlock Classes="field" Text="连接方式" />
+              <ComboBox Grid.Column="1" x:Name="Kind" AutomationProperties.Name="连接方式" SelectedIndex="0">
+                <ComboBoxItem Content="串口" /><ComboBoxItem Content="TCP 客户端" />
+              </ComboBox>
+            </Grid>
+            <Grid x:Name="SerialFields" ColumnDefinitions="108,*,68,*" RowDefinitions="Auto,Auto,Auto,Auto"
+                  RowSpacing="12">
+              <TextBlock Classes="field" Text="串口" />
+              <TextBox Grid.Column="1" Grid.ColumnSpan="3" x:Name="PortName" AutomationProperties.Name="串口" PlaceholderText="COM3" />
+              <TextBlock Grid.Row="1" Classes="field" Text="波特率" />
+              <TextBox Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="3" x:Name="Baud" Text="9600" AutomationProperties.Name="波特率" />
+              <TextBlock Grid.Row="2" Classes="field" Text="数据位" />
+              <ComboBox Grid.Row="2" Grid.Column="1" x:Name="Bits" SelectedIndex="3" AutomationProperties.Name="数据位">
+                <ComboBoxItem Content="5" /><ComboBoxItem Content="6" /><ComboBoxItem Content="7" /><ComboBoxItem Content="8" />
+              </ComboBox>
+              <TextBlock Grid.Row="2" Grid.Column="2" Classes="field" Text="停止位" HorizontalAlignment="Center" />
+              <ComboBox Grid.Row="2" Grid.Column="3" x:Name="Stops" SelectedIndex="0" AutomationProperties.Name="停止位">
+                <ComboBoxItem Content="1" /><ComboBoxItem Content="2" />
+              </ComboBox>
+              <TextBlock Grid.Row="3" Classes="field" Text="校验" />
+              <ComboBox Grid.Row="3" Grid.Column="1" x:Name="Parity" SelectedIndex="0" AutomationProperties.Name="校验">
+                <ComboBoxItem Content="无" /><ComboBoxItem Content="奇校验" /><ComboBoxItem Content="偶校验" />
+              </ComboBox>
+              <TextBlock Grid.Row="3" Grid.Column="2" Classes="field" Text="流控" HorizontalAlignment="Center" />
+              <ComboBox Grid.Row="3" Grid.Column="3" x:Name="Flow" SelectedIndex="0" AutomationProperties.Name="流控">
+                <ComboBoxItem Content="无" /><ComboBoxItem Content="XON/XOFF" /><ComboBoxItem Content="RTS/CTS" />
+              </ComboBox>
+            </Grid>
+            <Grid x:Name="TcpFields" ColumnDefinitions="108,*" RowDefinitions="Auto,Auto" RowSpacing="12" IsVisible="False">
+              <TextBlock Classes="field" Text="远端 IP" />
+              <TextBox Grid.Column="1" x:Name="Address" AutomationProperties.Name="远端 IP" />
+              <TextBlock Grid.Row="1" Classes="field" Text="远端端口" />
+              <TextBox Grid.Row="1" Grid.Column="1" x:Name="Port" AutomationProperties.Name="远端端口" />
+            </Grid>
+            <Grid ColumnDefinitions="108,*,Auto" RowDefinitions="Auto,Auto,Auto" RowSpacing="12">
+              <TextBlock Classes="field" Text="连接超时" />
+              <TextBox Grid.Column="1" x:Name="OpenMs" AutomationProperties.Name="连接超时（毫秒）" />
+              <TextBlock Grid.Column="2" Classes="field" Text="ms" Margin="8,0,0,0" />
+              <TextBlock Grid.Row="1" Classes="field" Text="读取超时" />
+              <TextBox Grid.Row="1" Grid.Column="1" x:Name="ReadMs" AutomationProperties.Name="读取超时（毫秒）" />
+              <TextBlock Grid.Row="1" Grid.Column="2" Classes="field" Text="ms" Margin="8,0,0,0" />
+              <TextBlock Grid.Row="2" Classes="field" Text="写入超时" />
+              <TextBox Grid.Row="2" Grid.Column="1" x:Name="WriteMs" AutomationProperties.Name="写入超时（毫秒）" />
+              <TextBlock Grid.Row="2" Grid.Column="2" Classes="field" Text="ms" Margin="8,0,0,0" />
+            </Grid>
+          </StackPanel>
+          <TextBlock x:Name="Error" IsVisible="False" TextWrapping="Wrap" FontWeight="Bold" />
+        </StackPanel>
+      </ScrollViewer>
+      <Border Grid.Row="1" Background="{StaticResource DeckBrush}" BorderBrush="{StaticResource InkBrush}"
+              BorderThickness="0,2,0,0" Padding="22,14">
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="12">
+          <Button Classes="projectAction" Content="取消" IsCancel="True" Click="OnCancelClick" MinWidth="86" />
+          <Button Classes="projectAction accent" Content="确定" IsDefault="True" Click="OnApplyClick" MinWidth="86" />
+        </StackPanel>
+      </Border>
+    </Grid>
+  </Border>
+</Window>

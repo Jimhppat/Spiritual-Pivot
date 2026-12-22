@@ -7,6 +7,8 @@ namespace SpiritualPivot.Desktop.ViewModels;
 public sealed class TopologyPageViewModel : INotifyPropertyChanged
 {
     internal ITopologyProject? Project { get; private set; }
+    internal Func<ITopologyProject, Task>? BeforeProjectChangeAsync { get; set; }
+    internal event Action? ProjectSaved;
     private TopologyEditor? _editor;
 
     // 拓扑、通道和控制分组共用同一编辑会话；保存后会重新签出，使用方不要缓存。
@@ -113,6 +115,8 @@ public sealed class TopologyPageViewModel : INotifyPropertyChanged
                 return (opened, opened is null ? null : new TopologyEditor(opened));
             });
             if (editor is null) return;
+            if (!ReferenceEquals(Project, project) && BeforeProjectChangeAsync is { } change)
+                await change(project!);
             Project = project;
             _editor = editor;
             var root = CreateRoot(editor);
@@ -143,6 +147,7 @@ public sealed class TopologyPageViewModel : INotifyPropertyChanged
 
             // 生成与保存是一个用户动作。提交后重新签出快照，界面不再保留未保存状态。
             _editor = await Task.Run(() => new TopologyEditor(project));
+            ProjectSaved?.Invoke();
             var root = CreateRoot(_editor);
             Roots = [root];
             Notify(nameof(Roots), nameof(HasUnsavedChanges), nameof(CanSave),
@@ -190,6 +195,7 @@ public sealed class TopologyPageViewModel : INotifyPropertyChanged
                 _editor.Save();
                 return new TopologyEditor(Project);
             });
+            ProjectSaved?.Invoke();
             Notify(nameof(BarcodeDefaults), nameof(HasUnsavedChanges), nameof(CanSave), nameof(Status));
         }
         finally
@@ -221,6 +227,7 @@ public sealed class TopologyPageViewModel : INotifyPropertyChanged
                 editor.Save();
             });
             _editor = await Task.Run(() => new TopologyEditor(project));
+            ProjectSaved?.Invoke();
             Notify(nameof(BarcodeDefaults), nameof(HasUnsavedChanges), nameof(CanSave), nameof(Status));
             BarcodeText = CurrentBarcodeCount.ToString();
         }
@@ -255,6 +262,7 @@ public sealed class TopologyPageViewModel : INotifyPropertyChanged
                 editor.Save();
             });
             _editor = await Task.Run(() => new TopologyEditor(project));
+            ProjectSaved?.Invoke();
             Notify(nameof(BarcodeDefaults), nameof(HasUnsavedChanges), nameof(CanSave), nameof(Status));
             BarcodeText = CurrentBarcodeCount.ToString();
         }

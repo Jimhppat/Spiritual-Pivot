@@ -192,6 +192,14 @@
                 <TextBlock Text="通道绑定" VerticalAlignment="Center" />
               </StackPanel>
             </Button>
+            <Button x:Name="ConnectionButton" Classes="drawerItem"
+                    AutomationProperties.Name="连接管理" Click="OnConnectionClick">
+              <StackPanel Orientation="Horizontal" Spacing="12">
+                <Path Width="20" Height="20" Stroke="{Binding $parent[Button].Foreground}"
+                      StrokeThickness="1.8" Data="M6,1 V6 M14,1 V6 M3,6 H17 V10 L13,14 H7 L3,10 Z M10,14 V19" />
+                <TextBlock Text="连接管理" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
             <Button x:Name="ControlGroupButton" Classes="drawerItem"
                     AutomationProperties.Name="控制分组" Click="OnControlGroupClick">
               <StackPanel Orientation="Horizontal" Spacing="12">

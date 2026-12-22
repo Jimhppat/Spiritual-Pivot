@@ -1,0 +1,74 @@
+<ContentPage xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:SpiritualPivot.Desktop.ViewModels"
+             x:Class="SpiritualPivot.Desktop.Views.ConnectionPage"
+             x:DataType="vm:ConnectionPageViewModel" x:CompileBindings="True"
+             IsEnabled="{Binding !IsBusy}" Background="{StaticResource WorkspaceBrush}">
+  <Grid RowDefinitions="Auto,*">
+    <Border IsVisible="{Binding HasProject}" Background="{StaticResource DeckBrush}"
+            BorderBrush="{StaticResource InkBrush}" BorderThickness="0,0,0,2.5" Padding="16,10">
+      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+        <WrapPanel ItemSpacing="10" LineSpacing="8">
+          <Button Classes="projectAction" Click="OnCreateClick" Content="新增总线" />
+          <Button Classes="projectAction" Click="OnEditClick" Content="编辑" IsEnabled="{Binding CanEdit}" />
+          <Button Classes="projectAction" Click="OnDeleteClick" Content="删除" IsEnabled="{Binding CanDelete}" />
+        </WrapPanel>
+        <Button Grid.Column="1" Classes="projectAction accent" Click="OnSaveClick"
+                Content="保存项目" IsEnabled="{Binding CanSave}" />
+      </Grid>
+    </Border>
+    <StackPanel Grid.Row="1" IsVisible="{Binding !HasProject}" Spacing="14"
+                HorizontalAlignment="Center" VerticalAlignment="Center">
+      <TextBlock Text="尚未打开项目" FontSize="22" FontWeight="ExtraBold" />
+      <Button Classes="projectAction accent" Content="前往拓扑结构" Click="OnNavigateClick" HorizontalAlignment="Center" />
+    </StackPanel>
+    <Grid Grid.Row="1" IsVisible="{Binding HasProject}">
+      <TextBlock Text="暂无总线" IsVisible="{Binding !HasBuses}" HorizontalAlignment="Center"
+                 VerticalAlignment="Center" FontWeight="Bold" FontSize="20" />
+      <ListBox IsVisible="{Binding HasBuses}" ItemsSource="{Binding Buses}" SelectedItem="{Binding Selected, Mode=TwoWay}"
+               AutomationProperties.Name="项目总线" Background="Transparent" Padding="16,14"
+               ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+        <ListBox.Styles>
+          <Style Selector="ListBoxItem">
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="Padding" Value="14,12" />
+            <Setter Property="Margin" Value="0,0,3,10" />
+            <Setter Property="BorderBrush" Value="{StaticResource InkBrush}" />
+            <Setter Property="BorderThickness" Value="2" />
+            <Setter Property="Background" Value="{StaticResource SurfaceBrush}" />
+          </Style>
+          <Style Selector="ListBoxItem /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="BoxShadow" Value="3 3 0 0 #0D0D0D" />
+          </Style>
+          <Style Selector="ListBoxItem:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{StaticResource AcidBrush}" />
+            <Setter Property="BorderBrush" Value="{StaticResource InkBrush}" />
+          </Style>
+          <Style Selector="ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{StaticResource SignalBrush}" />
+            <Setter Property="BorderBrush" Value="{StaticResource InkBrush}" />
+          </Style>
+        </ListBox.Styles>
+        <ListBox.ItemTemplate>
+          <DataTemplate DataType="vm:BusRow">
+            <Grid ColumnDefinitions="Auto,*,Auto,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="14">
+              <Border Background="{StaticResource InkBrush}" Padding="8,5" VerticalAlignment="Center">
+                <TextBlock Text="{Binding Kind}" Foreground="{StaticResource SurfaceBrush}" FontWeight="Bold" />
+              </Border>
+              <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">
+                <TextBlock Text="{Binding Name}" TextWrapping="Wrap" Foreground="{StaticResource InkBrush}" FontWeight="ExtraBold" />
+                <TextBlock Text="{Binding Endpoint}" TextWrapping="Wrap" Foreground="{StaticResource InkBrush}" FontFamily="Consolas" />
+              </StackPanel>
+              <TextBlock Grid.Column="2" Text="{Binding Status}" VerticalAlignment="Center"
+                         Foreground="{StaticResource InkBrush}" FontWeight="Bold" />
+              <Button Grid.Column="3" Classes="projectAction" Content="{Binding Action}" IsEnabled="{Binding CanToggle}"
+                      MinWidth="90" Click="OnToggleClick" VerticalAlignment="Center" />
+              <TextBlock Grid.Row="1" Grid.ColumnSpan="4" Text="{Binding Error}" TextWrapping="Wrap" Margin="0,8,0,0"
+                         IsVisible="{Binding HasError}" Foreground="{StaticResource InkBrush}" FontWeight="SemiBold" />
+            </Grid>
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+    </Grid>
+  </Grid>
+</ContentPage>

@@ -1,7 +1,9 @@
 using System.Diagnostics;
 using Serilog;
 using Serilog.Events;
+using SpiritualPivot.Application.Connections;
 using SpiritualPivot.Desktop.Logging;
+using SpiritualPivot.Kernel.Connections;
 using Xunit;
 
 namespace SpiritualPivot.Kernel.Tests;
@@ -85,5 +87,68 @@ public sealed class LoggingTests : IDisposable
         Assert.Equal("清理失败 {原样}", entries[0].Summary);
         Assert.EndsWith("堆栈", entries[0].Detail);
         Assert.Equal("通知失败：原因", entries[1].Message);
+    }
+
+    [Fact]
+    public async Task SerialOpenFailures_AreLoggedOncePerAttemptWithOriginalStack_EvenOnImmediateShutdown()
+    {
+        var bus = new BusDefinition(Guid.CreateVersion7(), "测试串口", new SerialEndpoint("COM3"));
+        var buffer = new LogBuffer(10);
+        using (var logger = AppLog.Create(_directory, buffer))
+        {
+            var states = new BusStateLogger(logger.ForContext("SourceContext", "连接"), [bus]);
+            await using var manager = new ConnectionManager(new DeniedPort(), [bus]);
+            manager.StateChanged += states.OnStateChanged;
+            for (var i = 0; i < 2; i++)
+            {
+                var result = await manager.TryConnectAsync(bus.Id);
+                Assert.Equal(ConnectionErrorCode.AccessDenied, result.Failure!.Code);
+            }
+        }
+
+        var entries = buffer.ReadAfter(0).Entries;
+        Assert.Equal(2, entries.Count);
+        Assert.All(entries, entry =>
+        {
+            Assert.Equal(LogEventLevel.Warning, entry.Level);
+            Assert.Equal("连接", entry.Source);
+            Assert.Contains("串口 COM3 被占用或没有访问权限", entry.Message);
+            Assert.Contains(nameof(DeniedPort.OpenAsync), entry.Exception);
+        });
+        var lines = File.ReadAllLines(Assert.Single(Directory.GetFiles(_directory)));
+        Assert.Equal(2, lines.Count(line => line.Contains("[WRN]") && line.Contains("测试串口")));
+        Assert.Equal(2, lines.Count(line => line.Contains("DeniedPort.OpenAsync")));
+        Assert.DoesNotContain(lines, line => line.Contains("[FTL]") || line.Contains("[ERR]"));
+    }
+
+    private sealed class DeniedPort : ITransportFactory
+    {
+        public ValueTask<IBytePipe> OpenAsync(BusEndpoint endpoint, CancellationToken cancellationToken) =>
+            throw new UnauthorizedAccessException("Access denied");
+    }
+
+    [Fact]
+    public void BusStates_SeparateLostConnectionFromFailedOpen_AndSkipRepeats()
+    {
+        var (buffer, logger) = CreateMemoryLogger();
+        var bus = new BusDefinition(Guid.CreateVersion7(), "一号线", new TcpClientEndpoint("127.0.0.1", 502), new());
+        var states = new BusStateLogger(logger, [bus]);
+        BusSnapshot State(BusState state, long generation, string? error = null, bool acquired = false) =>
+            new(bus.Id, state, acquired, generation, error, null, false);
+
+        states.OnStateChanged(State(BusState.Connecting, 1));
+        states.OnStateChanged(State(BusState.Connected, 1));
+        states.OnStateChanged(State(BusState.Connected, 1, acquired: true));
+        states.OnStateChanged(State(BusState.Disconnecting, 1, "远端已关闭连接。"));
+        states.OnStateChanged(State(BusState.Faulted, 1, "远端已关闭连接。"));
+        states.Rename([new BusDefinition(bus.Id, "二号线", bus.Endpoint, bus.Timeouts)]);
+        states.OnStateChanged(State(BusState.Connecting, 2));
+        states.OnStateChanged(State(BusState.Faulted, 2, "打开总线超时。"));
+
+        Assert.Equal(
+            [(LogEventLevel.Information, "总线“一号线”已连接"),
+             (LogEventLevel.Error, "总线“一号线”故障：远端已关闭连接。"),
+             (LogEventLevel.Warning, "总线“二号线”故障：打开总线超时。")],
+            buffer.ReadAfter(0).Entries.Select(entry => (entry.Level, entry.Message)));
     }
 }

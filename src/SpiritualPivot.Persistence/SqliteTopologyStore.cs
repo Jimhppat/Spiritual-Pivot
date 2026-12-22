@@ -10,7 +10,7 @@ namespace SpiritualPivot.Persistence;
 /// <summary>
 /// 负责 SQLite 项目结构初始化、表结构与约束校验及基于 Dapper 的参数化数据访问。
 /// </summary>
-internal static class SqliteTopologyStore
+internal static partial class SqliteTopologyStore
 {
     private const int SqliteCorruptErrorCode = 11;
     private const int SqliteNotADatabaseErrorCode = 26;

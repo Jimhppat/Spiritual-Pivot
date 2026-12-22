@@ -22,16 +22,17 @@ public partial class ProjectErrorToast : UserControl
     internal void Show(string title, Exception error)
     {
         AppLog.Failure("界面", title, error);
-        Display(title, error.Message);
+        ShowLogged(title, error.Message);
     }
 
     internal void Show(string title, string message)
     {
         AppLog.For("界面").Error("{Title}：{Reason}", title, message);
-        Display(title, message);
+        ShowLogged(title, message);
     }
 
-    private void Display(string title, string message)
+    /// <summary>仅在故障已交由专用日志记录器处理时使用。</summary>
+    internal void ShowLogged(string title, string message)
     {
         _timer.Stop();
         Heading.Text = title;

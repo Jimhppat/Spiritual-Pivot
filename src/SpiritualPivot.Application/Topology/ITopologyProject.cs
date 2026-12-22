@@ -1,4 +1,5 @@
 using SpiritualPivot.Kernel.Channels;
+using SpiritualPivot.Kernel.Connections;
 using SpiritualPivot.Kernel.Topology;
 
 namespace SpiritualPivot.Application.Topology;
@@ -16,6 +17,8 @@ public interface ITopologyProject
 
     IReadOnlyList<ChannelTwin> GetChannels();
 
+    IReadOnlyList<BusDefinition> GetBuses();
+
     void Save(TopologyTree tree);
 
     /// <summary>
@@ -25,4 +28,7 @@ public interface ITopologyProject
 
     void Save(TopologyTree tree, BarcodeDefaultProfile barcodeDefaults,
         IReadOnlyList<ControlGroup> controlGroups, IReadOnlyList<ChannelTwin> channels);
+
+    void Save(TopologyTree tree, BarcodeDefaultProfile barcodeDefaults,
+        IReadOnlyList<ControlGroup> controlGroups, IReadOnlyList<ChannelTwin> channels, IReadOnlyList<BusDefinition> buses);
 }

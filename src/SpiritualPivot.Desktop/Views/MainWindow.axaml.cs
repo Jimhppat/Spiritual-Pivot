@@ -1,5 +1,6 @@
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using SpiritualPivot.Communication;
 using SpiritualPivot.Desktop.Logging;
 using SpiritualPivot.Desktop.ViewModels;
 using SpiritualPivot.Persistence;
@@ -12,6 +13,8 @@ public partial class MainWindow : Window
     private readonly MonitorPageViewModel _monitor = new();
     private readonly ControlGroupPageViewModel _controlGroups;
     private readonly ChannelBindingPageViewModel _channels;
+    private readonly ConnectionPageViewModel _connections;
+    private ConnectionPage? _connectionPage;
     private readonly ScanPageViewModel _scan = new();
     private readonly ConsolePageViewModel _console = new();
     private readonly LogPageViewModel _log = new(AppLog.Recent);
@@ -32,6 +35,7 @@ public partial class MainWindow : Window
         InitializeComponent();
         _controlGroups = new ControlGroupPageViewModel(_topology);
         _channels = new ChannelBindingPageViewModel(_topology);
+        _connections = new ConnectionPageViewModel(_topology, new TransportFactory());
         // 切换页面时拓扑页会离开可视树，显式保留编辑上下文和节点选择。
         Topology.DataContext = _topology;
         DataContext = _topology;
@@ -134,6 +138,22 @@ public partial class MainWindow : Window
         SetActiveDrawerButton(ChannelButton);
     }
 
+    private void OnConnectionClick(object? sender, RoutedEventArgs e)
+    {
+        MainContent.IsPaneOpen = false;
+        if (_connectionPage is null)
+        {
+            _connectionPage = new ConnectionPage { DataContext = _connections };
+            _connectionPage.NavigateToTopologyRequested += (_, _) => ShowTopology();
+            _connectionPage.SaveRequested += async (_, _) => await Topology.TrySaveAsync(this);
+        }
+        _connections.Reload();
+        MainContent.Content = _connectionPage;
+        CurrentPageTitle.Text = "连接管理";
+        TopologyStatusText.IsVisible = true;
+        SetActiveDrawerButton(ConnectionButton);
+    }
+
     private void OnControlGroupClick(object? sender, RoutedEventArgs e) => ShowControlGroups();
 
     // 控制分组与拓扑页共用同一编辑会话，两页之间切换不需要先保存；进入时按会话重建节点树。
@@ -204,6 +224,7 @@ public partial class MainWindow : Window
         MonitorButton.Classes.Set("current", ReferenceEquals(active, MonitorButton));
         TopologyButton.Classes.Set("current", ReferenceEquals(active, TopologyButton));
         ChannelButton.Classes.Set("current", ReferenceEquals(active, ChannelButton));
+        ConnectionButton.Classes.Set("current", ReferenceEquals(active, ConnectionButton));
         ControlGroupButton.Classes.Set("current", ReferenceEquals(active, ControlGroupButton));
         ScanButton.Classes.Set("current", ReferenceEquals(active, ScanButton));
         ConsoleButton.Classes.Set("current", ReferenceEquals(active, ConsoleButton));
@@ -233,13 +254,23 @@ public partial class MainWindow : Window
             e.Cancel = true;
             return;
         }
-        if (!_topology.HasUnsavedChanges) return;
-
-        // 首次关闭先取消，等待用户决策和可能的磁盘写入，再放行一次关闭。
+        // 即使没有未保存的草稿，也要先等项目连接和在途操作释放。
         e.Cancel = true;
         _confirmingClose = true;
-        _allowClose = await Topology.CanLeaveProjectAsync(this);
-        _confirmingClose = false;
+        try
+        {
+            await Task.Yield();
+            if (!await Topology.CanLeaveProjectAsync(this)) return;
+            IsEnabled = false;
+            await _connections.DisposeAsync();
+            _allowClose = true;
+        }
+        catch (Exception ex)
+        {
+            IsEnabled = true;
+            ProjectError.Show("释放项目连接失败", ex);
+        }
+        finally { _confirmingClose = false; }
         if (_allowClose) Close();
     }
 

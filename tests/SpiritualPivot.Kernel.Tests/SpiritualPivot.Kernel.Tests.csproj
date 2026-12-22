@@ -26,6 +26,7 @@
     <ProjectReference Include="..\..\src\SpiritualPivot.Kernel\SpiritualPivot.Kernel.csproj" />
     <ProjectReference Include="..\..\src\SpiritualPivot.Persistence\SpiritualPivot.Persistence.csproj" />
     <ProjectReference Include="..\..\src\SpiritualPivot.Application\SpiritualPivot.Application.csproj" />
+    <ProjectReference Include="..\..\src\SpiritualPivot.Communication\SpiritualPivot.Communication.csproj" />
   </ItemGroup>
 
 </Project>
