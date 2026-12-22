@@ -3,6 +3,7 @@
     <Project Path="src/SpiritualPivot.Application/SpiritualPivot.Application.csproj" />
     <Project Path="src/SpiritualPivot.Communication/SpiritualPivot.Communication.csproj" />
     <Project Path="src/SpiritualPivot.Desktop/SpiritualPivot.Desktop.csproj" />
+    <Project Path="src/SpiritualPivot.Drivers/SpiritualPivot.Drivers.csproj" />
     <Project Path="src/SpiritualPivot.Kernel/SpiritualPivot.Kernel.csproj" />
     <Project Path="src/SpiritualPivot.Persistence/SpiritualPivot.Persistence.csproj" />
   </Folder>

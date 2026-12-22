@@ -11,7 +11,7 @@
 | Drivers | 把报文换算成物理量 | `ChannelId`、合格判断、重连 |
 | Communication | 收发字节 | 设备型号 |
 
-依赖方向是 Drivers → Application → Kernel。`SpiritualPivot.Drivers` 项目在接入第一台真实设备时建立，只引用 Application。
+依赖方向是 Drivers → Application → Kernel。`SpiritualPivot.Drivers` 只引用 Application，目前有各驱动共用的 [ModbusRtu](../../src/SpiritualPivot.Drivers/ModbusRtu.cs) 和连接管理页的读取测试，还没有设备驱动。
 
 驱动只认“第几路”，内核只认 `ChannelId`，两者只在 `ChannelBinding(ChannelId, DeviceId, Line)` 里对应。界面上的“模块”就是这里的设备。
 

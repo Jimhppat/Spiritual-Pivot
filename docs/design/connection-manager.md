@@ -29,13 +29,29 @@
 - 一次新增多个时，名称后加上从站号，例如“电源-02”。其中一个有冲突，整批都不加入。
 - 名称在同一条总线上唯一。不同总线可以使用相同的名称和从站号。
 - 删除总线时，挂在上面的模块一起删除。
-- 模块目前只是配置，程序还不会与它们通信。“串口已打开”和“TCP 已连接”不代表模块有应答。
+- “串口已打开”和“TCP 已连接”不代表模块有应答，用下面的读取测试确认。程序目前不会自动与模块通信。
 
 模块随项目保存在可选表 `ConnectionDevices`，第一次保存模块时创建，与总线在同一个事务内提交。没有该表的项目按没有模块读取。模块对总线的归属在提交时检查，不认识模块的旧版程序仍可修改总线，但删除挂着模块的总线会保存失败。型号不受支持或从站号无效的项目不能打开。
 
+## 读取测试
+
+选中模块后点“读取测试”，填写起始 D 寄存器和数量，向该从站读一次。它用来确认接线、串口参数和从站号，只读不写，也不要求 PLC 里有专门的程序。由 [RegisterProbe](../../src/SpiritualPivot.Drivers/RegisterProbe.cs) 实现，走 Modbus RTU 功能码 3，一次最多 125 个，D0 至 D7999 对应保持寄存器 0 至 7999。
+
+| 提示 | 说明什么 |
+|---|---|
+| 已应答 | 线路已通。和 PLC 编程软件里的值核对一次，确认寄存器地址也对 |
+| 没有应答 | 一个字节也没收到。检查接线、从站号、PLC 是否处于 RUN（STOP 时通信也会停止），以及模块的串口是否设为 Modbus-RTU 从站 |
+| 收到了数据，但不是有效的应答 | 有信号但对不上。检查波特率、数据位、校验和停止位 |
+| 有应答，但拒绝读取这个地址 | 线路已通，换一个寄存器 |
+
+- 总线参数要先保存。没有连接时临时打开，读完关闭；已经连接时，读完恢复连接。总线正被占用或处于仿真时不能测试。
+- 等待时间由总线的读取超时决定。关闭窗口立即停止等待。
+- 读数按有符号 16 位显示，并附十六进制原值。每次测试收发的原始字节记入日志，来源为“连接”。
+- D 寄存器与 Modbus 地址的对应关系依据汇川《H5U&Easy 系列可编程逻辑控制器编程与应用手册》6.5 节，尚未在真机上试过。
+
 ## 打开失败与日志
 
-配置允许离线保存。每次点击连接时，Windows 适配器先查询目标 COM 设备。系统明确报告端口不存在时，直接返回 `PortNotFound`，不调用 `SerialPort.Open()`。只有实际打开成功才进入已连接状态。检查后拔出、端口占用和 TCP 拒绝连接也会返回失败结果。排除故障后可手动重试，其他总线保持原状态。
+配置允许离线保存。每次点击连接时，Windows 适配器先查询目标 COM 设备。系统明确报告端口不存在时，直接返回 `PortNotFound` 并列出电脑上现有的串口，不调用 `SerialPort.Open()`。只有实际打开成功才进入已连接状态。检查后拔出、端口占用和 TCP 拒绝连接也会返回失败结果。排除故障后可手动重试，其他总线保持原状态。
 
 桌面端通过 `TryConnectAsync` 取得结果。打开失败由 [BusStateLogger](../../src/SpiritualPivot.Desktop/Logging/BusStateLogger.cs) 记录，界面仅显示提示。可在侧边栏“日志”的“警告”中查看缺失串口。若底层确实抛出异常，详情保留原始堆栈。连接建立后的意外断开和释放失败记为错误。日志按天保存在 `%LOCALAPPDATA%\Spiritual Pivot\logs`。
 
@@ -63,7 +79,7 @@ int received = await pipe.ReadAsync(buffer, cancellationToken);
 
 ```powershell
 dotnet build SpiritualPivot.slnx
-dotnet test tests/SpiritualPivot.Kernel.Tests/SpiritualPivot.Kernel.Tests.csproj --filter "FullyQualifiedName~BusProjectTests|FullyQualifiedName~BusDeviceTests|FullyQualifiedName~ConnectionManagerTests|FullyQualifiedName~LoggingTests"
+dotnet test tests/SpiritualPivot.Kernel.Tests/SpiritualPivot.Kernel.Tests.csproj --filter "FullyQualifiedName~BusProjectTests|FullyQualifiedName~BusDeviceTests|FullyQualifiedName~RegisterProbeTests|FullyQualifiedName~ConnectionManagerTests|FullyQualifiedName~LoggingTests"
 ```
 
-[项目测试](../../tests/SpiritualPivot.Kernel.Tests/BusProjectTests.cs) 和 [模块测试](../../tests/SpiritualPivot.Kernel.Tests/BusDeviceTests.cs) 使用临时项目库。[连接测试](../../tests/SpiritualPivot.Kernel.Tests/ConnectionManagerTests.cs) 使用模拟传输和本机 TCP 回环。串口驱动、实际线路参数、拔插与硬件响应需要另行在获准的设备上验证。
+[项目测试](../../tests/SpiritualPivot.Kernel.Tests/BusProjectTests.cs) 和 [模块测试](../../tests/SpiritualPivot.Kernel.Tests/BusDeviceTests.cs) 使用临时项目库。[连接测试](../../tests/SpiritualPivot.Kernel.Tests/ConnectionManagerTests.cs) 使用模拟传输和本机 TCP 回环。[读取测试](../../tests/SpiritualPivot.Kernel.Tests/RegisterProbeTests.cs) 使用虚拟从站。串口驱动、实际线路参数、拔插与硬件响应需要另行在获准的设备上验证。

@@ -1,0 +1,43 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="SpiritualPivot.Desktop.Views.ProbeDialog"
+        Title="读取测试" Width="440" SizeToContent="Height" CanResize="False"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False" FontFamily="Microsoft YaHei UI"
+        Background="{StaticResource SurfaceBrush}" Foreground="{StaticResource InkBrush}">
+  <Window.Styles>
+    <Style Selector="TextBlock.field">
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="FontWeight" Value="Bold" />
+    </Style>
+  </Window.Styles>
+  <Border BorderBrush="{StaticResource InkBrush}" BorderThickness="2" Background="{StaticResource SurfaceBrush}">
+    <Grid RowDefinitions="*,Auto">
+      <StackPanel Margin="22,18" Spacing="12">
+        <Grid ColumnDefinitions="108,Auto,*">
+          <TextBlock Classes="field" Text="起始寄存器" />
+          <TextBlock Grid.Column="1" Classes="field" Text="D" Margin="0,0,8,0" />
+          <TextBox Grid.Column="2" x:Name="Start" Text="0" AutomationProperties.Name="起始寄存器" />
+        </Grid>
+        <Grid ColumnDefinitions="108,*">
+          <TextBlock Classes="field" Text="数量" />
+          <TextBox Grid.Column="1" x:Name="Count" Text="1" AutomationProperties.Name="数量" />
+        </Grid>
+        <TextBlock x:Name="Status" IsVisible="False" TextWrapping="Wrap" FontWeight="Bold" />
+        <Border x:Name="ValuesBox" IsVisible="False" Background="{StaticResource DeckBrush}"
+                BorderBrush="{StaticResource InkBrush}" BorderThickness="2">
+          <ScrollViewer MaxHeight="280">
+            <ItemsControl x:Name="Values" Margin="14,8" FontFamily="Consolas" AutomationProperties.Name="读数" />
+          </ScrollViewer>
+        </Border>
+      </StackPanel>
+      <Border Grid.Row="1" Background="{StaticResource DeckBrush}" BorderBrush="{StaticResource InkBrush}"
+              BorderThickness="0,2,0,0" Padding="22,14">
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="12">
+          <Button Classes="projectAction" Content="关闭" IsCancel="True" Click="OnCloseClick" MinWidth="86" />
+          <Button x:Name="ReadButton" Classes="projectAction accent" Content="读取" IsDefault="True"
+                  Click="OnReadClick" MinWidth="86" />
+        </StackPanel>
+      </Border>
+    </Grid>
+  </Border>
+</Window>

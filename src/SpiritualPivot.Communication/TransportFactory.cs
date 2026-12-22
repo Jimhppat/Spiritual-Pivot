@@ -52,7 +52,8 @@ public sealed class TransportFactory : ITransportFactory
         // 仅在 Windows 明确返回 ERROR_FILE_NOT_FOUND 时跳过打开。设备可能在检查之后拔出。
         if (OperatingSystem.IsWindows() && serial.PortName.StartsWith("COM", StringComparison.Ordinal)
             && QueryDosDevice(serial.PortName, new char[512], 512) == 0 && Marshal.GetLastWin32Error() == 2)
-            return new TransportOpenResult(ConnectionFailure.MissingPort(serial));
+            return new TransportOpenResult(ConnectionFailure.MissingPort(serial, available:
+                [.. SerialPort.GetPortNames().Distinct().OrderBy(name => name.Length).ThenBy(name => name, StringComparer.Ordinal)]));
 
         var port = new SerialPort(serial.PortName, serial.BaudRate, serial.Parity switch
         {

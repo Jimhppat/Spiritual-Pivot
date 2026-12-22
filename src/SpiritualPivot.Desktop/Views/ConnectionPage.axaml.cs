@@ -82,6 +82,12 @@ public partial class ConnectionPage : ContentPage
         catch (Exception ex) { owner.ProjectError.Show("删除模块失败", ex); }
     }
 
+    private async void OnProbeClick(object? sender, RoutedEventArgs e)
+    {
+        if (ViewModel is not { CanProbeDevice: true, SelectedDevice: { } item }) return;
+        await new ProbeDialog(item, (start, count, token) => ViewModel.ProbeAsync(item, start, count, token)).ShowDialog(Owner);
+    }
+
     private async void OnToggleClick(object? sender, RoutedEventArgs e)
     {
         if (sender is not Button { DataContext: BusRow row }) return;

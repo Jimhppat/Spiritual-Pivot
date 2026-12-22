@@ -11,8 +11,14 @@ public enum ConnectionErrorCode
 /// <summary>界面只显示 Message。真实异常保留原始堆栈，交给宿主记录。</summary>
 public sealed record ConnectionFailure(ConnectionErrorCode Code, string Message, Exception? Cause = null)
 {
-    public static ConnectionFailure MissingPort(SerialEndpoint port, Exception? cause = null) =>
-        new(ConnectionErrorCode.PortNotFound, $"未找到串口 {port.PortName}，请检查设备连接或修改串口号。", cause);
+    /// <param name="available">电脑上现有的串口，不清楚时为 null。</param>
+    public static ConnectionFailure MissingPort(SerialEndpoint port, Exception? cause = null, IReadOnlyList<string>? available = null) =>
+        new(ConnectionErrorCode.PortNotFound, $"未找到串口 {port.PortName}，" + available switch
+        {
+            null => "请检查设备连接或修改串口号。",
+            [] => "这台电脑现在没有任何串口。请检查转换器是否插好、驱动是否装好。",
+            _ => $"这台电脑现在有 {string.Join("、", available)}。请检查设备连接或修改串口号。"
+        }, cause);
 
     public static ConnectionFailure FromOpen(BusEndpoint endpoint, Exception error) => error switch
     {

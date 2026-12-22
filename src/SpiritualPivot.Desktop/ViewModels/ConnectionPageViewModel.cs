@@ -1,9 +1,11 @@
 using System.ComponentModel;
 using Avalonia.Threading;
+using Serilog.Events;
 using SpiritualPivot.Application.Connections;
 using SpiritualPivot.Application.Devices;
 using SpiritualPivot.Application.Topology;
 using SpiritualPivot.Desktop.Logging;
+using SpiritualPivot.Drivers;
 
 namespace SpiritualPivot.Desktop.ViewModels;
 
@@ -51,6 +53,7 @@ public sealed class ConnectionPageViewModel : INotifyPropertyChanged, IAsyncDisp
     public bool HasDevices => Devices.Count > 0;
     public bool CanCreateDevice => Selected is { IsExclusive: false };
     public bool CanEditDevice => SelectedDevice is not null;
+    public bool CanProbeDevice => SelectedDevice is { IsExclusive: false } && Selected is { CanProbe: true };
     public DeviceItem? SelectedDevice
     {
         get;
@@ -58,7 +61,7 @@ public sealed class ConnectionPageViewModel : INotifyPropertyChanged, IAsyncDisp
         {
             if (ReferenceEquals(field, value)) return;
             field = value;
-            Notify(nameof(SelectedDevice), nameof(CanEditDevice));
+            Notify(nameof(SelectedDevice), nameof(CanEditDevice), nameof(CanProbeDevice));
         }
     }
 
@@ -175,6 +178,28 @@ public sealed class ConnectionPageViewModel : INotifyPropertyChanged, IAsyncDisp
         Reload();
     }
 
+    /// <summary>向模块读一次寄存器，只读不写。期间独占总线，结束后恢复原来的连接状态。</summary>
+    internal async Task<ProbeResult> ProbeAsync(DeviceItem item, int start, int count, CancellationToken cancellationToken)
+    {
+        if (IsBusy || _manager is not { } manager) throw new InvalidOperationException("总线当前不可用。");
+        try
+        {
+            var result = await RegisterProbe.ReadAsync(manager, item.Device, start, count, cancellationToken);
+            // 总线打不开已由 BusStateLogger 记录。原始字节只写日志，供排查线路。
+            if (result.Sent.Length > 0)
+                AppLog.For("连接").Write(result.Error is null ? LogEventLevel.Information : LogEventLevel.Warning,
+                    "模块“{Module}”从站 {Station} 读取 D{Start} 起 {Count} 个：{Result}。发送 {Sent}，收到 {Received}，用时 {Elapsed:F0} ms",
+                    item.Name, item.Station, start, count, result.Error?.TrimEnd('。') ?? string.Join(" ", result.Values),
+                    Convert.ToHexString(result.Sent), result.Received.Length == 0 ? "无" : Convert.ToHexString(result.Received),
+                    result.Elapsed.TotalMilliseconds);
+            return result;
+        }
+        finally
+        {
+            if (manager == _manager && !IsBusy) Reload();
+        }
+    }
+
     internal async Task<ConnectionFailure?> ToggleAsync(BusRow row)
     {
         if (IsBusy || _manager is not { } manager || !Buses.Contains(row) || !row.CanToggle) return null;
@@ -269,6 +294,8 @@ public sealed class BusRow(BusDefinition bus, BusDefinition? saved, BusSnapshot?
     public bool Active => snapshot is { State: BusState.Connecting or BusState.Connected or BusState.Disconnecting }
         or { ReleasePending: true };
     public bool CanToggle => saved is not null && saved.HasSameConnection(bus) && snapshot is { State: not BusState.Disconnecting };
+    /// <summary>可以做读取测试：参数已保存，并且没有正在打开、关闭或被占用。</summary>
+    public bool CanProbe => CanToggle && snapshot is { State: not BusState.Connecting, IsAcquired: false, ReleasePending: false };
     public string Action => snapshot?.State == BusState.Connecting ? "取消连接" : Active ? "断开" : "连接";
     public string? Error => snapshot?.LastError;
     public bool HasError => !string.IsNullOrEmpty(Error);

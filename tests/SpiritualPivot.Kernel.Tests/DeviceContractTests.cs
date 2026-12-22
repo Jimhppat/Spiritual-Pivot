@@ -4,6 +4,7 @@ using System.Net.Sockets;
 using SpiritualPivot.Application.Connections;
 using SpiritualPivot.Application.Devices;
 using SpiritualPivot.Communication;
+using SpiritualPivot.Drivers;
 using SpiritualPivot.Kernel.Channels;
 using Xunit;
 

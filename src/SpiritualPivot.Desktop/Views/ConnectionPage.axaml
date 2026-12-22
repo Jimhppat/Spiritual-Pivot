@@ -16,6 +16,7 @@
           <Button Classes="projectAction" Click="OnCreateDeviceClick" Content="新增模块" IsEnabled="{Binding CanCreateDevice}" />
           <Button Classes="projectAction" Click="OnEditDeviceClick" Content="编辑模块" IsEnabled="{Binding CanEditDevice}" />
           <Button Classes="projectAction" Click="OnDeleteDeviceClick" Content="删除模块" IsEnabled="{Binding CanEditDevice}" />
+          <Button Classes="projectAction" Click="OnProbeClick" Content="读取测试" IsEnabled="{Binding CanProbeDevice}" />
         </WrapPanel>
         <Button Grid.Column="1" Classes="projectAction accent" Click="OnSaveClick"
                 Content="保存项目" IsEnabled="{Binding CanSave}" />
