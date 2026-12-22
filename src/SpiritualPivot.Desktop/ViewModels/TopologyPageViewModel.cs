@@ -102,6 +102,15 @@ public sealed class TopologyPageViewModel : INotifyPropertyChanged
         new(editor.Root, id => _editor!.GetChildren(id), profile: editor.Profile,
             readChannelCount: id => _editor!.GetChannelCount(id)) { IsExpanded = true };
 
+    /// <summary>执行一项不能与打开、保存项目同时进行的操作。</summary>
+    internal async Task RunExclusiveAsync(Func<Task> action)
+    {
+        if (IsBusy) return;
+        IsBusy = true;
+        try { await action(); }
+        finally { IsBusy = false; }
+    }
+
     public async Task LoadAsync(Func<ITopologyProject?> open)
     {
         if (IsBusy) return;

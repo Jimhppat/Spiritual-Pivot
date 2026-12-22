@@ -14,6 +14,7 @@ public sealed class ConnectionPageViewModel : INotifyPropertyChanged, IAsyncDisp
     private Action<BusSnapshot>? _onState;
     private BusStateLogger? _stateLogger;
     private bool _closing;
+    private bool _enabled = true;
 
     internal ConnectionPageViewModel(TopologyPageViewModel topology, ITransportFactory factory)
     {
@@ -43,10 +44,23 @@ public sealed class ConnectionPageViewModel : INotifyPropertyChanged, IAsyncDisp
         }
     }
 
+    /// <summary>停用时先释放全部连接，之后打开项目也不建立，仿真因此碰不到硬件。重新启用后不自动连接。</summary>
+    internal async Task SetEnabledAsync(bool enabled)
+    {
+        if (!enabled) await ReleaseAsync();
+        else if (!_enabled && _topology.Project is { } project) Open(project);
+        _enabled = enabled;
+    }
+
     private async Task ChangeProjectAsync(ITopologyProject next)
     {
         await ReleaseAsync();
-        var buses = next.GetBuses();
+        if (_enabled) Open(next);
+    }
+
+    private void Open(ITopologyProject project)
+    {
+        var buses = project.GetBuses();
         var manager = _manager = new ConnectionManager(_factory, buses);
         var logger = _stateLogger = new BusStateLogger(AppLog.For("连接"), buses);
         _onState = snapshot =>
@@ -154,6 +168,10 @@ public sealed class ConnectionPageViewModel : INotifyPropertyChanged, IAsyncDisp
             _onState = null;
             _stateLogger = null;
         }
+        catch (TimeoutException ex)
+        {
+            throw new TimeoutException("总线释放超时，请稍后重试。", ex);
+        }
         finally
         {
             _closing = false;
@@ -189,7 +207,7 @@ public sealed class BusRow(BusDefinition bus, BusDefinition? saved, BusSnapshot?
     };
     public bool Active => snapshot is { State: BusState.Connecting or BusState.Connected or BusState.Disconnecting }
         or { ReleasePending: true };
-    public bool CanToggle => saved is not null && saved.HasSameConnection(bus) && snapshot?.State != BusState.Disconnecting;
+    public bool CanToggle => saved is not null && saved.HasSameConnection(bus) && snapshot is { State: not BusState.Disconnecting };
     public string Action => snapshot?.State == BusState.Connecting ? "取消连接" : Active ? "断开" : "连接";
     public string? Error => snapshot?.LastError;
     public bool HasError => !string.IsNullOrEmpty(Error);
@@ -200,6 +218,7 @@ public sealed class BusRow(BusDefinition bus, BusDefinition? saved, BusSnapshot?
         BusState.Connected => bus.Endpoint is SerialEndpoint ? "串口已打开" : "TCP 已连接",
         BusState.Disconnecting => "断开中",
         BusState.Faulted => snapshot.ReleasePending ? "释放未完成" : "连接故障",
-        _ => saved != bus ? "待保存" : "未连接"
+        // 已保存的总线只有在停用期间才没有快照。
+        _ => saved != bus ? "待保存" : snapshot is null ? "仿真时停用" : "未连接"
     };
 }

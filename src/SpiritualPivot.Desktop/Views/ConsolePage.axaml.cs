@@ -1,5 +1,6 @@
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using Avalonia.Threading;
 using SpiritualPivot.Desktop.Logging;
 using SpiritualPivot.Desktop.ViewModels;
 
@@ -11,7 +12,14 @@ public partial class ConsolePage : ContentPage
 
     public event EventHandler? NavigateToControlGroupsRequested;
 
-    public ConsolePage() => InitializeComponent();
+    public ConsolePage()
+    {
+        InitializeComponent();
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
+        timer.Tick += (_, _) => ViewModel?.Refresh();
+        AttachedToVisualTree += (_, _) => timer.Start();
+        DetachedFromVisualTree += (_, _) => timer.Stop();
+    }
 
     private ConsolePageViewModel? ViewModel => DataContext as ConsolePageViewModel;
 
@@ -21,9 +29,9 @@ public partial class ConsolePage : ContentPage
     private void OnNavigateControlGroupsClick(object? sender, RoutedEventArgs e) =>
         NavigateToControlGroupsRequested?.Invoke(this, EventArgs.Empty);
 
-    private void OnStartClick(object? sender, RoutedEventArgs e) => ViewModel?.SelectedGroup?.StartSimulation();
+    private void OnStartClick(object? sender, RoutedEventArgs e) => ViewModel?.SelectedGroup?.Start();
 
-    private void OnStopClick(object? sender, RoutedEventArgs e) => ViewModel?.SelectedGroup?.StopSimulation();
+    private void OnStopClick(object? sender, RoutedEventArgs e) => ViewModel?.SelectedGroup?.Stop();
 
     private async void OnScanClick(object? sender, RoutedEventArgs e)
     {

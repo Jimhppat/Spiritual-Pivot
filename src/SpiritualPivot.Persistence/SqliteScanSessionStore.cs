@@ -8,7 +8,7 @@ using SpiritualPivot.Kernel.Topology;
 namespace SpiritualPivot.Persistence;
 
 /// <summary>
-/// 扫描会话文件：每次扫描作业一个独立 SQLite 文件（&lt;项目名&gt;.scans/&lt;SessionId&gt;.scan.db）。
+/// 扫描会话文件：每次扫描作业一个独立 SQLite 文件（&lt;项目名&gt;.scans/&lt;SessionId&gt;.scan.db，仿真为 .sim-scans）。
 /// 打开期间持有独占长连接（locking_mode=EXCLUSIVE），每次扫描一个短事务，断电后要么完整写入要么不存在。
 /// </summary>
 public sealed class SqliteScanSessionStore : IScanSessionStore
@@ -18,6 +18,7 @@ public sealed class SqliteScanSessionStore : IScanSessionStore
     private const int ControlGroupFormatVersion = 2;
     private const int SqliteBusyErrorCode = 5;
     private const string SessionsDirectorySuffix = ".scans";
+    private const string SimulatedSessionsDirectorySuffix = ".sim-scans";
     private const string SessionFileExtension = ".scan.db";
 
     private const string CreateSchemaSql = """
@@ -65,21 +66,23 @@ public sealed class SqliteScanSessionStore : IScanSessionStore
 
     /// <summary>
     /// 项目对应的扫描会话目录：与项目数据库同目录的“&lt;项目名&gt;.scans”。
+    /// 仿真另用“&lt;项目名&gt;.sim-scans”，仿真条码不会混入实机记录，也不会被实机续扫。
     /// </summary>
-    public static string GetSessionsDirectory(string projectDatabaseFilePath)
+    public static string GetSessionsDirectory(string projectDatabaseFilePath, bool simulated = false)
     {
         var fullPath = Path.GetFullPath(projectDatabaseFilePath);
         return Path.Combine(
             Path.GetDirectoryName(fullPath)!,
-            Path.GetFileNameWithoutExtension(fullPath) + SessionsDirectorySuffix);
+            Path.GetFileNameWithoutExtension(fullPath) +
+            (simulated ? SimulatedSessionsDirectorySuffix : SessionsDirectorySuffix));
     }
 
     /// <summary>
     /// 列出项目的全部会话文件，最新的在前（文件名为 UUID v7，天然按时间排序）。
     /// </summary>
-    public static IReadOnlyList<string> ListSessionFiles(string projectDatabaseFilePath)
+    public static IReadOnlyList<string> ListSessionFiles(string projectDatabaseFilePath, bool simulated = false)
     {
-        var directory = GetSessionsDirectory(projectDatabaseFilePath);
+        var directory = GetSessionsDirectory(projectDatabaseFilePath, simulated);
         return Directory.Exists(directory)
             ? Directory.GetFiles(directory, "*" + SessionFileExtension)
                 .OrderByDescending(static path => Path.GetFileName(path), StringComparer.Ordinal)
@@ -91,10 +94,10 @@ public sealed class SqliteScanSessionStore : IScanSessionStore
     /// 找到该控制组最近一次的会话文件，没有时返回 null。
     /// 遇到正被其他程序独占或无法读取的较新文件时也返回 null：它可能就是该组最近一次会话，不能越过它去续扫更早的会话。
     /// </summary>
-    public static string? FindLatestSessionFile(string projectDatabaseFilePath, Guid controlGroupId)
+    public static string? FindLatestSessionFile(string projectDatabaseFilePath, Guid controlGroupId, bool simulated = false)
     {
         var expected = controlGroupId.ToString("D");
-        foreach (var path in ListSessionFiles(projectDatabaseFilePath))
+        foreach (var path in ListSessionFiles(projectDatabaseFilePath, simulated))
         {
             try
             {
@@ -115,11 +118,11 @@ public sealed class SqliteScanSessionStore : IScanSessionStore
     /// <summary>
     /// 为新会话创建文件：先写入临时文件，冻结配置写完后再发布为正式文件，随后以独占方式打开。
     /// </summary>
-    public static SqliteScanSessionStore Create(string projectDatabaseFilePath, ScanSession session)
+    public static SqliteScanSessionStore Create(string projectDatabaseFilePath, ScanSession session, bool simulated = false)
     {
         ArgumentNullException.ThrowIfNull(session);
 
-        var directory = GetSessionsDirectory(projectDatabaseFilePath);
+        var directory = GetSessionsDirectory(projectDatabaseFilePath, simulated);
         Directory.CreateDirectory(directory);
         var filePath = Path.Combine(directory, session.SessionId.ToString("D") + SessionFileExtension);
         var tempPath = $"{filePath}.{Guid.NewGuid():N}.tmp";

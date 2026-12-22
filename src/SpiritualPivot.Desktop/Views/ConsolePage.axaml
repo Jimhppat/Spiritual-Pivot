@@ -95,7 +95,7 @@
                   <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="5">
                     <TextBlock Text="{Binding Name}" FontSize="17" FontWeight="ExtraBold"
                                TextTrimming="CharacterEllipsis" VerticalAlignment="Center" ToolTip.Tip="{Binding Name}" />
-                    <TextBlock Grid.Column="1" IsVisible="{Binding IsSimulating}" Text="模拟中"
+                    <TextBlock Grid.Column="1" IsVisible="{Binding CanStop}" Text="{Binding Status}"
                                FontWeight="Bold" VerticalAlignment="Center" />
                     <Path Grid.Column="2" Classes="selectedMark" Width="18" Height="18" VerticalAlignment="Center"
                           Stroke="{StaticResource InkBrush}" StrokeThickness="2.5" Data="M2,9 L7,14 L16,4" />
@@ -136,7 +136,7 @@
                 </DataTemplate>
               </ComboBox.ItemTemplate>
             </ComboBox>
-            <TextBlock Grid.Column="1" Text="{Binding SelectedGroup.SimulationStatus}" FontWeight="Bold"
+            <TextBlock Grid.Column="1" Text="{Binding SelectedGroup.Status}" FontWeight="Bold"
                        VerticalAlignment="Center" />
           </Grid>
           <Grid Grid.Row="1" ColumnDefinitions="*,*,*" ColumnSpacing="10"
@@ -149,7 +149,7 @@
               </StackPanel>
             </Button>
             <Button x:Name="StopButton" Grid.Column="1" Classes="projectAction consoleAction" Click="OnStopClick"
-                    IsEnabled="{Binding SelectedGroup.IsSimulating}" AutomationProperties.Name="停止">
+                    IsEnabled="{Binding SelectedGroup.CanStop}" AutomationProperties.Name="停止">
               <StackPanel Orientation="Horizontal" Spacing="6">
                 <Path Width="14" Height="14" Fill="{Binding $parent[Button].Foreground}" Data="M1,1 H13 V13 H1 Z" />
                 <TextBlock Text="停止" />

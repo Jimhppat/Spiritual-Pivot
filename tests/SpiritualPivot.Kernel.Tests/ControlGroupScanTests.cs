@@ -125,6 +125,29 @@ public sealed class ControlGroupScanTests : IDisposable
     }
 
     [Fact]
+    public void Store_SimulatedSessions_NeverMixWithRealOnes()
+    {
+        var (tree, ids) = BuildTree();
+        var projectDb = Path.Combine(_tempRoot, "项目.db");
+        var group = new ControlGroup(Guid.CreateVersion7(), "控制组01", [ids.Cabinet1]);
+        string CreateFile(bool simulated)
+        {
+            using var store = SqliteScanSessionStore.Create(projectDb, ScanSession.CreateForControlGroup(tree, group), simulated);
+            return store.FilePath;
+        }
+
+        var simulatedFile = CreateFile(simulated: true);
+        Assert.Equal(Path.Combine(_tempRoot, "项目.sim-scans"), Path.GetDirectoryName(simulatedFile));
+        Assert.Null(SqliteScanSessionStore.FindLatestSessionFile(projectDb, group.Id));
+        Assert.Empty(SqliteScanSessionStore.ListSessionFiles(projectDb));
+
+        var realFile = CreateFile(simulated: false);
+        Assert.Equal(realFile, SqliteScanSessionStore.FindLatestSessionFile(projectDb, group.Id));
+        Assert.Equal(simulatedFile, SqliteScanSessionStore.FindLatestSessionFile(projectDb, group.Id, simulated: true));
+        Assert.Equal([simulatedFile], SqliteScanSessionStore.ListSessionFiles(projectDb, simulated: true));
+    }
+
+    [Fact]
     public void Store_FormatVersion1File_StillOpensAsOrdinarySession()
     {
         var (tree, _) = BuildTree();

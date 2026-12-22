@@ -24,7 +24,7 @@
 
 ## 在上层使用管道
 
-桌面端在项目切换时创建一个 [ConnectionManager](../../src/SpiritualPivot.Application/Connections/ConnectionManager.cs)，提交成功后通过 `ApplyDefinitions` 同步配置。新增协议服务应通过 [IConnectionManager](../../src/SpiritualPivot.Application/Connections/ConnectionContracts.cs) 复用当前项目实例，设备驱动按 [硬件接入约定](device-access.md) 编写。独立宿主的组装方式如下。
+桌面端在项目切换时创建一个 [ConnectionManager](../../src/SpiritualPivot.Application/Connections/ConnectionManager.cs)，提交成功后通过 `ApplyDefinitions` 同步配置。仿真期间没有这个实例，总线显示“仿真时停用”，规则见 [实机与仿真](device-access.md)。新增协议服务应通过 [IConnectionManager](../../src/SpiritualPivot.Application/Connections/ConnectionContracts.cs) 复用当前项目实例，设备驱动按 [硬件接入约定](device-access.md) 编写。独立宿主的组装方式如下。
 
 ```csharp
 await using var manager = new ConnectionManager(new TransportFactory(), project.GetBuses());
@@ -40,7 +40,7 @@ int received = await pipe.ReadAsync(buffer, cancellationToken);
 - 一次连接只授予一个读写会话。多个站点共享同一串口时，让一个协议会话统一收发和匹配回复。可以同时进行一次读和一次写，多个写请求串行执行，重复取得管道或并发读取会被拒绝。
 - 读取返回本次实际收到的字节数。半帧、合并帧、校验、站号和设备返回码均由协议层处理。空闲读超时抛出 `TimeoutException`，不据此推断设备离线。TCP 对端有序关闭在读取时产生 `EndOfStreamException`。没有后台心跳或设备探测。
 - 写入完成表示本地提交。排队时取消不发送。已进入适配器后写入失败或超时会抛出 `BusWriteException`，数据可能已经发出，管理器会回收连接且不自动重发。上层需先核对设备实际状态。
-- 释放管道会断开本次连接。切换页面、放弃编辑和在线改名保留连接。切换项目或退出时先撤销管道并等待资源释放。超时或失败会阻止切换，旧句柄回收前禁止重用。重连后旧管道不能操作新连接。
+- 释放管道会断开本次连接。切换页面、放弃编辑和在线改名保留连接。切换项目、切到仿真或退出时先撤销管道并等待资源释放。超时或失败会阻止切换，旧句柄回收前禁止重用。重连后旧管道不能操作新连接。
 
 ## 验证
 

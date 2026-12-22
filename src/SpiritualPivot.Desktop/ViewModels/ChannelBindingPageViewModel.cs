@@ -31,6 +31,10 @@ public sealed class ChannelBindingPageViewModel : INotifyPropertyChanged
     public bool CanEditChannel => SelectedChannel is not null;
     public IReadOnlyList<ChannelTwin> Channels { get; private set; } = [];
 
+    /// <summary>选中节点范围内还没有通道的产品位。</summary>
+    internal IReadOnlyList<TopologyNode> PositionsWithoutChannel { get; private set; } = [];
+    public bool CanCreateMissing => PositionsWithoutChannel.Count != 0;
+
     public TopologyNodeViewModel? SelectedNode
     {
         get;
@@ -82,6 +86,14 @@ public sealed class ChannelBindingPageViewModel : INotifyPropertyChanged
         Edited(node, channel.Id);
     }
 
+    internal void CreateMissingChannels()
+    {
+        if (SelectedNode is not { } node || _topology.Editor is not { } editor) return;
+        foreach (var position in PositionsWithoutChannel) editor.CreateChannel(position.Id);
+        node.RefreshChannelCounts();
+        Edited(node, SelectedChannel?.Id);
+    }
+
     internal void RenameChannel(ChannelTwin channel, string name)
     {
         if (SelectedNode is not { } node || _topology.Editor is not { } editor) return;
@@ -105,9 +117,9 @@ public sealed class ChannelBindingPageViewModel : INotifyPropertyChanged
 
     private void RefreshChannels(Guid? channelId)
     {
-        Channels = SelectedNode is { } node && _topology.Editor is { } editor
-            ? editor.GetChannels(node.Id).ToArray() : [];
-        Notify(nameof(Channels), nameof(HasChannels));
+        (Channels, PositionsWithoutChannel) = SelectedNode is { } node && _topology.Editor is { } editor
+            ? (editor.GetChannels(node.Id).ToArray(), editor.GetProductPositionsWithoutChannel(node.Id)) : ([], []);
+        Notify(nameof(Channels), nameof(HasChannels), nameof(CanCreateMissing));
         SelectedChannel = Channels.FirstOrDefault(channel => channel.Id == channelId) ?? Channels.FirstOrDefault();
     }
 

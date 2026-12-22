@@ -16,6 +16,11 @@ public sealed partial class TopologyEditor
 
     public int GetChannelCount(Guid nodeId) => _channelsByNode.GetValueOrDefault(nodeId)?.Count ?? 0;
 
+    /// <summary>范围内还没有通道的产品位，供批量新增使用。</summary>
+    public IReadOnlyList<TopologyNode> GetProductPositionsWithoutChannel(Guid scopeNodeId) =>
+        [.. _snapshot.EnumerateDepthFirst(scopeNodeId)
+            .Where(node => node.Type == NodeType.ProductPosition && GetChannelCount(node.Id) == 0)];
+
     public ChannelTwin CreateChannel(Guid nodeId, string? name = null)
     {
         EnsureSessionEditable();

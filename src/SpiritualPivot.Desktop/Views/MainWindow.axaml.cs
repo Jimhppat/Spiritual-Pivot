@@ -1,6 +1,8 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using SpiritualPivot.Communication;
+using SpiritualPivot.Desktop.Controls;
 using SpiritualPivot.Desktop.Logging;
 using SpiritualPivot.Desktop.ViewModels;
 using SpiritualPivot.Persistence;
@@ -14,9 +16,10 @@ public partial class MainWindow : Window
     private readonly ControlGroupPageViewModel _controlGroups;
     private readonly ChannelBindingPageViewModel _channels;
     private readonly ConnectionPageViewModel _connections;
+    private readonly RunModeSwitch _run;
     private ConnectionPage? _connectionPage;
     private readonly ScanPageViewModel _scan = new();
-    private readonly ConsolePageViewModel _console = new();
+    private readonly ConsolePageViewModel _console;
     private readonly LogPageViewModel _log = new(AppLog.Recent);
     private MonitorPage? _monitorPage;
     private ControlGroupPage? _controlGroupPage;
@@ -36,20 +39,27 @@ public partial class MainWindow : Window
         _controlGroups = new ControlGroupPageViewModel(_topology);
         _channels = new ChannelBindingPageViewModel(_topology);
         _connections = new ConnectionPageViewModel(_topology, new TransportFactory());
+        _run = new RunModeSwitch(_topology, _connections);
+        _console = new ConsolePageViewModel(_run);
+        ModeSlider.Items = ["实机", "仿真"];
+        ModeSlider.SelectedIndex = 0;
+        ModeSlider.PropertyChanged += OnModeSliderChanged;
         // 切换页面时拓扑页会离开可视树，显式保留编辑上下文和节点选择。
         Topology.DataContext = _topology;
         DataContext = _topology;
         ShowTopology();
         Opened += OnOpened;
 
-        // 项目切换后关闭旧扫描会话，并同步刷新监控投影和控制台。
+        _topology.ProjectSaved += SyncRuntime;
+
+        // 项目切换后更换运行层，关闭旧扫描会话，并同步刷新监控投影和控制台。
         _topology.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName == nameof(TopologyPageViewModel.Roots))
             {
                 _scan.Attach(_topology.Project as TopologyProject, null);
                 _monitor.Attach(_topology.Project);
-                _console.Attach(_topology.Project as TopologyProject);
+                SyncRuntime();
             }
         };
     }
@@ -75,6 +85,35 @@ public partial class MainWindow : Window
         {
             var title = _settings.DefaultProjectPath is null ? "读取项目设置失败" : "无法打开默认启动项目";
             ProjectError.Show(title, ex);
+        }
+    }
+
+    // 运行层更换后旧实例立即失效，控制台必须一起换用新的。
+    private void SyncRuntime()
+    {
+        _run.Sync();
+        _console.Attach(_topology.Project as TopologyProject);
+    }
+
+    // 滑块只提出请求：先退回当前方式，切换成功后才落位，忙碌或失败时不会停在错误的一侧。
+    private async void OnModeSliderChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+    {
+        if (e.Property != CabinetCapsuleSlider.SelectedIndexProperty) return;
+        var simulating = ModeSlider.SelectedIndex == 1;
+        if (simulating == _run.IsSimulating) return;
+        ModeSlider.SelectedIndex = _run.IsSimulating ? 1 : 0;
+        if (_scan.IsBusy) return;
+        try
+        {
+            await _run.SwitchAsync(simulating);
+            ModeSlider.SelectedIndex = _run.IsSimulating ? 1 : 0;
+            InfoBar.Classes.Set("simulating", _run.IsSimulating);
+            _scan.IsSimulated = _run.IsSimulating;
+            _console.Attach(_topology.Project as TopologyProject);
+        }
+        catch (Exception ex)
+        {
+            ProjectError.Show("切换实机与仿真失败", ex);
         }
     }
 

@@ -18,6 +18,8 @@
               <TextBlock Text="新增通道" VerticalAlignment="Center" />
             </StackPanel>
           </Button>
+          <Button x:Name="CreateMissingButton" Classes="projectAction" Content="批量新增"
+                  IsEnabled="{Binding CanCreateMissing}" Click="OnCreateMissingClick" />
           <Button x:Name="RenameChannelButton" Classes="projectAction" Content="改名"
                   IsEnabled="{Binding CanEditChannel}" Click="OnRenameClick" />
           <Button x:Name="DeleteChannelButton" Classes="projectAction" Content="删除通道"

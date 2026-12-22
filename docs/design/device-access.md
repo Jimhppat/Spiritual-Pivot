@@ -7,7 +7,7 @@
 | 层 | 负责 | 不能出现 |
 |---|---|---|
 | Kernel | 收报告、算状态、出目标 | 串口、网络、文件、设备地址、型号、异步调用 |
-| Application | 驱动接口、通道与设备的绑定、总线调度 | 寄存器、报文格式 |
+| Application | 驱动接口、通道与设备的绑定、总线调度、运行中的通道状态 | 寄存器、报文格式 |
 | Drivers | 把报文换算成物理量 | `ChannelId`、合格判断、重连 |
 | Communication | 收发字节 | 设备型号 |
 
@@ -69,23 +69,20 @@
 
 ## 装配
 
-所有总线的报告进入同一个队列，由一个消费者依次交给内核，内核因此不需要加锁。目标和判断的时刻都取自 [SteadyClock](../../src/SpiritualPivot.Application/Devices/SteadyClock.cs)，修改系统时间不会打乱先后。
+[ChannelRuntime](../../src/SpiritualPivot.Application/Devices/ChannelRuntime.cs) 保存一次运行中全部通道的状态。目标和报告进入同一个队列，由一个消费者依次交给内核，内核因此不需要加锁。目标先记录再下发，总线没有接收的目标记为被拒绝。目标和判断的时刻都取自 [SteadyClock](../../src/SpiritualPivot.Application/Devices/SteadyClock.cs)，修改系统时间不会打乱先后。
 
 ```csharp
-// 每条已连接的总线
 await using var pipe = manager.Acquire(bus.Id);
-var worker = new BusWorker(pipe, devices, bindings, drivers, report => queue.Writer.TryWrite(report),
-    interval: TimeSpan.FromMilliseconds(200), quiet: TimeSpan.FromMilliseconds(100));
-await worker.RunAsync(cancellationToken);
+await using var runtime = new ChannelRuntime(channelIds,
+    publish => new BusWorker(pipe, devices, bindings, drivers, publish,
+        interval: TimeSpan.FromMilliseconds(200), quiet: TimeSpan.FromMilliseconds(100)),
+    staleAfter, settleWithin);
 
-// 消费者收到报告
-state = state.Apply(report);
-var phase = state.GetPhase(SteadyClock.UtcNow, staleAfter, settleWithin);
-
-// 消费者下达目标，先记录再下发
-state = state.Request(target, SteadyClock.UtcNow);
-worker.Submit(target);
+runtime.Request(new ChannelTarget(channelId, outputOn, setpoints)); // 立即返回
+var phase = runtime.GetPhase(channelId);                            // 以之后的回读为准
 ```
+
+现在一个 `ChannelRuntime` 只带一条总线。接入多条总线时，各条总线的报告仍要进入这一个队列。
 
 | 时间参数 | 要求 |
 |---|---|
@@ -97,18 +94,33 @@ worker.Submit(target);
 
 关闭指令要等正在进行的一次收发结束。这次收发若恰好失败，还要等完读取超时和静默时间。
 
+## 实机与仿真
+
+内核、驱动接口和总线调度都不知道当前是实机还是仿真，切换就是换一个 `ChannelRuntime`。[RunModeSwitch](../../src/SpiritualPivot.Desktop/ViewModels/RunModeSwitch.cs) 负责切换，[Simulation](../../src/SpiritualPivot.Application/Devices/Simulation.cs) 用一台虚拟设备带动项目的全部通道。
+
+- 每次启动都是实机，不记住上次的选择。
+- 切到仿真前先释放全部硬件连接，释放失败则留在实机。仿真期间不创建连接管理器，打开其他项目也一样。
+- 切回实机后不自动连接，也不恢复输出。仿真的目标和读数不带到实机。
+- 仿真使用已保存的通道。保存时通道有增减，仿真就重新开始，所有输出为关闭。
+- 项目中还没有填写设定值的地方，仿真统一使用 12 V。虚拟设备每路带 10 Ω 负载，只接受 0 到 60 V 的电压设定值。
+- 仿真扫码存放在单独目录，见 [扫码设计](T005-node-barcode-scan.md) 6.2。
+
+控制台按控制组下达目标，状态由组内全部通道的回读得出，按钮按下不算运行。
+
 ## 安全边界
 
 断线、死机或程序退出后，输出保持什么状态由设备决定，软件无法保证关闭。涉及人身或产品安全的关断必须依靠硬件，例如急停回路或设备自带的通信超时保护。
 
 ## 当前范围
 
-已有内核类型、驱动接口、总线调度和虚拟设备测试。尚无设备与绑定的保存和编辑界面、桌面端装配以及真实设备驱动。控制台页面仍是本地模拟，不会向硬件下发。
+已有内核类型、驱动接口、总线调度、运行层、仿真和虚拟设备测试，控制台的开始和停止在仿真中可用。尚无设备与绑定的保存和编辑界面、多条总线的装配以及真实设备驱动，因此实机下控制台显示“未接入设备”，不会向硬件下发。监控页还不显示运行状态。
+
+断线后的 `ChannelState` 分不清关闭是否已经确认，接入真实设备前需要补上。
 
 ## 验证
 
 ```powershell
-dotnet test tests/SpiritualPivot.Kernel.Tests/SpiritualPivot.Kernel.Tests.csproj --filter "FullyQualifiedName~KernelBoundaryTests|FullyQualifiedName~ChannelStateTests|FullyQualifiedName~BusWorkerTests|FullyQualifiedName~DeviceContractTests"
+dotnet test tests/SpiritualPivot.Kernel.Tests/SpiritualPivot.Kernel.Tests.csproj --filter "FullyQualifiedName~KernelBoundaryTests|FullyQualifiedName~ChannelStateTests|FullyQualifiedName~BusWorkerTests|FullyQualifiedName~DeviceContractTests|FullyQualifiedName~ChannelRuntimeTests"
 ```
 
-[KernelBoundaryTests](../../tests/SpiritualPivot.Kernel.Tests/KernelBoundaryTests.cs) 检查内核的编译结果。内核一旦引用其他项目、厂商 SDK、文件、网络、线程或本机 DLL，测试就会失败。虚拟设备测试经本机 TCP 走真实连接。串口和真实设备需要另行验证。
+[KernelBoundaryTests](../../tests/SpiritualPivot.Kernel.Tests/KernelBoundaryTests.cs) 检查内核的编译结果。内核一旦引用其他项目、厂商 SDK、文件、网络、线程或本机 DLL，测试就会失败。虚拟设备测试经本机 TCP 走真实连接。[ChannelRuntimeTests](../../tests/SpiritualPivot.Kernel.Tests/ChannelRuntimeTests.cs) 检查运行层和仿真。桌面端的切换流程没有自动测试，修改后需手动核对。串口和真实设备需要另行验证。

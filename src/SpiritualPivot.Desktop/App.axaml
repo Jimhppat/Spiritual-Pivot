@@ -13,7 +13,6 @@
     <SolidColorBrush x:Key="SubtleDividerBrush" Color="#CFCBC0" />
     <SolidColorBrush x:Key="SecondaryTextBrush" Color="#4E5156" />
     <SolidColorBrush x:Key="PrimaryTextBrush" Color="#0D0D0D" />
-    <SolidColorBrush x:Key="DarkBarSubtleTextBrush" Color="#C9C6BC" />
     <SolidColorBrush x:Key="DarkBarDividerBrush" Color="#3A3D42" />
     <SolidColorBrush x:Key="AcidBrush" Color="#D9FF00" />
     <Color x:Key="BrandColor">#FF4D00</Color>

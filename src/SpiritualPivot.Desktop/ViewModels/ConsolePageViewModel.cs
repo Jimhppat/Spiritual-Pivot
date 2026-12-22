@@ -1,4 +1,7 @@
 using System.ComponentModel;
+using SpiritualPivot.Application.Devices;
+using SpiritualPivot.Desktop.Logging;
+using SpiritualPivot.Kernel.Channels;
 using SpiritualPivot.Kernel.Topology;
 using SpiritualPivot.Persistence;
 
@@ -9,7 +12,10 @@ namespace SpiritualPivot.Desktop.ViewModels;
 /// </summary>
 public sealed class ConsolePageViewModel : INotifyPropertyChanged
 {
+    private readonly RunModeSwitch _run;
     private TopologyProject? _project;
+
+    internal ConsolePageViewModel(RunModeSwitch run) => _run = run;
 
     public bool HasProject => _project is not null;
     public IReadOnlyList<ConsoleGroupItemViewModel> Groups { get; private set; } = [];
@@ -28,16 +34,12 @@ public sealed class ConsolePageViewModel : INotifyPropertyChanged
     }
 
     /// <summary>
-    /// 读取已保存的项目，列出控制组及各组覆盖的节点数与条码总数。进入控制台或切换项目时调用。
+    /// 读取已保存的项目，列出控制组及各组覆盖的节点、条码和通道。进入控制台、切换项目或切换实机与仿真时调用。
     /// </summary>
     public void Attach(TopologyProject? project)
     {
-        // 切回控制台时保留本项目的选择与模拟状态，切换项目时清空。
-        var sameProject = ReferenceEquals(_project, project);
-        var selectedId = sameProject ? SelectedGroup?.GroupId : null;
-        var runningIds = sameProject
-            ? Groups.Where(item => item.IsSimulating).Select(item => item.GroupId).ToHashSet()
-            : [];
+        // 切回控制台时保留本项目的选择，切换项目时清空。
+        var selectedId = ReferenceEquals(_project, project) ? SelectedGroup?.GroupId : null;
         _project = project;
         if (project is null)
         {
@@ -46,8 +48,9 @@ public sealed class ConsolePageViewModel : INotifyPropertyChanged
         else
         {
             var tree = project.SnapshotTree();
+            var channels = project.GetChannels().ToLookup(channel => channel.NodeId, channel => channel.Id);
             Groups = project.GetControlGroups()
-                .Select(group => new ConsoleGroupItemViewModel(group, group.GetNodes(tree), runningIds.Contains(group.Id)))
+                .Select(group => new ConsoleGroupItemViewModel(group, group.GetNodes(tree), channels, _run.Runtime))
                 .ToArray();
         }
 
@@ -55,12 +58,18 @@ public sealed class ConsolePageViewModel : INotifyPropertyChanged
         SelectedGroup = Groups.FirstOrDefault(item => item.GroupId == selectedId) ?? Groups.FirstOrDefault();
     }
 
+    /// <summary>失联要靠时间判断，没有新报告也要重算，因此显示期间由页面定时调用。</summary>
+    internal void Refresh()
+    {
+        foreach (var group in Groups) group.Refresh();
+    }
+
     /// <summary>
     /// 为扫码窗口准备独立的扫描会话视图模型，窗口关闭时释放会话文件。
     /// </summary>
     internal ScanPageViewModel CreateScan()
     {
-        var scan = new ScanPageViewModel();
+        var scan = new ScanPageViewModel { IsSimulated = _run.IsSimulating };
         scan.Attach(_project ?? throw new InvalidOperationException("当前没有打开项目。"), scopeNodeId: null);
         return scan;
     }
@@ -75,13 +84,20 @@ public sealed class ConsolePageViewModel : INotifyPropertyChanged
 
 public sealed class ConsoleGroupItemViewModel : INotifyPropertyChanged
 {
-    internal ConsoleGroupItemViewModel(ControlGroup group, IReadOnlyList<TopologyNode> nodes, bool wasSimulating)
+    private readonly Guid[] _channels;
+    private readonly ChannelRuntime? _runtime;
+
+    internal ConsoleGroupItemViewModel(ControlGroup group, IReadOnlyList<TopologyNode> nodes,
+        ILookup<Guid, Guid> channelsByNode, ChannelRuntime? runtime)
     {
         GroupId = group.Id;
         Name = group.Name;
         NodeCount = nodes.Count;
         BarcodeTotal = nodes.Sum(static node => node.BarcodeCount);
-        IsSimulating = wasSimulating && NodeCount > 0;
+        _channels = [.. nodes.SelectMany(node => channelsByNode[node.Id])];
+        _runtime = runtime;
+        Status = NodeCount == 0 ? "无节点" : _channels.Length == 0 ? "无通道" : "未接入设备";
+        Refresh();
     }
 
     public Guid GroupId { get; }
@@ -98,29 +114,48 @@ public sealed class ConsoleGroupItemViewModel : INotifyPropertyChanged
     public int BarcodeTotal { get; }
 
     public bool CanScan => BarcodeTotal > 0;
-    public bool CanStart => NodeCount > 0 && !IsSimulating;
-    public string SimulationStatus => NodeCount == 0 ? "无节点" : IsSimulating ? "模拟运行中" : "模拟已停止";
+    public string Status { get; private set; }
+    public bool CanStart { get; private set; }
 
-    // 仅用于本地演示启停交互，不代表设备反馈，也不写入项目。
-    public bool IsSimulating
+    /// <summary>只要不能确认全部输出已关闭，就允许停止。</summary>
+    public bool CanStop { get; private set; }
+
+    /// <summary>按通道的目标与回读更新状态，按钮按下不算运行。</summary>
+    internal void Refresh()
     {
-        get;
-        private set
-        {
-            if (field == value) return;
-            field = value;
-            PropertyChanged?.Invoke(this, new(nameof(IsSimulating)));
-            PropertyChanged?.Invoke(this, new(nameof(CanStart)));
-            PropertyChanged?.Invoke(this, new(nameof(SimulationStatus)));
-        }
+        if (_runtime is not { } runtime || _channels.Length == 0) return;
+        var channels = _channels
+            .Select(id => (Phase: runtime.GetPhase(id), TargetOn: runtime[id].Target is { OutputOn: true })).ToHashSet();
+        var phases = channels.Select(channel => channel.Phase).ToHashSet();
+        var started = channels.All(channel => channel.TargetOn);
+        // 先报异常，全部通道一致时才报运行或停止。
+        var status =
+            phases.Contains(ChannelPhase.Lost) ? "失联" :
+            phases.Contains(ChannelPhase.Rejected) ? "被拒绝" :
+            phases.Contains(ChannelPhase.Mismatch) ? "不一致" :
+            phases.Contains(ChannelPhase.Unknown) ? "无数据" :
+            channels.Contains((ChannelPhase.Pending, true)) ? "启动中" :
+            phases.Contains(ChannelPhase.Pending) ? "停止中" :
+            phases.Count > 1 ? "部分运行" :
+            phases.Contains(ChannelPhase.Running) ? "运行中" : "已停止";
+        var canStop = !phases.SetEquals([ChannelPhase.Idle]);
+        if ((Status, CanStart, CanStop) == (status, !started, canStop)) return;
+
+        (Status, CanStart, CanStop) = (status, !started, canStop);
+        foreach (var name in (string[])[nameof(Status), nameof(CanStart), nameof(CanStop)])
+            PropertyChanged?.Invoke(this, new(name));
     }
 
-    internal void StartSimulation()
-    {
-        if (CanStart) IsSimulating = true;
-    }
+    internal void Start() => Request(outputOn: true);
 
-    internal void StopSimulation() => IsSimulating = false;
+    internal void Stop() => Request(outputOn: false);
+
+    private void Request(bool outputOn)
+    {
+        if (_runtime is null) return;
+        foreach (var id in _channels) _runtime.Request(new ChannelTarget(id, outputOn, Simulation.Setpoints));
+        AppLog.For("控制台").Information("{Group} {Action}，共 {Count} 个通道", Name, outputOn ? "开始" : "停止", _channels.Length);
+    }
 
     public event PropertyChangedEventHandler? PropertyChanged;
 }

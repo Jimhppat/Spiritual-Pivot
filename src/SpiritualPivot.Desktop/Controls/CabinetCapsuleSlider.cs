@@ -11,8 +11,8 @@ using Avalonia.Media;
 namespace SpiritualPivot.Desktop.Controls;
 
 /// <summary>
-/// 工业新野兽派胶囊式柜体滑块：严格居左紧凑排布，支持点击切换、鼠标按住 1:1 拖动吸附与键盘左右切换。
-/// 仅承载柜体名称，不附带统计或无关信息。
+/// 工业新野兽派胶囊式滑块：严格居左紧凑排布，支持点击切换、鼠标按住 1:1 拖动吸附与键盘左右切换。
+/// 监控页用来切换柜体，信息栏用紧凑尺寸切换实机与仿真。仅承载选项名称，不附带统计或无关信息。
 /// </summary>
 public sealed class CabinetCapsuleSlider : UserControl
 {
@@ -24,6 +24,9 @@ public sealed class CabinetCapsuleSlider : UserControl
             nameof(SelectedIndex),
             defaultValue: -1,
             defaultBindingMode: BindingMode.TwoWay);
+
+    public static readonly StyledProperty<bool> IsCompactProperty =
+        AvaloniaProperty.Register<CabinetCapsuleSlider, bool>(nameof(IsCompact));
 
     private static readonly IBrush TrackBackgroundBrush = new SolidColorBrush(Color.Parse("#FFFFFF"));
     private static readonly IBrush InkBrush = new SolidColorBrush(Color.Parse("#0D0D0D"));
@@ -74,11 +77,8 @@ public sealed class CabinetCapsuleSlider : UserControl
 
         _thumb = new Border
         {
-            Height = 32,
-            CornerRadius = new CornerRadius(16),
             Background = SignalOrangeBrush,
             BorderBrush = InkBrush,
-            BorderThickness = new Thickness(2),
             IsHitTestVisible = false,
             Transitions = _thumbTransitions,
             IsVisible = false
@@ -87,7 +87,6 @@ public sealed class CabinetCapsuleSlider : UserControl
 
         _thumbCanvas = new Canvas
         {
-            Height = 32,
             IsHitTestVisible = false,
             VerticalAlignment = VerticalAlignment.Center
         };
@@ -106,13 +105,8 @@ public sealed class CabinetCapsuleSlider : UserControl
 
         _track = new Border
         {
-            Height = 42,
-            Padding = new Thickness(3),
-            CornerRadius = new CornerRadius(21),
             Background = TrackBackgroundBrush,
             BorderBrush = InkBrush,
-            BorderThickness = new Thickness(2.5),
-            BoxShadow = BoxShadows.Parse("4 4 0 0 #0D0D0D"),
             Cursor = new Cursor(StandardCursorType.Hand),
             Child = trackContent
         };
@@ -126,11 +120,29 @@ public sealed class CabinetCapsuleSlider : UserControl
         {
             HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
             VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
-            Padding = new Thickness(0, 0, 6, 6),
             Content = _track
         };
 
         Content = _scrollViewer;
+        ApplySize();
+    }
+
+    // 紧凑尺寸总高 24，放得进 32 DIP 的信息栏。
+    private void ApplySize()
+    {
+        var thumbHeight = IsCompact ? 20d : 32;
+        _thumb.Height = _thumbCanvas.Height = thumbHeight;
+        _thumb.CornerRadius = new CornerRadius(thumbHeight / 2);
+        _thumb.BorderThickness = new Thickness(IsCompact ? 1.5 : 2);
+
+        var trackHeight = IsCompact ? 24d : 42;
+        _track.Height = trackHeight;
+        _track.CornerRadius = new CornerRadius(trackHeight / 2);
+        _track.Padding = new Thickness(IsCompact ? 2 : 3);
+        _track.BorderThickness = new Thickness(IsCompact ? 0 : 2.5);
+        _track.BoxShadow = IsCompact ? default : BoxShadows.Parse("4 4 0 0 #0D0D0D");
+        _scrollViewer.Padding = IsCompact ? default : new Thickness(0, 0, 6, 6);
+        RebuildSegments();
     }
 
     public IReadOnlyList<string>? Items
@@ -145,6 +157,12 @@ public sealed class CabinetCapsuleSlider : UserControl
         set => SetValue(SelectedIndexProperty, value);
     }
 
+    public bool IsCompact
+    {
+        get => GetValue(IsCompactProperty);
+        set => SetValue(IsCompactProperty, value);
+    }
+
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
@@ -152,6 +170,10 @@ public sealed class CabinetCapsuleSlider : UserControl
         if (change.Property == ItemsProperty)
         {
             RebuildSegments();
+        }
+        else if (change.Property == IsCompactProperty)
+        {
+            ApplySize();
         }
         else if (change.Property == SelectedIndexProperty)
         {
@@ -195,7 +217,7 @@ public sealed class CabinetCapsuleSlider : UserControl
             {
                 Text = items[i],
                 FontFamily = DisplayFont,
-                FontSize = 13,
+                FontSize = IsCompact ? 12 : 13,
                 FontWeight = FontWeight.ExtraBold,
                 LetterSpacing = 0.6,
                 VerticalAlignment = VerticalAlignment.Center,
@@ -223,8 +245,8 @@ public sealed class CabinetCapsuleSlider : UserControl
 
             var container = new Border
             {
-                Height = 32,
-                Padding = new Thickness(20, 0),
+                Height = _thumb.Height,
+                Padding = new Thickness(IsCompact ? 14 : 20, 0),
                 Background = Brushes.Transparent,
                 Child = cellGrid
             };

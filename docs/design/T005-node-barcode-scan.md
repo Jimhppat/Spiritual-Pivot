@@ -166,7 +166,10 @@ public IEnumerable<TopologyNode> EnumerateDepthFirst(Guid startNodeId)
   <项目名>.positions.json      ← 物理编号（已有）
   <项目名>.scans/
     <SessionId>.scan.db        ← 每个会话一个文件，SessionId 用 UUID v7（文件名天然按时间排序）
+  <项目名>.sim-scans/          ← 仿真的扫描会话，文件格式相同
 ```
+
+仿真与实机的会话互不续扫，也不能在另一种方式下打开。
 
 ### 6.3 表结构
 

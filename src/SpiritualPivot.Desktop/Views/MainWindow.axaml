@@ -248,17 +248,24 @@
       <views:TopologyPage x:Name="Topology" />
     </SplitView>
 
-    <!-- 第四层：底部信息栏（32 DIP，仅显示基础项目信息） -->
+    <!-- 第四层：底部信息栏（32 DIP）。左侧切换实机与仿真，仿真时整条变为荧光黄 -->
     <Border Grid.Row="3" x:Name="InfoBar" Padding="20,0"
-            Background="{StaticResource InkBrush}"
             BorderBrush="{StaticResource InkBrush}" BorderThickness="0,2,0,0">
+      <Border.Styles>
+        <Style Selector="Border#InfoBar">
+          <Setter Property="Background" Value="{StaticResource InkBrush}" />
+          <Setter Property="TextElement.Foreground" Value="{StaticResource AcidBrush}" />
+        </Style>
+        <Style Selector="Border#InfoBar.simulating">
+          <Setter Property="Background" Value="{StaticResource AcidBrush}" />
+          <Setter Property="TextElement.Foreground" Value="{StaticResource InkBrush}" />
+        </Style>
+      </Border.Styles>
       <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
-        <TextBlock Text="{Binding ProjectName}" FontSize="13" FontWeight="SemiBold"
-                   LetterSpacing="0.5" VerticalAlignment="Center"
-                   TextTrimming="CharacterEllipsis" Foreground="{StaticResource DarkBarSubtleTextBrush}" />
+        <controls:CabinetCapsuleSlider x:Name="ModeSlider" IsCompact="True" VerticalAlignment="Center"
+                                       AutomationProperties.Name="实机与仿真切换" />
         <TextBlock x:Name="TopologyStatusText" Grid.Column="1" Text="{Binding Status}"
-                   FontSize="12" FontWeight="Bold" VerticalAlignment="Center"
-                   Foreground="{StaticResource AcidBrush}" />
+                   FontSize="12" FontWeight="Bold" VerticalAlignment="Center" />
       </Grid>
     </Border>
     <controls:ProjectErrorToast x:Name="ProjectError" Grid.Row="1" Grid.RowSpan="2" />

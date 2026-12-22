@@ -25,6 +25,14 @@ public partial class ChannelBindingPage : ContentPage
     private void OnCreateClick(object? sender, RoutedEventArgs e) =>
         Run("新增通道失败", vm => vm.CreateChannel());
 
+    private async void OnCreateMissingClick(object? sender, RoutedEventArgs e)
+    {
+        if (ViewModel is not { SelectedNode: { } node, PositionsWithoutChannel: { Count: > 0 } positions } || Owner is not { } owner) return;
+        if (await ProjectDialog.ConfirmAsync(owner, "批量新增通道",
+                $"{node.Path}\n\n将为 {positions.Count} 个还没有通道的产品位各新增 1 个通道。", "新增"))
+            Run("批量新增通道失败", vm => vm.CreateMissingChannels());
+    }
+
     private async void OnRenameClick(object? sender, RoutedEventArgs e)
     {
         if (ViewModel is not { SelectedChannel: { } channel, SelectedNode: { } node } || Owner is not { } owner) return;

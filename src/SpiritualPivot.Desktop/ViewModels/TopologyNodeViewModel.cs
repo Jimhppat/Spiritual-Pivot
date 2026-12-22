@@ -16,6 +16,14 @@ public sealed class TopologyNodeViewModel(
     internal TopologyNodeViewModel? Parent => parent;
     public int ChannelCount => readChannelCount?.Invoke(Id) ?? 0;
     internal void RefreshChannelCount() => PropertyChanged?.Invoke(this, new(nameof(ChannelCount)));
+
+    /// <summary>批量新增通道后刷新整棵子树。没有展开过的下级还未创建，展开时自然读到新值。</summary>
+    internal void RefreshChannelCounts()
+    {
+        RefreshChannelCount();
+        foreach (var child in _children ?? []) child.RefreshChannelCounts();
+    }
+
     public string Name => node.Name;
     public NodeType Type => node.Type;
     public string? ParentPath => parent?.Path;

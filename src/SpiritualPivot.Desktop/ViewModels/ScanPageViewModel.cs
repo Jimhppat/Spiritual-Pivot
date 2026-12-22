@@ -18,7 +18,20 @@ public sealed class ScanPageViewModel : INotifyPropertyChanged
     public bool HasSession => _service is not null;
     public bool CanScan => _service is { Session.IsComplete: false } && !IsBusy;
     public string? SessionsDirectory =>
-        _project is null ? null : SqliteScanSessionStore.GetSessionsDirectory(_project.DatabaseFilePath);
+        _project is null ? null : SqliteScanSessionStore.GetSessionsDirectory(_project.DatabaseFilePath, IsSimulated);
+
+    /// <summary>仿真与实机的会话分目录存放，切换时关闭当前会话。</summary>
+    internal bool IsSimulated
+    {
+        get;
+        set
+        {
+            if (field == value) return;
+            Close();
+            field = value;
+            Notify(nameof(SessionsDirectory));
+        }
+    }
 
     public IReadOnlyList<ScanNodeItemViewModel> Nodes { get; private set; } = [];
 
@@ -107,10 +120,11 @@ public sealed class ScanPageViewModel : INotifyPropertyChanged
     {
         if (_project is not { } project || IsBusy) return;
         var scope = _scopeNodeId is Guid id && project.TryGetNode(id, out _) ? id : project.Root.Id;
+        var simulated = IsSimulated;
         await RunAsync(() =>
         {
             var session = ScanSession.Create(project.SnapshotTree(), scope);
-            return (SqliteScanSessionStore.Create(project.DatabaseFilePath, session), session);
+            return (SqliteScanSessionStore.Create(project.DatabaseFilePath, session, simulated), session);
         });
         Message = "已新建扫描会话";
     }
@@ -118,8 +132,14 @@ public sealed class ScanPageViewModel : INotifyPropertyChanged
     public async Task OpenSessionAsync(string sessionFilePath)
     {
         if (_project is not { } project || IsBusy) return;
+        var simulated = IsSimulated;
         await RunAsync(() =>
         {
+            // 打开另一种方式的会话会把仿真条码写进实机记录，或者相反。
+            if (string.Equals(Path.GetDirectoryName(Path.GetFullPath(sessionFilePath)),
+                    SqliteScanSessionStore.GetSessionsDirectory(project.DatabaseFilePath, !simulated), StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException(simulated ? "这是实机的扫描会话，不能在仿真中打开。" : "这是仿真的扫描会话，不能在实机中打开。");
+
             var (store, session) = SqliteScanSessionStore.Open(sessionFilePath);
             if (session.ProjectId != project.Root.Id)
             {
@@ -139,19 +159,20 @@ public sealed class ScanPageViewModel : INotifyPropertyChanged
     public async Task OpenControlGroupAsync(Guid controlGroupId)
     {
         if (_project is not { } project || IsBusy) return;
+        var simulated = IsSimulated;
         var resumed = false;
         await RunAsync(() =>
         {
             var group = project.GetControlGroups().FirstOrDefault(group => group.Id == controlGroupId)
                 ?? throw new InvalidOperationException("控制组不存在，可能已被删除。");
             var session = ScanSession.CreateForControlGroup(project.SnapshotTree(), group);
-            if (TryResume(project.DatabaseFilePath, session) is { } existing)
+            if (TryResume(project.DatabaseFilePath, session, simulated) is { } existing)
             {
                 resumed = true;
                 return existing;
             }
 
-            return (SqliteScanSessionStore.Create(project.DatabaseFilePath, session), session);
+            return (SqliteScanSessionStore.Create(project.DatabaseFilePath, session, simulated), session);
         });
         Message = resumed ? "已继续上次未扫完的会话" : "已新建扫描会话";
     }
@@ -221,10 +242,10 @@ public sealed class ScanPageViewModel : INotifyPropertyChanged
 
     // 只续扫同一控制组最近一次未扫完、且扫描顺序与当前配置一致的会话；其他情况返回 null，由调用方新建。
     private static (SqliteScanSessionStore Store, ScanSession Session)? TryResume(
-        string projectDatabaseFilePath, ScanSession current)
+        string projectDatabaseFilePath, ScanSession current, bool simulated)
     {
         if (current.ControlGroupId is not Guid groupId ||
-            SqliteScanSessionStore.FindLatestSessionFile(projectDatabaseFilePath, groupId) is not { } path)
+            SqliteScanSessionStore.FindLatestSessionFile(projectDatabaseFilePath, groupId, simulated) is not { } path)
             return null;
 
         try
