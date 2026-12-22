@@ -2,7 +2,6 @@ using System.Net;
 using System.Net.Sockets;
 using SpiritualPivot.Application.Connections;
 using SpiritualPivot.Communication;
-using SpiritualPivot.Kernel.Connections;
 using Xunit;
 
 namespace SpiritualPivot.Kernel.Tests;

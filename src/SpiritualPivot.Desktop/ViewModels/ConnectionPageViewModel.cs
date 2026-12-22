@@ -3,7 +3,6 @@ using Avalonia.Threading;
 using SpiritualPivot.Application.Connections;
 using SpiritualPivot.Application.Topology;
 using SpiritualPivot.Desktop.Logging;
-using SpiritualPivot.Kernel.Connections;
 
 namespace SpiritualPivot.Desktop.ViewModels;
 

@@ -2,6 +2,8 @@
 
 桌面界面设计、开发和评审以 [UI 视觉规范](docs/ui/visual-style.md) 为准。
 
+接入硬件以 [硬件接入约定](docs/design/device-access.md) 为准。
+
 ## 日志
 
 侧边栏“日志”显示本次运行最近 1000 条记录。完整日志按天写入 `%LOCALAPPDATA%\Spiritual Pivot\logs`，保留 14 天。

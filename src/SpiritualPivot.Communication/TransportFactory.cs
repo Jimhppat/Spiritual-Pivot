@@ -4,7 +4,6 @@ using System.Net;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using SpiritualPivot.Application.Connections;
-using SpiritualPivot.Kernel.Connections;
 
 namespace SpiritualPivot.Communication;
 

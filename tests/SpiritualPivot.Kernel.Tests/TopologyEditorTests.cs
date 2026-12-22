@@ -1,7 +1,7 @@
 using System.Text.Json;
+using SpiritualPivot.Application.Connections;
 using SpiritualPivot.Application.Topology;
 using SpiritualPivot.Kernel.Channels;
-using SpiritualPivot.Kernel.Connections;
 using SpiritualPivot.Kernel.Topology;
 using SpiritualPivot.Persistence;
 using Xunit;

@@ -1,7 +1,7 @@
 using System.Data;
 using Dapper;
 using Microsoft.Data.Sqlite;
-using SpiritualPivot.Kernel.Connections;
+using SpiritualPivot.Application.Connections;
 
 namespace SpiritualPivot.Persistence;
 

@@ -1,7 +1,7 @@
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using SpiritualPivot.Application.Connections;
 using SpiritualPivot.Desktop.ViewModels;
-using SpiritualPivot.Kernel.Connections;
 
 namespace SpiritualPivot.Desktop.Views;
 

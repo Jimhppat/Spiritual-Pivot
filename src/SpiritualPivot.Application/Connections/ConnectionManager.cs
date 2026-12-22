@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using SpiritualPivot.Kernel.Connections;
 
 namespace SpiritualPivot.Application.Connections;
 

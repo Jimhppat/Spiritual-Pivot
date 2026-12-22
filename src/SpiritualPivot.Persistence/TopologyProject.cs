@@ -2,9 +2,9 @@ using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 using Microsoft.Data.Sqlite;
+using SpiritualPivot.Application.Connections;
 using SpiritualPivot.Application.Topology;
 using SpiritualPivot.Kernel.Channels;
-using SpiritualPivot.Kernel.Connections;
 using SpiritualPivot.Kernel.Topology;
 
 namespace SpiritualPivot.Persistence;

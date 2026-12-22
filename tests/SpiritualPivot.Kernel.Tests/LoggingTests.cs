@@ -3,7 +3,6 @@ using Serilog;
 using Serilog.Events;
 using SpiritualPivot.Application.Connections;
 using SpiritualPivot.Desktop.Logging;
-using SpiritualPivot.Kernel.Connections;
 using Xunit;
 
 namespace SpiritualPivot.Kernel.Tests;

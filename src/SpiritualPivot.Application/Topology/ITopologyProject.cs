@@ -1,5 +1,5 @@
+using SpiritualPivot.Application.Connections;
 using SpiritualPivot.Kernel.Channels;
-using SpiritualPivot.Kernel.Connections;
 using SpiritualPivot.Kernel.Topology;
 
 namespace SpiritualPivot.Application.Topology;

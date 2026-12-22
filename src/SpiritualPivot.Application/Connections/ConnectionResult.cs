@@ -1,6 +1,5 @@
 using System.Net.Sockets;
 using System.Runtime.ExceptionServices;
-using SpiritualPivot.Kernel.Connections;
 
 namespace SpiritualPivot.Application.Connections;
 

@@ -2,7 +2,7 @@ using System.Net;
 using System.Net.Sockets;
 using SpiritualPivot.Kernel.Topology;
 
-namespace SpiritualPivot.Kernel.Connections;
+namespace SpiritualPivot.Application.Connections;
 
 public enum SerialParity { None, Odd, Even }
 public enum SerialFlowControl { None, Software, Hardware }

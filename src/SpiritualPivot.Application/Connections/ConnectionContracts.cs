@@ -1,5 +1,3 @@
-using SpiritualPivot.Kernel.Connections;
-
 namespace SpiritualPivot.Application.Connections;
 
 public enum BusState { Disconnected, Connecting, Connected, Disconnecting, Faulted }

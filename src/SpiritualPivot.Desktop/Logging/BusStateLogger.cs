@@ -1,6 +1,5 @@
 using Serilog;
 using SpiritualPivot.Application.Connections;
-using SpiritualPivot.Kernel.Connections;
 
 namespace SpiritualPivot.Desktop.Logging;
 

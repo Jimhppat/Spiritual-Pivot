@@ -1,4 +1,4 @@
-using SpiritualPivot.Kernel.Connections;
+using SpiritualPivot.Application.Connections;
 
 namespace SpiritualPivot.Application.Topology;
 

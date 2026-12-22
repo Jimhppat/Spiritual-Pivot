@@ -12,7 +12,7 @@
 | TCP | 无默认地址或端口 | 软件主动连接远端 IP，端口 1–65535 |
 | 连接、读取、写入超时 | 5000、3000、3000 ms | 按总线设置，适用于单次操作。完整报文或业务请求的截止时间由上层控制 |
 
-配置由 [BusDefinition](../../src/SpiritualPivot.Kernel/Connections/BusDefinition.cs) 校验，与物理拓扑和 `ChannelTwin` 独立。通过 [TopologyEditor](../../src/SpiritualPivot.Application/Topology/TopologyEditor.Buses.cs) 编辑，和通道、控制组共用保存与放弃流程。在线时可改名，修改端点、超时或删除前先断开。已改参数的草稿保存前不能连接。
+配置由 [BusDefinition](../../src/SpiritualPivot.Application/Connections/BusDefinition.cs) 校验，与物理拓扑和 `ChannelTwin` 独立。通过 [TopologyEditor](../../src/SpiritualPivot.Application/Topology/TopologyEditor.Buses.cs) 编辑，和通道、控制组共用保存与放弃流程。在线时可改名，修改端点、超时或删除前先断开。已改参数的草稿保存前不能连接。
 
 项目 SQLite 的可选表 `ConnectionBuses` 在第一次提交非空总线列表时创建。没有该表的项目按空列表读取，既有拓扑版本和物理编号文件格式不变。存储层在事务内核对已保存的总线基线，过期实例需要重载。整树重写和删节点都保留总线。连接、占用、故障和正在传输的数据只存在于内存。
 
@@ -24,7 +24,7 @@
 
 ## 在上层使用管道
 
-桌面端在项目切换时创建一个 [ConnectionManager](../../src/SpiritualPivot.Application/Connections/ConnectionManager.cs)，提交成功后通过 `ApplyDefinitions` 同步配置。新增协议服务应通过 [IConnectionManager](../../src/SpiritualPivot.Application/Connections/ConnectionContracts.cs) 复用当前项目实例。独立宿主的组装方式如下。
+桌面端在项目切换时创建一个 [ConnectionManager](../../src/SpiritualPivot.Application/Connections/ConnectionManager.cs)，提交成功后通过 `ApplyDefinitions` 同步配置。新增协议服务应通过 [IConnectionManager](../../src/SpiritualPivot.Application/Connections/ConnectionContracts.cs) 复用当前项目实例，设备驱动按 [硬件接入约定](device-access.md) 编写。独立宿主的组装方式如下。
 
 ```csharp
 await using var manager = new ConnectionManager(new TransportFactory(), project.GetBuses());
