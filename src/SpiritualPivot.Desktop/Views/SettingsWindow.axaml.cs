@@ -38,7 +38,7 @@ public partial class SettingsWindow : Window
         }
         catch (Exception ex)
         {
-            ProjectError.Show("选择文件夹失败", ex.Message);
+            ProjectError.Show("选择文件夹失败", ex);
         }
     }
 
@@ -60,7 +60,7 @@ public partial class SettingsWindow : Window
         }
         catch (Exception ex)
         {
-            ProjectError.Show("选择项目失败", ex.Message);
+            ProjectError.Show("选择项目失败", ex);
         }
     }
 
@@ -89,7 +89,7 @@ public partial class SettingsWindow : Window
         }
         catch (Exception ex)
         {
-            ProjectError.Show("保存项目设置失败", ex.Message);
+            ProjectError.Show("保存项目设置失败", ex);
             return;
         }
         finally

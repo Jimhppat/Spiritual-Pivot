@@ -1,5 +1,6 @@
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using SpiritualPivot.Desktop.Logging;
 using SpiritualPivot.Desktop.ViewModels;
 using SpiritualPivot.Persistence;
 
@@ -13,11 +14,13 @@ public partial class MainWindow : Window
     private readonly ChannelBindingPageViewModel _channels;
     private readonly ScanPageViewModel _scan = new();
     private readonly ConsolePageViewModel _console = new();
+    private readonly LogPageViewModel _log = new(AppLog.Recent);
     private MonitorPage? _monitorPage;
     private ControlGroupPage? _controlGroupPage;
     private ChannelBindingPage? _channelPage;
     private ScanPage? _scanPage;
     private ConsolePage? _consolePage;
+    private LogPage? _logPage;
     private readonly StartupSettings _settings = StartupSettings.ForCurrentUser();
     private bool _confirmingClose;
     private bool _allowClose;
@@ -67,7 +70,7 @@ public partial class MainWindow : Window
         catch (Exception ex)
         {
             var title = _settings.DefaultProjectPath is null ? "读取项目设置失败" : "无法打开默认启动项目";
-            ProjectError.Show(title, ex.Message);
+            ProjectError.Show(title, ex);
         }
     }
 
@@ -186,6 +189,16 @@ public partial class MainWindow : Window
         SetActiveDrawerButton(ConsoleButton);
     }
 
+    // 日志不依赖项目，也不影响编辑会话，可随时进入。
+    private void OnLogClick(object? sender, RoutedEventArgs e)
+    {
+        MainContent.IsPaneOpen = false;
+        MainContent.Content = _logPage ??= new LogPage { DataContext = _log };
+        CurrentPageTitle.Text = "日志";
+        TopologyStatusText.IsVisible = false;
+        SetActiveDrawerButton(LogButton);
+    }
+
     private void SetActiveDrawerButton(Button active)
     {
         MonitorButton.Classes.Set("current", ReferenceEquals(active, MonitorButton));
@@ -194,6 +207,7 @@ public partial class MainWindow : Window
         ControlGroupButton.Classes.Set("current", ReferenceEquals(active, ControlGroupButton));
         ScanButton.Classes.Set("current", ReferenceEquals(active, ScanButton));
         ConsoleButton.Classes.Set("current", ReferenceEquals(active, ConsoleButton));
+        LogButton.Classes.Set("current", ReferenceEquals(active, LogButton));
     }
 
     private async void OnSettingsClick(object? sender, RoutedEventArgs e)

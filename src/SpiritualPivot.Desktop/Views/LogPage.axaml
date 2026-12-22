@@ -1,0 +1,88 @@
+<ContentPage xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:SpiritualPivot.Desktop.ViewModels"
+             xmlns:logging="using:SpiritualPivot.Desktop.Logging"
+             x:Class="SpiritualPivot.Desktop.Views.LogPage"
+             x:DataType="vm:LogPageViewModel" x:CompileBindings="True"
+             Background="{StaticResource WorkspaceBrush}">
+  <Grid RowDefinitions="Auto,*,Auto">
+    <Border Background="{StaticResource DeckBrush}" BorderBrush="{StaticResource InkBrush}"
+            BorderThickness="0,0,0,2.5" Padding="16,10">
+      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+        <WrapPanel ItemSpacing="10" LineSpacing="8">
+          <Button Classes="projectAction" Classes.accent="{Binding ShowsAll}" Tag="{x:Static vm:LogFilter.All}"
+                  Content="全部" Click="OnFilterClick" />
+          <Button Classes="projectAction" Classes.accent="{Binding ShowsErrors}" Tag="{x:Static vm:LogFilter.Error}"
+                  Content="错误" Click="OnFilterClick" />
+          <Button Classes="projectAction" Classes.accent="{Binding ShowsWarnings}" Tag="{x:Static vm:LogFilter.Warning}"
+                  Content="警告" Click="OnFilterClick" />
+          <Button Classes="projectAction" Classes.accent="{Binding ShowsInformation}" Tag="{x:Static vm:LogFilter.Information}"
+                  Content="信息" Click="OnFilterClick" />
+        </WrapPanel>
+        <Button Grid.Column="1" Classes="projectAction" Content="打开日志文件夹" Click="OnOpenFolderClick" />
+      </Grid>
+    </Border>
+
+    <TextBlock Grid.Row="1" Text="暂无日志" IsVisible="{Binding !HasEntries}" HorizontalAlignment="Center"
+               VerticalAlignment="Center" FontWeight="Bold" FontSize="20" />
+    <ListBox x:Name="EntryList" Grid.Row="1" IsVisible="{Binding HasEntries}" ItemsSource="{Binding Entries}"
+             SelectedItem="{Binding Selected, Mode=TwoWay}" AutomationProperties.Name="日志"
+             Background="{StaticResource SurfaceBrush}" Padding="0"
+             AutoScrollToSelectedItem="False" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+      <ListBox.Styles>
+        <Style Selector="ListBoxItem">
+          <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+          <Setter Property="Padding" Value="16,6" />
+          <Setter Property="BorderBrush" Value="{StaticResource SubtleDividerBrush}" />
+          <Setter Property="BorderThickness" Value="0,0,0,1" />
+        </Style>
+        <Style Selector="ListBoxItem:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+          <Setter Property="Background" Value="{StaticResource AcidBrush}" />
+        </Style>
+        <Style Selector="ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
+          <Setter Property="Background" Value="{StaticResource SignalBrush}" />
+        </Style>
+        <Style Selector="Border.level">
+          <Setter Property="BorderBrush" Value="{StaticResource InkBrush}" />
+          <Setter Property="BorderThickness" Value="1.5" />
+          <Setter Property="Background" Value="{StaticResource SurfaceBrush}" />
+        </Style>
+        <Style Selector="Border.level > TextBlock">
+          <Setter Property="Foreground" Value="{StaticResource InkBrush}" />
+        </Style>
+        <Style Selector="Border.level.error">
+          <Setter Property="Background" Value="{StaticResource InkBrush}" />
+        </Style>
+        <Style Selector="Border.level.error > TextBlock">
+          <Setter Property="Foreground" Value="{StaticResource SurfaceBrush}" />
+        </Style>
+      </ListBox.Styles>
+      <ListBox.ItemTemplate>
+        <DataTemplate DataType="logging:LogEntry">
+          <Grid ColumnDefinitions="Auto,Auto,48,*" ColumnSpacing="14">
+            <TextBlock Text="{Binding Time}" FontFamily="Consolas" VerticalAlignment="Center"
+                       Foreground="{StaticResource InkBrush}" />
+            <Border Grid.Column="1" Classes="level" Classes.error="{Binding IsError}" Padding="7,2" VerticalAlignment="Center">
+              <TextBlock Text="{Binding LevelText}" FontSize="12" FontWeight="Bold" />
+            </Border>
+            <TextBlock Grid.Column="2" Text="{Binding Source}" FontWeight="Bold" VerticalAlignment="Center"
+                       TextTrimming="CharacterEllipsis" Foreground="{StaticResource InkBrush}" />
+            <TextBlock Grid.Column="3" Text="{Binding Summary}" VerticalAlignment="Center"
+                       TextTrimming="CharacterEllipsis" Foreground="{StaticResource InkBrush}" />
+          </Grid>
+        </DataTemplate>
+      </ListBox.ItemTemplate>
+    </ListBox>
+
+    <Border x:Name="DetailPanel" Grid.Row="2" IsVisible="{Binding HasSelection}" Background="{StaticResource DeckBrush}"
+            BorderBrush="{StaticResource InkBrush}" BorderThickness="0,2.5,0,0" Padding="16,12">
+      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+        <TextBox Text="{Binding Selected.Detail, Mode=OneWay}" IsReadOnly="True" AcceptsReturn="True"
+                 TextWrapping="Wrap" FontFamily="Consolas, Microsoft YaHei UI" MinHeight="38"
+                 AutomationProperties.Name="日志详情" />
+        <Button x:Name="CopyButton" Grid.Column="1" Classes="projectAction" Content="复制" Click="OnCopyClick"
+                VerticalAlignment="Top" />
+      </Grid>
+    </Border>
+  </Grid>
+</ContentPage>

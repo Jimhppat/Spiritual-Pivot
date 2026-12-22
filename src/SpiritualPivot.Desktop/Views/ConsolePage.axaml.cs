@@ -1,5 +1,6 @@
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using SpiritualPivot.Desktop.Logging;
 using SpiritualPivot.Desktop.ViewModels;
 
 namespace SpiritualPivot.Desktop.Views;
@@ -50,6 +51,8 @@ public partial class ConsolePage : ContentPage
             scan?.Close();
             if (TopLevel.GetTopLevel(this) == owner)
                 await ProjectDialog.ShowErrorAsync(owner, "无法开始扫码", ex);
+            else
+                AppLog.Failure("界面", "无法开始扫码", ex);
         }
         finally
         {

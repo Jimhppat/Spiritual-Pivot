@@ -204,6 +204,8 @@ public sealed class TopologyProject : ITopologyProject
         catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException
                                    or TimeoutException or SqliteException or System.Data.DataException or ArgumentException)
         {
+            // 调用方只得到原因文字，完整异常在此留作诊断。
+            Trace.TraceWarning($"[SpiritualPivot] 打开项目失败：{databaseFilePath}。原因：{ex}");
             project = null;
             error = ex.Message;
             return false;

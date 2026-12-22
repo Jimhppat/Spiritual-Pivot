@@ -48,7 +48,7 @@ public partial class ChannelBindingPage : ContentPage
         }
         catch (Exception ex)
         {
-            Owner?.ProjectError.Show(title, ex.Message);
+            Owner?.ProjectError.Show(title, ex);
         }
     }
 }

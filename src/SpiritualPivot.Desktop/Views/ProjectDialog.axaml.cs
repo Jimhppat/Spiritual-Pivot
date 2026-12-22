@@ -2,6 +2,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
+using SpiritualPivot.Desktop.Logging;
 
 namespace SpiritualPivot.Desktop.Views;
 
@@ -74,6 +75,7 @@ public partial class ProjectDialog : Window
 
     internal static Task ShowErrorAsync(Window owner, string title, Exception error)
     {
+        AppLog.Failure("界面", title, error);
         var dialog = new ProjectDialog(title, error.Message, "确定");
         dialog.Cancel.IsVisible = false;
         dialog.Accept.IsDefault = true;

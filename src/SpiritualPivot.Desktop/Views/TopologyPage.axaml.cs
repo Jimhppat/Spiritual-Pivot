@@ -1,5 +1,6 @@
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using SpiritualPivot.Desktop.Logging;
 using SpiritualPivot.Desktop.ViewModels;
 using SpiritualPivot.Persistence;
 
@@ -24,10 +25,11 @@ public partial class TopologyPage : ContentPage
         try
         {
             await ViewModel.LoadAsync(() => TopologyProject.Create(directory, setup.Name, setup.Plan));
+            AppLog.For("项目").Information("已新建项目：{Path}", (ViewModel.Project as TopologyProject)?.DatabaseFilePath);
         }
         catch (Exception ex)
         {
-            Owner.ProjectError.Show("新建项目失败", ex.Message);
+            Owner.ProjectError.Show("新建项目失败", ex);
         }
     }
 
@@ -41,7 +43,7 @@ public partial class TopologyPage : ContentPage
         }
         catch (Exception ex)
         {
-            Owner.ProjectError.Show("打开项目失败", ex.Message);
+            Owner.ProjectError.Show("打开项目失败", ex);
         }
     }
 
@@ -58,6 +60,7 @@ public partial class TopologyPage : ContentPage
             return project;
         });
         if (error is not null) Owner.ProjectError.Show($"{title} · {Path.GetFileName(path)}", error);
+        else if (path is not null) AppLog.For("项目").Information("已打开项目：{Path}", path);
     }
 
     private async void OnSaveProjectClick(object? sender, RoutedEventArgs e) => await TrySaveAsync(Owner);

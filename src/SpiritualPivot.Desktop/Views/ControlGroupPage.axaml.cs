@@ -69,7 +69,7 @@ public partial class ControlGroupPage : ContentPage
         }
         catch (Exception ex)
         {
-            Owner?.ProjectError.Show(title, ex.Message);
+            Owner?.ProjectError.Show(title, ex);
         }
     }
 }

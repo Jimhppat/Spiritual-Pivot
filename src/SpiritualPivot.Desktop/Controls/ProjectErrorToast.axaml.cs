@@ -1,6 +1,7 @@
 using Avalonia.Animation;
 using Avalonia.Controls;
 using Avalonia.Threading;
+using SpiritualPivot.Desktop.Logging;
 
 namespace SpiritualPivot.Desktop.Controls;
 
@@ -18,7 +19,19 @@ public partial class ProjectErrorToast : UserControl
         DetachedFromVisualTree += (_, _) => Dismiss();
     }
 
+    internal void Show(string title, Exception error)
+    {
+        AppLog.Failure("界面", title, error);
+        Display(title, error.Message);
+    }
+
     internal void Show(string title, string message)
+    {
+        AppLog.For("界面").Error("{Title}：{Reason}", title, message);
+        Display(title, message);
+    }
+
+    private void Display(string title, string message)
     {
         _timer.Stop();
         Heading.Text = title;

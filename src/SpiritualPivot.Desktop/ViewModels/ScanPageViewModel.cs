@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Data.Common;
 using SpiritualPivot.Application.Scanning;
+using SpiritualPivot.Desktop.Logging;
 using SpiritualPivot.Kernel.Scanning;
 using SpiritualPivot.Persistence;
 
@@ -172,6 +173,10 @@ public sealed class ScanPageViewModel : INotifyPropertyChanged
         }
         catch (Exception ex)
         {
+            // 重复、空条码等属于扫码输入问题，其余（如写入失败）按错误记录。
+            var log = AppLog.For("扫码");
+            if (ex is InvalidOperationException or ArgumentException) log.Warning("未记录：{Reason}", ex.Message);
+            else log.Error(ex, "未记录：{Reason}", ex.Message);
             Message = $"未记录　{ex.Message}";
         }
     }
@@ -232,6 +237,7 @@ public sealed class ScanPageViewModel : INotifyPropertyChanged
         catch (Exception ex) when (ex is IOException or InvalidDataException or DbException)
         {
             // 旧会话无法打开时直接新建，不影响本次扫码。
+            AppLog.For("扫码").Warning(ex, "无法继续上次会话，将新建会话：{Path}", path);
         }
 
         return null;

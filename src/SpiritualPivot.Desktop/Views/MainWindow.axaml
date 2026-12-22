@@ -216,6 +216,14 @@
                 <TextBlock Text="控制台" VerticalAlignment="Center" />
               </StackPanel>
             </Button>
+            <Button x:Name="LogButton" Classes="drawerItem"
+                    AutomationProperties.Name="日志" Click="OnLogClick">
+              <StackPanel Orientation="Horizontal" Spacing="12">
+                <Path Width="20" Height="20" Stroke="{Binding $parent[Button].Foreground}"
+                      StrokeThickness="1.8" Data="M3,1 H13 L17,5 V19 H3 Z M6.5,8 H13.5 M6.5,11.5 H13.5 M6.5,15 H11" />
+                <TextBlock Text="日志" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
             <Button x:Name="SettingsButton" Classes="drawerItem"
                     AutomationProperties.Name="设置" Click="OnSettingsClick">
               <StackPanel Orientation="Horizontal" Spacing="12">
