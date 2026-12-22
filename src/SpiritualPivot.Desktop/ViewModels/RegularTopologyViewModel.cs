@@ -6,29 +6,43 @@ namespace SpiritualPivot.Desktop.ViewModels;
 
 internal sealed class RegularTopologyViewModel : INotifyPropertyChanged
 {
-    public RegularTopologyViewModel(string projectName)
+    private readonly Dictionary<NodeType, string?> _inputs = [];
+
+    public RegularTopologyViewModel(string projectName, TopologyProfile profile)
     {
         ProjectName = projectName;
-        Levels =
-        [
-            new("柜体数量", UpdatePreview),
-            new("每柜层数", UpdatePreview),
-            new("每层槽位数", UpdatePreview),
-            new("每槽位治具数", UpdatePreview),
-            new("每治具产品位数", UpdatePreview)
-        ];
-        UpdatePreview();
+        SetProfile(profile);
     }
 
     public string ProjectName { get; }
-    public IReadOnlyList<Level> Levels { get; }
+    public TopologyProfile Profile { get; private set; } = TopologyProfile.Full;
+    public IReadOnlyList<Level> Levels { get; private set; } = [];
     public RegularTopologyPlan? Plan { get; private set; }
     public bool CanGenerate => Plan is not null;
     public string Summary { get; private set; } = string.Empty;
 
+    internal void SetProfile(TopologyProfile profile)
+    {
+        // 切换中间层级后，保留每种节点原来的输入，避免数量跟着行号错位。
+        foreach (var level in Levels) _inputs[level.Type] = level.Input;
+        Profile = profile;
+        var levels = new List<Level>();
+        var parent = NodeType.Project;
+        foreach (var type in profile.EnabledLevels)
+        {
+            var parentLabel = parent == NodeType.Cabinet ? "柜" : TopologyNodeViewModel.Label(parent);
+            var label = type == NodeType.Cabinet ? "柜体数量" : $"每{parentLabel}{TopologyNodeViewModel.Label(type)}数";
+            levels.Add(new Level(type, label, _inputs.GetValueOrDefault(type, "1"), UpdatePreview));
+            parent = type;
+        }
+        Levels = levels;
+        UpdatePreview();
+        PropertyChanged?.Invoke(this, new(nameof(Levels)));
+    }
+
     private void UpdatePreview()
     {
-        Span<int> counts = stackalloc int[Levels.Count];
+        var counts = new int[Levels.Count];
         Plan = null;
         for (var i = 0; i < Levels.Count; i++)
         {
@@ -42,7 +56,7 @@ internal sealed class RegularTopologyViewModel : INotifyPropertyChanged
             }
         }
 
-        var plan = new RegularTopologyPlan(counts[0], counts[1], counts[2], counts[3], counts[4]);
+        var plan = new RegularTopologyPlan(Profile, counts);
         for (var i = 0; i < Levels.Count; i++)
             Levels[i].Total = plan.Totals[i].ToString("N0");
 
@@ -61,8 +75,9 @@ internal sealed class RegularTopologyViewModel : INotifyPropertyChanged
         PropertyChanged?.Invoke(this, new(nameof(CanGenerate)));
     }
 
-    internal sealed class Level(string label, Action updatePreview) : INotifyPropertyChanged
+    internal sealed class Level(NodeType type, string label, string? initialValue, Action updatePreview) : INotifyPropertyChanged
     {
+        public NodeType Type => type;
         public string Label => label;
         public string? Input
         {
@@ -73,7 +88,7 @@ internal sealed class RegularTopologyViewModel : INotifyPropertyChanged
                 field = value;
                 updatePreview();
             }
-        } = "1";
+        } = initialValue;
 
         public string Total
         {

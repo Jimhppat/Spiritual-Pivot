@@ -11,6 +11,7 @@ public sealed class TopologyPageViewModel : INotifyPropertyChanged
 
     // 控制分组页与拓扑页共用同一编辑会话；保存后会重新签出，使用方不要缓存。
     internal TopologyEditor? Editor => _editor;
+    internal TopologyProfile Profile => _editor?.Profile ?? TopologyProfile.Full;
 
     public IReadOnlyList<TopologyNodeViewModel> Roots { get; private set; } = [];
     public bool HasProject => Project is not null;
@@ -110,7 +111,10 @@ public sealed class TopologyPageViewModel : INotifyPropertyChanged
             if (editor is null) return;
             Project = project;
             _editor = editor;
-            var root = new TopologyNodeViewModel(editor.Root, id => _editor.GetChildren(id)) { IsExpanded = true };
+            var root = new TopologyNodeViewModel(editor.Root, id => _editor.GetChildren(id), profile: editor.Profile)
+            {
+                IsExpanded = true
+            };
             Roots = [root];
             Notify(nameof(Roots), nameof(HasProject), nameof(ProjectName));
             SelectedNode = root;
@@ -138,7 +142,7 @@ public sealed class TopologyPageViewModel : INotifyPropertyChanged
 
             // 生成与保存是一个用户动作。提交后重新签出快照，界面不再保留未保存状态。
             _editor = await Task.Run(() => new TopologyEditor(project));
-            var root = new TopologyNodeViewModel(_editor.Root, id => _editor.GetChildren(id))
+            var root = new TopologyNodeViewModel(_editor.Root, id => _editor.GetChildren(id), profile: _editor.Profile)
             {
                 IsExpanded = true
             };

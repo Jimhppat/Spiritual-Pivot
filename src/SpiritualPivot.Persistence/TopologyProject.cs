@@ -45,6 +45,8 @@ public sealed class TopologyProject : ITopologyProject
 
     public TopologyNode Root => CurrentTree.Root;
 
+    public TopologyProfile Profile => CurrentTree.Profile;
+
     public int NodeCount => CurrentTree.NodeCount;
 
     public IReadOnlyCollection<TopologyNode> Nodes => CurrentTree.Nodes;
@@ -63,14 +65,18 @@ public sealed class TopologyProject : ITopologyProject
     /// 创建新项目：校验名称、生成 UUID v7 根节点、初始化独立 SQLite 数据库与对应物理编号 JSON 文件。
     /// 禁止覆盖已有项目文件；任一步骤失败时自动清理本次创建的未完成文件。
     /// </summary>
-    public static TopologyProject Create(string projectDirectory, string projectName)
+    public static TopologyProject Create(string projectDirectory, string projectName) =>
+        CreateEmpty(projectDirectory, projectName, TopologyProfile.Full);
+
+    /// <summary>只创建根节点并保存层级选择，后续手动编辑和一键拓扑沿用该配置。</summary>
+    public static TopologyProject CreateEmpty(string projectDirectory, string projectName, TopologyProfile profile)
     {
         ValidateProjectDirectory(projectDirectory);
-        return CreateCore(projectDirectory, TopologyTree.CreateProject(projectName));
+        return CreateCore(projectDirectory, TopologyTree.CreateProject(projectName, profile));
     }
 
     /// <summary>
-    /// 创建并立即持久化标准五级拓扑。项目文件发布前会在内存中完成整棵树的构建，
+    /// 创建并立即持久化项目选定的拓扑。项目文件发布前会在内存中完成整棵树的构建，
     /// 因此创建成功后 SQLite、物理编号 JSON 与返回的项目状态天然一致。
     /// </summary>
     public static TopologyProject Create(
@@ -81,8 +87,8 @@ public sealed class TopologyProject : ITopologyProject
         ArgumentNullException.ThrowIfNull(plan);
         ValidateProjectDirectory(projectDirectory);
 
-        var tree = TopologyTree.CreateProject(projectName);
-        PopulateRegularTopology(tree, plan);
+        var tree = TopologyTree.CreateProject(projectName, plan.Profile);
+        plan.PopulateEmptyTree(tree, BarcodeDefaultProfile.Empty);
         return CreateCore(projectDirectory, tree);
     }
 
@@ -170,43 +176,6 @@ public sealed class TopologyProject : ITopologyProject
         if (string.IsNullOrWhiteSpace(projectDirectory))
         {
             throw new ArgumentException("项目存放目录不能为空或纯空白。", nameof(projectDirectory));
-        }
-    }
-
-    private static void PopulateRegularTopology(TopologyTree tree, RegularTopologyPlan plan)
-    {
-        if (!plan.FitsInMemory)
-        {
-            throw new InvalidOperationException("预计节点数超出当前可用内存，请减少数量。");
-        }
-
-        Populate(tree.Root.Id, 0);
-
-        void Populate(Guid parentId, int level)
-        {
-            var parent = tree.GetNode(parentId);
-            var count = plan.Counts[level];
-            var childType = TopologyTree.GetAllowedChildType(parent.Type)
-                ?? throw new InvalidOperationException("标准拓扑不能继续向最低层级添加节点。");
-            var prefix = childType switch
-            {
-                NodeType.Cabinet => "柜体",
-                NodeType.Layer => "层",
-                NodeType.Slot => "槽位",
-                NodeType.Fixture => "治具",
-                NodeType.ProductPosition => "产品位",
-                _ => throw new ArgumentOutOfRangeException(nameof(childType), childType,
-                    $"不支持为节点类型 {childType} 生成默认名称。")
-            };
-
-            for (var i = 1; i <= count; i++)
-            {
-                var child = tree.AddNode(parentId, childType, $"{prefix}{i:D2}");
-                if (level + 1 < plan.Counts.Count)
-                {
-                    Populate(child.Id, level + 1);
-                }
-            }
         }
     }
 
@@ -652,6 +621,9 @@ public sealed class TopologyProject : ITopologyProject
 
     private static void ValidateSnapshotImmutableAttributes(TopologyTree baseline, TopologyTree candidate)
     {
+        if (candidate.Profile != baseline.Profile)
+            throw new InvalidOperationException("禁止更改已创建项目的拓扑层级配置。");
+
         foreach (var existingNode in baseline.Nodes)
         {
             if (!candidate.TryGetNode(existingNode.Id, out var candidateNode))
@@ -682,7 +654,8 @@ public sealed class TopologyProject : ITopologyProject
 
     private static bool HaveSameNodes(TopologyTree expected, TopologyTree actual)
     {
-        if (expected.Root.Id != actual.Root.Id || expected.NodeCount != actual.NodeCount)
+        if (expected.Profile != actual.Profile ||
+            expected.Root.Id != actual.Root.Id || expected.NodeCount != actual.NodeCount)
         {
             return false;
         }
@@ -727,9 +700,9 @@ public sealed class TopologyProject : ITopologyProject
     private static TopologyTree? TryLoadTree(
         string databaseFilePath, string positionsFilePath, out SqliteTopologyStore.SchemaError? error)
     {
-        var nodes = SqliteTopologyStore.TryLoadNodes(databaseFilePath, out error);
-        if (nodes is null) return null;
-        var (tree, _) = AssembleAndValidateTree(nodes, positionsFilePath);
+        var data = SqliteTopologyStore.TryLoadNodes(databaseFilePath, out error);
+        if (data is null) return null;
+        var (tree, _) = AssembleAndValidateTree(data, positionsFilePath);
         return tree;
     }
 
@@ -739,14 +712,15 @@ public sealed class TopologyProject : ITopologyProject
         string databaseFilePath,
         string positionsFilePath)
     {
-        var nodes = SqliteTopologyStore.LoadNodes(connection, transaction, databaseFilePath);
-        return AssembleAndValidateTree(nodes, positionsFilePath);
+        var data = SqliteTopologyStore.LoadNodes(connection, transaction, databaseFilePath);
+        return AssembleAndValidateTree(data, positionsFilePath);
     }
 
     private static (TopologyTree Tree, byte[] RawJsonBytes) AssembleAndValidateTree(
-        List<TopologyNode> nodes,
+        SqliteTopologyStore.TopologyData data,
         string positionsFilePath)
     {
+        var (nodes, profile) = data;
         var (jsonProjectId, positions, rawJsonBytes) = PhysicalPositionFile.ReadAndValidateWithBytes(positionsFilePath);
 
         var roots = nodes.Where(static n => n.Type == NodeType.Project).ToList();
@@ -763,7 +737,7 @@ public sealed class TopologyProject : ITopologyProject
 
         try
         {
-            return (TopologyTree.Restore(nodes, positions), rawJsonBytes);
+            return (TopologyTree.Restore(nodes, positions, profile), rawJsonBytes);
         }
         catch (InvalidOperationException ex)
         {

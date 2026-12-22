@@ -18,14 +18,9 @@ internal sealed class BarcodeSettingsViewModel : INotifyPropertyChanged
         _selectedNodeId = topology.SelectedNode?.Id ?? topology.RootId;
 
         var defaults = topology.BarcodeDefaults;
-        Defaults =
-        [
-            new(NodeType.Cabinet, "柜体", defaults.CabinetCount, Refresh),
-            new(NodeType.Layer, "层", defaults.LayerCount, Refresh),
-            new(NodeType.Slot, "槽位", defaults.SlotCount, Refresh),
-            new(NodeType.Fixture, "治具", defaults.FixtureCount, Refresh),
-            new(NodeType.ProductPosition, "产品位", defaults.ProductPositionCount, Refresh)
-        ];
+        Defaults = topology.Profile.EnabledLevels
+            .Select(type => new DefaultItem(type, TopologyNodeViewModel.Label(type), defaults.Get(type), Refresh))
+            .ToArray();
 
         Scopes = topology.SelectedNode is { Type: not NodeType.Project } selected
             ? [
@@ -33,15 +28,7 @@ internal sealed class BarcodeSettingsViewModel : INotifyPropertyChanged
                 new(selected.Id, $"当前节点及下级 · {selected.Path}")
             ]
             : [new(topology.RootId, "整个项目")];
-        Types =
-        [
-            new(null, "全部节点"),
-            new(NodeType.Cabinet, "柜体"),
-            new(NodeType.Layer, "层"),
-            new(NodeType.Slot, "槽位"),
-            new(NodeType.Fixture, "治具"),
-            new(NodeType.ProductPosition, "产品位")
-        ];
+        Types = [new(null, "全部节点"), .. Defaults.Select(item => new TypeItem(item.Type, item.Label))];
         _selectedScope = Scopes[^1];
         _selectedType = Types[0];
     }
@@ -109,16 +96,18 @@ internal sealed class BarcodeSettingsViewModel : INotifyPropertyChanged
 
     internal BarcodeDefaultProfile? TryBuildDefaults()
     {
-        var values = new int[Defaults.Count];
-        for (var i = 0; i < Defaults.Count; i++)
+        var values = new Dictionary<NodeType, int>();
+        foreach (var item in Defaults)
         {
-            if (!int.TryParse(Defaults[i].Input, out var count) ||
+            if (!int.TryParse(item.Input, out var count) ||
                 count is < 0 or > TopologyTree.MaxBarcodesPerNode)
                 return null;
-            values[i] = count;
+            values.Add(item.Type, count);
         }
 
-        return new BarcodeDefaultProfile(values[0], values[1], values[2], values[3], values[4]);
+        int Get(NodeType type) => values.GetValueOrDefault(type, _topology.BarcodeDefaults.Get(type));
+        return new BarcodeDefaultProfile(Get(NodeType.Cabinet), Get(NodeType.Layer), Get(NodeType.Slot),
+            Get(NodeType.Fixture), Get(NodeType.ProductPosition));
     }
 
     private void Refresh()

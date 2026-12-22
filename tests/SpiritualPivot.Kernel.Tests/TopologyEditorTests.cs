@@ -90,6 +90,29 @@ public sealed class TopologyEditorTests : IDisposable
     }
 
     [Fact]
+    public void GenerateRegularTopology_Cancelled_PreservesPendingGroupsAndBarcodeDefaults()
+    {
+        var profile = new TopologyProfile(false, true, false);
+        var project = new SpyTopologyProject(TopologyTree.CreateProject("取消生成", profile));
+        var editor = new TopologyEditor(project);
+        var group = editor.CreateControlGroup("待保存");
+        var defaults = new BarcodeDefaultProfile(0, 0, 3, 0, 1);
+        editor.SetBarcodeDefaults(defaults);
+        var plan = new RegularTopologyPlan(profile, [1, 2, 3]);
+
+        Assert.Throws<OperationCanceledException>(() =>
+            editor.GenerateRegularTopology(plan, new CancellationToken(canceled: true)));
+
+        Assert.True(editor.HasChanges);
+        Assert.True(editor.CanGenerateRegularTopology);
+        Assert.Empty(editor.GetChildren(editor.Root.Id));
+        editor.Save();
+        Assert.Equal(1, project.SaveCallCount);
+        Assert.Equal(group, Assert.Single(project.ControlGroups));
+        Assert.Equal(defaults, project.BarcodeDefaults);
+    }
+
+    [Fact]
     public void GenerateRegularTopology_InvalidOrCancelledPlan_LeavesEmptySessionReusable()
     {
         var spy = new SpyTopologyProject(TopologyTree.CreateProject("空项目"));

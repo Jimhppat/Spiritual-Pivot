@@ -4,7 +4,7 @@ using System.Diagnostics.CodeAnalysis;
 namespace SpiritualPivot.Kernel.Topology;
 
 /// <summary>
-/// 六层单根多叉物理拓扑树，统一维护层级约束、子节点上限、命名唯一性、级联删除与物理编号分配规则。
+/// 单根多叉物理拓扑树，统一维护项目层级约束、子节点上限、命名唯一性、级联删除与物理编号分配规则。
 /// </summary>
 public sealed class TopologyTree
 {
@@ -45,11 +45,13 @@ public sealed class TopologyTree
 
     private TopologyTree(
         TopologyNode root,
+        TopologyProfile profile,
         Dictionary<Guid, TopologyNode> nodes,
         Dictionary<Guid, List<Guid>> childrenByParent,
         Dictionary<Guid, int> positions)
     {
         Root = root;
+        Profile = profile;
         _nodes = nodes;
         _childrenByParent = childrenByParent;
         _positions = positions;
@@ -57,6 +59,8 @@ public sealed class TopologyTree
     }
 
     public TopologyNode Root { get; }
+
+    public TopologyProfile Profile { get; }
 
     public int NodeCount => _nodes.Count;
 
@@ -68,26 +72,16 @@ public sealed class TopologyTree
     public IReadOnlyDictionary<Guid, int> Positions => _readOnlyPositions;
 
     /// <summary>
-    /// 返回指定父节点类型唯一允许的直接子节点类型；ProductPosition 不允许拥有子节点，返回 null。
+    /// 兼容完整层级的调用方。项目内的父子规则由当前树的 Profile 提供。
     /// </summary>
-    public static NodeType? GetAllowedChildType(NodeType parentType) => parentType switch
-    {
-        NodeType.Project => NodeType.Cabinet,
-        NodeType.Cabinet => NodeType.Layer,
-        NodeType.Layer => NodeType.Slot,
-        NodeType.Slot => NodeType.Fixture,
-        NodeType.Fixture => NodeType.ProductPosition,
-        NodeType.ProductPosition => null,
-        _ => throw new ArgumentOutOfRangeException(nameof(parentType), parentType, $"非法节点类型：{parentType}。")
-    };
+    public static NodeType? GetAllowedChildType(NodeType parentType) =>
+        TopologyProfile.Full.GetAllowedChildType(parentType);
 
     /// <summary>
-    /// 判断父节点类型是否允许挂载指定类型的直接子节点。
+    /// 判断完整层级下父节点是否允许挂载指定类型的直接子节点。
     /// </summary>
     public static bool CanHaveChildType(NodeType parentType, NodeType childType) =>
-        Enum.IsDefined(parentType) &&
-        Enum.IsDefined(childType) &&
-        GetAllowedChildType(parentType) == childType;
+        TopologyProfile.Full.CanHaveChildType(parentType, childType);
 
     /// <summary>
     /// 校验并规范化节点名称（必填、非纯空白、去除首尾空白）。
@@ -142,8 +136,11 @@ public sealed class TopologyTree
     /// <summary>
     /// 创建仅包含单个 Project 根节点的新项目拓扑树。
     /// </summary>
-    public static TopologyTree CreateProject(string projectName)
+    public static TopologyTree CreateProject(string projectName) => CreateProject(projectName, TopologyProfile.Full);
+
+    public static TopologyTree CreateProject(string projectName, TopologyProfile profile)
     {
+        ArgumentNullException.ThrowIfNull(profile);
         var normalizedName = NormalizeName(projectName, nameof(projectName));
         var root = new TopologyNode(Guid.CreateVersion7(), normalizedName, NodeType.Project, parentId: null);
 
@@ -151,7 +148,7 @@ public sealed class TopologyTree
         var childrenByParent = new Dictionary<Guid, List<Guid>> { [root.Id] = [] };
         var positions = new Dictionary<Guid, int>();
 
-        return new TopologyTree(root, nodes, childrenByParent, positions);
+        return new TopologyTree(root, profile, nodes, childrenByParent, positions);
     }
 
     /// <summary>
@@ -159,8 +156,14 @@ public sealed class TopologyTree
     /// </summary>
     public static TopologyTree Restore(
         IEnumerable<TopologyNode> nodes,
-        IReadOnlyDictionary<Guid, int> positions)
+        IReadOnlyDictionary<Guid, int> positions) => Restore(nodes, positions, TopologyProfile.Full);
+
+    public static TopologyTree Restore(
+        IEnumerable<TopologyNode> nodes,
+        IReadOnlyDictionary<Guid, int> positions,
+        TopologyProfile profile)
     {
+        ArgumentNullException.ThrowIfNull(profile);
         ArgumentNullException.ThrowIfNull(nodes);
         ArgumentNullException.ThrowIfNull(positions);
 
@@ -222,8 +225,8 @@ public sealed class TopologyTree
             positionsCopy.Add(pair.Key, pair.Value);
         }
 
-        ValidateStructure(root, nodesById, childrenByParent, positionsCopy);
-        return new TopologyTree(root, nodesById, childrenByParent, positionsCopy);
+        ValidateStructure(root, profile, nodesById, childrenByParent, positionsCopy);
+        return new TopologyTree(root, profile, nodesById, childrenByParent, positionsCopy);
     }
 
     public TopologyNode GetNode(Guid nodeId)
@@ -300,7 +303,7 @@ public sealed class TopologyTree
             throw new InvalidOperationException("禁止创建第二个 Project 根节点，且 Project 不能作为子节点。");
         }
 
-        var allowedChildType = GetAllowedChildType(parent.Type);
+        var allowedChildType = Profile.GetAllowedChildType(parent.Type);
         if (allowedChildType is null)
         {
             throw new InvalidOperationException($"节点类型 {parent.Type} 为最低层级，不允许添加子节点。");
@@ -394,8 +397,10 @@ public sealed class TopologyTree
                 var current = stack.Pop();
                 yield return current;
 
+                var children = _childrenByParent[current.Id];
+                if (children.Count == 0) continue;
                 // 按物理编号降序压栈，出栈即为升序。
-                foreach (var childId in _childrenByParent[current.Id].OrderByDescending(id => _positions[id]))
+                foreach (var childId in children.OrderByDescending(id => _positions[id]))
                 {
                     stack.Push(_nodes[childId]);
                 }
@@ -444,12 +449,12 @@ public sealed class TopologyTree
     /// <summary>
     /// 创建当前拓扑树的深拷贝副本。
     /// </summary>
-    public TopologyTree Clone() => Restore(_nodes.Values, _positions);
+    public TopologyTree Clone() => Restore(_nodes.Values, _positions, Profile);
 
     /// <summary>
     /// 对当前拓扑树执行完整的层级、数量、命名及物理编号合法性校验。
     /// </summary>
-    public void Validate() => ValidateStructure(Root, _nodes, _childrenByParent, _positions);
+    public void Validate() => ValidateStructure(Root, Profile, _nodes, _childrenByParent, _positions);
 
     private int AllocateSmallestAvailablePosition(List<Guid> siblings)
     {
@@ -486,6 +491,7 @@ public sealed class TopologyTree
 
     private static void ValidateStructure(
         TopologyNode root,
+        TopologyProfile profile,
         Dictionary<Guid, TopologyNode> nodesById,
         Dictionary<Guid, List<Guid>> childrenByParent,
         Dictionary<Guid, int> positions)
@@ -565,7 +571,7 @@ public sealed class TopologyTree
                 throw new InvalidOperationException($"节点 {node.Id:D} 缺少有效父节点 {node.ParentId.Value:D}。");
             }
 
-            if (!CanHaveChildType(parent.Type, node.Type))
+            if (!profile.CanHaveChildType(parent.Type, node.Type))
             {
                 throw new InvalidOperationException(
                     $"非法父子节点关系：{parent.Type}（{parent.Id:D}）不允许包含 {node.Type}（{node.Id:D}）。");

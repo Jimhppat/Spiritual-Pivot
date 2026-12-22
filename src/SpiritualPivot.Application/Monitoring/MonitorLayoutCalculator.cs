@@ -30,11 +30,17 @@ public static class MonitorLayoutCalculator
     public static MonitorLayoutResult Calculate(
         IReadOnlyList<int> layerProductCounts,
         double availableWidth,
-        double availableHeight)
+        double availableHeight) => Calculate(layerProductCounts, availableWidth, availableHeight, showLayerNumbers: true);
+
+    public static MonitorLayoutResult Calculate(
+        IReadOnlyList<int> layerProductCounts,
+        double availableWidth,
+        double availableHeight,
+        bool showLayerNumbers)
     {
         ArgumentNullException.ThrowIfNull(layerProductCounts);
 
-        var innerW = Math.Max(300, availableWidth);
+        var innerW = Math.Max(300, availableWidth) - (showLayerNumbers ? IndexColumnWidth : 0);
         var innerH = Math.Max(200, availableHeight);
 
         if (layerProductCounts.Count == 0)
@@ -74,7 +80,7 @@ public static class MonitorLayoutCalculator
             return bestResult;
         }
 
-        var fallbackCols = Math.Max(1, (int)Math.Floor((innerW - IndexColumnWidth - 22) / (MinCellWidth + 4)));
+        var fallbackCols = Math.Max(1, (int)Math.Floor((innerW - 22) / (MinCellWidth + 4)));
         return new MonitorLayoutResult(
             Columns: fallbackCols,
             CellWidth: MinCellWidth,
@@ -105,7 +111,7 @@ public static class MonitorLayoutCalculator
             totalRowsEst += count <= 0 ? 1 : (count + cols - 1) / cols;
         }
 
-        var approxCellW = (innerW - IndexColumnWidth - 28 - BorderOverheadX) / cols;
+        var approxCellW = (innerW - 28 - BorderOverheadX) / cols;
         var approxRowH = innerH / Math.Max(1, totalRowsEst);
         var tightVertical = approxRowH < 56;
 
@@ -135,7 +141,7 @@ public static class MonitorLayoutCalculator
             layerGap = 11;
         }
 
-        var availGridW = innerW - IndexColumnWidth - padX * 2 - BorderOverheadX;
+        var availGridW = innerW - padX * 2 - BorderOverheadX;
         var cellW = Math.Floor((availGridW - (cols - 1) * gapX) / cols);
         if (cellW < MinCellWidth)
         {

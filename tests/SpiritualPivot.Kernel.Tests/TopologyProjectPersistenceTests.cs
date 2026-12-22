@@ -519,6 +519,87 @@ public sealed class TopologyProjectPersistenceTests : IDisposable
         Assert.Empty(Directory.GetFiles(_tempRoot, "*.bak"));
     }
 
+    [Fact]
+    public void LegacyProject_OpeningAndSavingKeepsOriginalFormatAndFullHierarchy()
+    {
+        var original = TopologyProject.Create(_tempRoot, "旧项目", new RegularTopologyPlan(1, 1, 1, 1, 2));
+        using (var setup = OpenRawConnection(original.DatabaseFilePath))
+            setup.Execute("DROP TABLE ProjectTopology; PRAGMA user_version = 0;");
+        var originalJson = File.ReadAllBytes(original.PositionsFilePath);
+        var originalDatabase = File.ReadAllBytes(original.DatabaseFilePath);
+        var project = TopologyProject.Open(original.DatabaseFilePath);
+        Assert.Equal(originalDatabase, File.ReadAllBytes(project.DatabaseFilePath));
+        Assert.Equal(originalJson, File.ReadAllBytes(project.PositionsFilePath));
+        Assert.Equal(TopologyProfile.Full, project.Profile);
+        var editor = new TopologyEditor(project);
+        var cabinet = Assert.Single(editor.GetChildren(editor.Root.Id));
+        editor.SetChildCount(cabinet.Id, 2);
+        editor.Save();
+        project.Reload();
+        Assert.All(project.GetChildren(cabinet.Id), n => Assert.Equal(NodeType.Layer, n.Type));
+        Assert.All(original.Positions, entry => Assert.Equal(entry.Value, project.GetPosition(entry.Key)));
+        using var check = OpenRawConnection(project.DatabaseFilePath);
+        Assert.Equal(0, check.ExecuteScalar<int>("PRAGMA user_version;"));
+        Assert.Equal(0, check.ExecuteScalar<int>("SELECT COUNT(*) FROM sqlite_master WHERE name='ProjectTopology';"));
+    }
+
+    [Theory]
+    [InlineData("DROP TABLE ProjectTopology;")]
+    [InlineData("DELETE FROM ProjectTopology;")]
+    [InlineData("PRAGMA foreign_keys=OFF; INSERT INTO ProjectTopology VALUES ('invalid',1,1,1);")]
+    [InlineData("PRAGMA ignore_check_constraints=ON; UPDATE ProjectTopology SET EnableFixture=2;")]
+    [InlineData("PRAGMA foreign_keys=OFF; UPDATE ProjectTopology SET ProjectId='invalid';")]
+    [InlineData("ALTER TABLE ProjectTopology RENAME COLUMN EnableLayer TO UnknownColumn;")]
+    [InlineData("PRAGMA user_version=0;")]
+    [InlineData("PRAGMA user_version=999;")]
+    public void NewFormat_InvalidProfileIsRejectedEvenWhenTreeIsEmpty(string change)
+    {
+        var project = TopologyProject.Create(_tempRoot, "配置损坏");
+        using (var setup = OpenRawConnection(project.DatabaseFilePath))
+            setup.Execute(change);
+        Assert.Throws<InvalidDataException>(() => TopologyProject.Open(project.DatabaseFilePath));
+        Assert.False(TopologyProject.TryOpen(project.DatabaseFilePath, out var opened, out var reason));
+        Assert.Null(opened);
+        Assert.Contains("拓扑", reason);
+        Assert.Throws<InvalidDataException>(project.Reload);
+        Assert.Equal(TopologyProfile.Full, project.Profile);
+    }
+
+    [Fact]
+    public void EmptyProject_ManualEditsUsePersistedProfileAndConflictingStructureIsRejected()
+    {
+        var profile = new TopologyProfile(false, false, false);
+        var empty = TopologyProject.CreateEmpty(_tempRoot, "空项目", profile);
+        var project = TopologyProject.Open(empty.DatabaseFilePath);
+        Assert.Equal(profile, project.Profile);
+        var cabinet = project.AddNode(project.Root.Id, NodeType.Cabinet, "柜体");
+        Assert.Throws<InvalidOperationException>(() => project.AddNode(cabinet.Id, NodeType.Layer, "层"));
+        project.AddNode(cabinet.Id, NodeType.ProductPosition, "产品位");
+        using (var connection = OpenRawConnection(project.DatabaseFilePath))
+            connection.Execute("UPDATE ProjectTopology SET EnableLayer=1;");
+        Assert.Throws<InvalidDataException>(() => TopologyProject.Open(project.DatabaseFilePath));
+        Assert.Throws<InvalidDataException>(project.Reload);
+        Assert.Equal(profile, project.Profile);
+        Assert.Equal(3, project.NodeCount);
+    }
+
+    [Fact]
+    public void ExternalProfileChange_RejectsStaleWritesAndInvalidatesOldSnapshotsAfterReload()
+    {
+        var project = TopologyProject.Create(_tempRoot, "配置冲突");
+        var snapshot = project.SnapshotTree();
+        var originalJson = File.ReadAllBytes(project.PositionsFilePath);
+        using (var connection = OpenRawConnection(project.DatabaseFilePath))
+            connection.Execute("UPDATE ProjectTopology SET EnableLayer=0, EnableFixture=0;");
+
+        Assert.Throws<InvalidOperationException>(() => project.AddNode(project.Root.Id, NodeType.Cabinet, "柜"));
+        Assert.Throws<InvalidOperationException>(() => project.Save(snapshot));
+        Assert.Equal(originalJson, File.ReadAllBytes(project.PositionsFilePath));
+        project.Reload();
+        Assert.Equal(new TopologyProfile(false, true, false), project.Profile);
+        Assert.Throws<InvalidOperationException>(() => project.Save(snapshot));
+    }
+
     private static SqliteConnection OpenRawConnection(string databaseFilePath)
     {
         var builder = new SqliteConnectionStringBuilder

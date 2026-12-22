@@ -6,6 +6,23 @@
         Title="新建项目" Width="512" SizeToContent="Height" CanResize="False"
         WindowStartupLocation="CenterOwner" ShowInTaskbar="False" FontFamily="Microsoft YaHei UI"
         Background="{StaticResource SurfaceBrush}" Foreground="{StaticResource PrimaryTextBrush}">
+  <Window.Resources>
+    <Thickness x:Key="CheckBoxBorderThemeThickness">2</Thickness>
+    <SolidColorBrush x:Key="CheckBoxCheckBackgroundStrokeUnchecked" Color="#0D0D0D" />
+    <SolidColorBrush x:Key="CheckBoxCheckBackgroundStrokeUncheckedPointerOver" Color="#0D0D0D" />
+    <SolidColorBrush x:Key="CheckBoxCheckBackgroundFillUncheckedPointerOver" Color="#D9FF00" />
+    <SolidColorBrush x:Key="CheckBoxCheckBackgroundStrokeChecked" Color="#0D0D0D" />
+    <SolidColorBrush x:Key="CheckBoxCheckBackgroundStrokeCheckedPointerOver" Color="#0D0D0D" />
+    <SolidColorBrush x:Key="CheckBoxCheckBackgroundFillChecked" Color="#FF4D00" />
+    <SolidColorBrush x:Key="CheckBoxCheckBackgroundFillCheckedPointerOver" Color="#FF4D00" />
+  </Window.Resources>
+  <Window.Styles>
+    <Style Selector="CheckBox">
+      <Setter Property="CornerRadius" Value="0" />
+      <Setter Property="FontWeight" Value="Bold" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+  </Window.Styles>
   <Border BorderBrush="{StaticResource InkBrush}" BorderThickness="2.5">
     <Grid RowDefinitions="*,Auto">
       <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
@@ -13,6 +30,12 @@
           <TextBox x:Name="ProjectName" Text="{Binding ProjectName, Mode=TwoWay}"
                    PlaceholderText="项目名称" Height="38" VerticalContentAlignment="Center"
                    AutomationProperties.Name="项目名称" />
+          <Grid ColumnDefinitions="Auto,*,*,*" ColumnSpacing="20">
+            <TextBlock Text="启用节点" VerticalAlignment="Center" FontWeight="Bold" />
+            <CheckBox Grid.Column="1" Content="层" IsChecked="{Binding EnableLayer, Mode=TwoWay}" />
+            <CheckBox Grid.Column="2" Content="槽位" IsChecked="{Binding EnableSlot, Mode=TwoWay}" />
+            <CheckBox Grid.Column="3" Content="治具" IsChecked="{Binding EnableFixture, Mode=TwoWay}" />
+          </Grid>
           <StackPanel Spacing="4">
             <Grid ColumnDefinitions="*,112,144" Height="34" Background="{StaticResource InkBrush}">
               <TextBlock Text="层级" Margin="10,0" VerticalAlignment="Center" FontWeight="Bold" Foreground="#FFFFFF" />

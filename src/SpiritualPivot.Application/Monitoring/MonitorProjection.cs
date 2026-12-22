@@ -8,7 +8,7 @@ namespace SpiritualPivot.Application.Monitoring;
 public sealed record MonitorProductSnapshot(Guid NodeId, int PhysicalIndex);
 
 /// <summary>
-/// 监控视图使用的单层只读投影：将层下的槽位与治具按物理编号升序扁平化为有序产品位列表。
+/// 一个显示分区。启用层时来源为层，否则使用柜体本身的标识和物理编号。
 /// </summary>
 public sealed record MonitorLayerSnapshot(
     Guid LayerId,
@@ -23,7 +23,10 @@ public sealed record MonitorCabinetSnapshot(
     Guid CabinetId,
     int Position,
     string Name,
-    IReadOnlyList<MonitorLayerSnapshot> Layers);
+    IReadOnlyList<MonitorLayerSnapshot> Layers)
+{
+    public bool ShowLayerNumbers { get; init; } = true;
+}
 
 /// <summary>
 /// 监控视图的项目只读投影。
@@ -34,7 +37,7 @@ public sealed record MonitorProjectSnapshot(
     IReadOnlyList<MonitorCabinetSnapshot> Cabinets);
 
 /// <summary>
-/// 从六层物理拓扑树生成监控视图只读投影：严格按各层级物理编号升序排列，并将槽位和治具扁平化为层下产品位序列。
+/// 按真实物理顺序显示产品位，无层项目将整个柜体投影为一个无层号分区。
 /// </summary>
 public static class MonitorProjection
 {
@@ -48,13 +51,13 @@ public static class MonitorProjection
         for (var c = 0; c < cabinetNodes.Length; c++)
         {
             var cabinetNode = cabinetNodes[c];
-            var layerNodes = GetOrderedChildren(tree, cabinetNode.Id);
+            var layerNodes = tree.Profile.EnableLayer ? GetOrderedChildren(tree, cabinetNode.Id) : [cabinetNode];
             var layers = new MonitorLayerSnapshot[layerNodes.Length];
 
             for (var l = 0; l < layerNodes.Length; l++)
             {
                 var layerNode = layerNodes[l];
-                var products = FlattenLayerProducts(tree, layerNode.Id);
+                var products = FlattenProducts(tree, layerNode.Id);
                 layers[l] = new MonitorLayerSnapshot(
                     layerNode.Id,
                     tree.GetPosition(layerNode.Id),
@@ -66,7 +69,10 @@ public static class MonitorProjection
                 cabinetNode.Id,
                 tree.GetPosition(cabinetNode.Id),
                 cabinetNode.Name,
-                Array.AsReadOnly(layers));
+                Array.AsReadOnly(layers))
+            {
+                ShowLayerNumbers = tree.Profile.EnableLayer
+            };
         }
 
         return new MonitorProjectSnapshot(
@@ -75,22 +81,13 @@ public static class MonitorProjection
             Array.AsReadOnly(cabinets));
     }
 
-    private static IReadOnlyList<MonitorProductSnapshot> FlattenLayerProducts(TopologyTree tree, Guid layerId)
+    private static IReadOnlyList<MonitorProductSnapshot> FlattenProducts(TopologyTree tree, Guid scopeId)
     {
         var products = new List<MonitorProductSnapshot>();
-        var slotNodes = GetOrderedChildren(tree, layerId);
-
-        foreach (var slot in slotNodes)
+        foreach (var node in tree.EnumerateDepthFirst(scopeId))
         {
-            var fixtureNodes = GetOrderedChildren(tree, slot.Id);
-            foreach (var fixture in fixtureNodes)
-            {
-                var positionNodes = GetOrderedChildren(tree, fixture.Id);
-                foreach (var product in positionNodes)
-                {
-                    products.Add(new MonitorProductSnapshot(product.Id, products.Count + 1));
-                }
-            }
+            if (node.Type == NodeType.ProductPosition)
+                products.Add(new MonitorProductSnapshot(node.Id, products.Count + 1));
         }
 
         return products.Count == 0

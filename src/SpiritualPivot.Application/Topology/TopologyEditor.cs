@@ -34,6 +34,8 @@ public sealed class TopologyEditor
 
     public TopologyNode Root => _snapshot.Root;
 
+    public TopologyProfile Profile => _snapshot.Profile;
+
     public BarcodeDefaultProfile BarcodeDefaults => _barcodeDefaults;
 
     public IReadOnlyList<ControlGroup> ControlGroups => [.. _controlGroups];
@@ -64,42 +66,25 @@ public sealed class TopologyEditor
     private int CountDescendants(TopologyNode node) =>
         GetChildren(node.Id).Sum(child => 1 + CountDescendants(child));
 
-    /// <summary>仅在空项目上生成五级拓扑，仍由调用方显式保存。</summary>
+    /// <summary>仅在空项目上按既定层级生成拓扑，仍由调用方显式保存。</summary>
     public void GenerateRegularTopology(RegularTopologyPlan plan, CancellationToken cancellationToken = default)
     {
         EnsureSessionEditable();
         ArgumentNullException.ThrowIfNull(plan);
         if (!CanGenerateRegularTopology)
-            throw new InvalidOperationException("一键拓扑仅适用于没有未保存修改的空项目。");
-        if (!plan.FitsInMemory)
-            throw new InvalidOperationException("预计节点数超出当前可用内存，请减少数量。");
+            throw new InvalidOperationException("一键拓扑仅适用于没有未保存结构修改的空项目。");
 
         try
         {
-            Populate(Root.Id, 0);
-            cancellationToken.ThrowIfCancellationRequested();
+            plan.PopulateEmptyTree(_snapshot, _barcodeDefaults, cancellationToken);
+            _hasChanges = true;
+            _hasTopologyChanges = true;
         }
         catch
         {
-            // 进入时仅有项目根节点，移除本次创建的柜体即可回到原始签出快照。
-            _isFaulted = true;
-            foreach (var cabinet in GetChildren(Root.Id))
-                _snapshot.RemoveNode(cabinet.Id);
-            _snapshot.Validate();
-            _hasChanges = false;
-            _hasTopologyChanges = false;
-            _isFaulted = false;
+            // 生成撤回失败时禁止提交部分结果。其他修改的未保存状态不受取消影响。
+            _isFaulted = _snapshot.NodeCount != 1;
             throw;
-        }
-
-        void Populate(Guid parentId, int level)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            SetChildCount(parentId, plan.Counts[level]);
-            if (level + 1 == plan.Counts.Count) return;
-
-            foreach (var child in GetChildren(parentId))
-                Populate(child.Id, level + 1);
         }
     }
 
@@ -120,7 +105,7 @@ public sealed class TopologyEditor
         }
 
         var parent = _snapshot.GetNode(parentId);
-        var allowedChildType = TopologyTree.GetAllowedChildType(parent.Type);
+        var allowedChildType = Profile.GetAllowedChildType(parent.Type);
         if (allowedChildType is null)
         {
             throw new InvalidOperationException($"节点类型 {parent.Type} 为最低层级，不允许作为可调整子节点的父节点。");
@@ -367,7 +352,7 @@ public sealed class TopologyEditor
             existingNames.Add(child.Name);
         }
 
-        var prefix = GetDefaultNamePrefix(childType);
+        var prefix = RegularTopologyPlan.GetDefaultNamePrefix(childType);
         var nextSequence = 1;
 
         try
@@ -504,14 +489,4 @@ public sealed class TopologyEditor
 
         return string.Join("/", names);
     }
-
-    private static string GetDefaultNamePrefix(NodeType childType) => childType switch
-    {
-        NodeType.Cabinet => "柜体",
-        NodeType.Layer => "层",
-        NodeType.Slot => "槽位",
-        NodeType.Fixture => "治具",
-        NodeType.ProductPosition => "产品位",
-        _ => throw new ArgumentOutOfRangeException(nameof(childType), childType, $"不支持为节点类型 {childType} 生成默认名称。")
-    };
 }

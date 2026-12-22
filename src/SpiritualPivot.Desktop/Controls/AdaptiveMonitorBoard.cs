@@ -154,6 +154,7 @@ public sealed class AdaptiveMonitorBoard : UserControl
 
         var indexMonolith = new Border
         {
+            IsVisible = Cabinet?.ShowLayerNumbers == true,
             Width = MonitorLayoutCalculator.IndexColumnWidth,
             Background = InkBrush,
             BorderBrush = InkBrush,
@@ -219,7 +220,7 @@ public sealed class AdaptiveMonitorBoard : UserControl
 
         var rowGrid = new Grid
         {
-            ColumnDefinitions = new ColumnDefinitions($"{MonitorLayoutCalculator.IndexColumnWidth},*")
+            ColumnDefinitions = new ColumnDefinitions("Auto,*")
         };
         rowGrid.Children.Add(indexMonolith);
         rowGrid.Children.Add(deckBorder);
@@ -269,7 +270,7 @@ public sealed class AdaptiveMonitorBoard : UserControl
         var availW = _scrollViewer.Bounds.Width > 0 ? _scrollViewer.Bounds.Width - 14 : 1860;
         var availH = _scrollViewer.Bounds.Height > 0 ? _scrollViewer.Bounds.Height - 10 : 840;
 
-        var layout = MonitorLayoutCalculator.Calculate(_layerCounts, availW, availH);
+        var layout = MonitorLayoutCalculator.Calculate(_layerCounts, availW, availH, Cabinet?.ShowLayerNumbers == true);
         if (!force && layout == _lastLayout) return;
         _lastLayout = layout;
 

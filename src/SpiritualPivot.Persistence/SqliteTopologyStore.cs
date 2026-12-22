@@ -7,7 +7,7 @@ using SpiritualPivot.Kernel.Topology;
 namespace SpiritualPivot.Persistence;
 
 /// <summary>
-/// 负责 SQLite 单表拓扑结构初始化、表结构与约束校验及基于 Dapper 的参数化数据访问。
+/// 负责 SQLite 项目结构初始化、表结构与约束校验及基于 Dapper 的参数化数据访问。
 /// </summary>
 internal static class SqliteTopologyStore
 {
@@ -15,6 +15,8 @@ internal static class SqliteTopologyStore
     private const int SqliteNotADatabaseErrorCode = 26;
 
     private const string TableName = "TopologyNodes";
+    private const int ProfileFormatVersion = 1;
+    private const string ProfileTableName = "ProjectTopology";
     private const string SettingsTableName = "ProjectSettings";
     private const string ControlGroupsTableName = "ControlGroups";
     private const string ControlGroupMembersTableName = "ControlGroupMembers";
@@ -22,6 +24,8 @@ internal static class SqliteTopologyStore
     private const string SingleRootUniqueIndex = "UX_TopologyNodes_SingleRoot";
 
     private sealed record ColumnDefinition(string Name, string Type, bool NotNull = true, bool PrimaryKey = false);
+
+    internal sealed record TopologyData(List<TopologyNode> Nodes, TopologyProfile Profile);
 
     internal sealed record SchemaError(string Message, string Details = "")
     {
@@ -65,6 +69,19 @@ internal static class SqliteTopologyStore
         CREATE UNIQUE INDEX UX_TopologyNodes_SingleRoot
             ON TopologyNodes (Type)
             WHERE ParentId IS NULL;
+        """;
+
+    // 整树保存会在同一事务内删除再插入原根节点。延迟检查外键，避免级联删除不可变的项目配置。
+    private const string CreateProfileSql = """
+        CREATE TABLE ProjectTopology (
+            ProjectId TEXT NOT NULL PRIMARY KEY,
+            EnableLayer INTEGER NOT NULL CHECK (EnableLayer IN (0, 1)),
+            EnableSlot INTEGER NOT NULL CHECK (EnableSlot IN (0, 1)),
+            EnableFixture INTEGER NOT NULL CHECK (EnableFixture IN (0, 1)),
+            FOREIGN KEY (ProjectId) REFERENCES TopologyNodes(Id) DEFERRABLE INITIALLY DEFERRED
+        ) STRICT;
+        INSERT INTO ProjectTopology (ProjectId, EnableLayer, EnableSlot, EnableFixture)
+        VALUES (@ProjectId, @EnableLayer, @EnableSlot, @EnableFixture);
         """;
 
     private const string CreateSettingsSchemaSql = """
@@ -193,7 +210,55 @@ internal static class SqliteTopologyStore
             }
         }
 
+        connection.Execute(CreateProfileSql, new
+        {
+            ProjectId = tree.Root.Id,
+            tree.Profile.EnableLayer,
+            tree.Profile.EnableSlot,
+            tree.Profile.EnableFixture
+        }, transaction);
+        connection.Execute($"PRAGMA user_version = {ProfileFormatVersion};", transaction: transaction);
         UpsertBarcodeDefaults(connection, transaction, tree.Root.Id, barcodeDefaults ?? BarcodeDefaultProfile.Empty);
+    }
+
+    private static TopologyProfile LoadProfile(SqliteConnection connection, SqliteTransaction? transaction,
+        IReadOnlyList<TopologyNode> nodes)
+    {
+        var version = connection.ExecuteScalar<long>("PRAGMA user_version;", transaction: transaction);
+        var hasProfile = TableExists(connection, transaction, ProfileTableName);
+        if (version == 0 && !hasProfile) return TopologyProfile.Full;
+        if (version != ProfileFormatVersion)
+            throw new InvalidDataException($"项目拓扑格式版本 {version} 不受支持或与配置表不一致。");
+        if (!hasProfile)
+            throw new InvalidDataException("项目缺少拓扑配置表 ProjectTopology。");
+
+        try
+        {
+            using var reader = connection.ExecuteReader(
+                "SELECT ProjectId, EnableLayer, EnableSlot, EnableFixture FROM ProjectTopology;",
+                transaction: transaction);
+            if (!reader.Read())
+                throw new InvalidDataException("项目缺少拓扑配置记录。");
+            if (reader[0] is not string id ||
+                !Guid.TryParseExact(id, "D", out var projectId) ||
+                !nodes.Any(n => n.Type == NodeType.Project && n.Id == projectId))
+                throw new InvalidDataException("拓扑配置与项目根节点不匹配。");
+
+            var profile = new TopologyProfile(ReadSwitch(1), ReadSwitch(2), ReadSwitch(3));
+            if (reader.Read()) throw new InvalidDataException("项目存在多条拓扑配置记录。");
+            return profile;
+
+            bool ReadSwitch(int column) => reader[column] switch
+            {
+                0L => false,
+                1L => true,
+                _ => throw new InvalidDataException($"拓扑配置 {reader.GetName(column)} 必须为 0 或 1。")
+            };
+        }
+        catch (SqliteException ex) when (ex.SqliteErrorCode == 1)
+        {
+            throw new InvalidDataException("项目拓扑配置表结构不兼容。", ex);
+        }
     }
 
     public static BarcodeDefaultProfile LoadBarcodeDefaults(
@@ -406,7 +471,7 @@ internal static class SqliteTopologyStore
     /// <summary>
     /// 校验数据库结构合法性并加载全部拓扑节点，识别非法表结构、外键破坏或损坏的节点记录。
     /// </summary>
-    public static List<TopologyNode>? TryLoadNodes(string databaseFilePath, out SchemaError? error)
+    public static TopologyData? TryLoadNodes(string databaseFilePath, out SchemaError? error)
     {
         try
         {
@@ -422,13 +487,13 @@ internal static class SqliteTopologyStore
     /// <summary>
     /// 在已有连接与可选事务上下文中校验数据库结构并加载全部拓扑节点，供打开加载与写入前基线核对复用。
     /// </summary>
-    public static List<TopologyNode> LoadNodes(
+    public static TopologyData LoadNodes(
         SqliteConnection connection,
         SqliteTransaction? transaction,
         string databaseFilePath) =>
         TryLoadNodes(connection, transaction, databaseFilePath, out var error) ?? throw error!.ToException();
 
-    private static List<TopologyNode>? TryLoadNodes(
+    private static TopologyData? TryLoadNodes(
         SqliteConnection connection,
         SqliteTransaction? transaction,
         string databaseFilePath,
@@ -466,7 +531,7 @@ internal static class SqliteTopologyStore
                 }
             }
 
-            return nodes;
+            return new TopologyData(nodes, LoadProfile(connection, transaction, nodes));
         }
         catch (SqliteException ex) when (ex.SqliteErrorCode is SqliteCorruptErrorCode or SqliteNotADatabaseErrorCode)
         {

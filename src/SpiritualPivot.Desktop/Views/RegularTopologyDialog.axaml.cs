@@ -15,7 +15,7 @@ public partial class RegularTopologyDialog : Window
     internal RegularTopologyDialog(TopologyPageViewModel topology) : this()
     {
         _topology = topology;
-        DataContext = new RegularTopologyViewModel(topology.ProjectName);
+        DataContext = new RegularTopologyViewModel(topology.ProjectName, topology.Profile);
         Opened += (_, _) => LevelInputs.GetVisualDescendants().OfType<TextBox>().FirstOrDefault()?.Focus();
     }
 

@@ -6,8 +6,9 @@ namespace SpiritualPivot.Desktop.ViewModels;
 
 public sealed class TopologyNodeViewModel(
     TopologyNode node, Func<Guid, IReadOnlyList<TopologyNode>> readChildren,
-    TopologyNodeViewModel? parent = null) : INotifyPropertyChanged
+    TopologyNodeViewModel? parent = null, TopologyProfile? profile = null) : INotifyPropertyChanged
 {
+    private TopologyProfile Profile { get; } = parent?.Profile ?? profile ?? TopologyProfile.Full;
     private ObservableCollection<TopologyNodeViewModel>? _children;
 
     public Guid Id => node.Id;
@@ -16,7 +17,7 @@ public sealed class TopologyNodeViewModel(
     public string? ParentPath => parent?.Path;
     public string Path => parent is null ? Name : $"{parent.Path} / {Name}";
     public string TypeName => Label(node.Type);
-    public string? ChildTypeName => TopologyTree.GetAllowedChildType(node.Type) is { } type ? Label(type) : null;
+    public string? ChildTypeName => Profile.GetAllowedChildType(node.Type) is { } type ? Label(type) : null;
 
     public bool IsExpanded
     {

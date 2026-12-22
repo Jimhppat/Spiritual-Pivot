@@ -20,6 +20,8 @@ public partial class NewProjectDialog : Window
     internal static async Task<ProjectSetup?> ShowAsync(Window owner)
     {
         var dialog = new NewProjectDialog();
+        if (owner.Screens.ScreenFromWindow(owner) is { } screen)
+            dialog.MaxHeight = screen.WorkingArea.Height / screen.Scaling - 80;
         dialog.Opened += (_, _) =>
         {
             dialog.ProjectName.Focus();
