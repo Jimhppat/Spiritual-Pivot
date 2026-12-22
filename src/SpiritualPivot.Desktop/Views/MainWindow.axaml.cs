@@ -39,7 +39,7 @@ public partial class MainWindow : Window
             {
                 _scan.Attach(_topology.Project as TopologyProject, null);
                 _monitor.Attach(_topology.Project);
-                _console.Attach(_topology.Project);
+                _console.Attach(_topology.Project as TopologyProject);
             }
         };
     }
@@ -108,8 +108,10 @@ public partial class MainWindow : Window
         MainContent.IsPaneOpen = false;
     }
 
+    private void OnControlGroupClick(object? sender, RoutedEventArgs e) => ShowControlGroups();
+
     // 控制分组与拓扑页共用同一编辑会话，两页之间切换不需要先保存；进入时按会话重建节点树。
-    private void OnControlGroupClick(object? sender, RoutedEventArgs e)
+    private void ShowControlGroups()
     {
         MainContent.IsPaneOpen = false;
         if (_controlGroupPage is null)
@@ -142,15 +144,17 @@ public partial class MainWindow : Window
         SetActiveDrawerButton(ScanButton);
     }
 
-    // 与其他页面一致，离开拓扑页前先处理未保存的修改，拓扑页以外只呈现已保存的项目。
+    // 控制台按已保存的配置扫码，进入前先处理未保存的修改，并重新读取控制组。
     private async void OnConsoleClick(object? sender, RoutedEventArgs e)
     {
         MainContent.IsPaneOpen = false;
         if (!await Topology.CanLeaveProjectAsync(this)) return;
+        _console.Attach(_topology.Project as TopologyProject);
         if (_consolePage is null)
         {
             _consolePage = new ConsolePage { DataContext = _console };
             _consolePage.NavigateToTopologyRequested += (_, _) => ShowTopology();
+            _consolePage.NavigateToControlGroupsRequested += (_, _) => ShowControlGroups();
         }
 
         MainContent.Content = _consolePage;

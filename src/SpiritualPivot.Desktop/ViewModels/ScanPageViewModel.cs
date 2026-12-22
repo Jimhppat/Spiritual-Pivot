@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Data.Common;
 using SpiritualPivot.Application.Scanning;
 using SpiritualPivot.Kernel.Scanning;
 using SpiritualPivot.Persistence;
@@ -25,7 +26,8 @@ public sealed class ScanPageViewModel : INotifyPropertyChanged
             ? $"新建会话范围：{node.Name} 及其下级" : "新建会话范围：整个项目";
 
     public string SessionTitle => _service?.Session is { } session
-        ? $"会话 {session.CreatedAt.ToLocalTime():yyyy-MM-dd HH:mm:ss}" : "尚未开始扫描会话";
+        ? session.ControlGroupName ?? $"会话 {session.CreatedAt.ToLocalTime():yyyy-MM-dd HH:mm:ss}"
+        : "尚未开始扫描会话";
 
     public string Progress => _service?.Session is { } session
         ? $"已扫 {session.ScannedTotal} / {session.ExpectedTotal}" : string.Empty;
@@ -130,6 +132,30 @@ public sealed class ScanPageViewModel : INotifyPropertyChanged
     }
 
     /// <summary>
+    /// 打开控制组扫码：起点是组内每棵子树的根节点，按前序 DFS 扫码。
+    /// 该组最近一次会话未扫完且扫描顺序与当前配置一致时续扫，否则新建会话。
+    /// </summary>
+    public async Task OpenControlGroupAsync(Guid controlGroupId)
+    {
+        if (_project is not { } project || IsBusy) return;
+        var resumed = false;
+        await RunAsync(() =>
+        {
+            var group = project.GetControlGroups().FirstOrDefault(group => group.Id == controlGroupId)
+                ?? throw new InvalidOperationException("控制组不存在，可能已被删除。");
+            var session = ScanSession.CreateForControlGroup(project.SnapshotTree(), group);
+            if (TryResume(project.DatabaseFilePath, session) is { } existing)
+            {
+                resumed = true;
+                return existing;
+            }
+
+            return (SqliteScanSessionStore.Create(project.DatabaseFilePath, session), session);
+        });
+        Message = resumed ? "已继续上次未扫完的会话" : "已新建扫描会话";
+    }
+
+    /// <summary>
     /// 提交一次扫码输入（扫码枪以回车结束）。成功或失败都清空输入框，以便直接扫下一枪；失败原因显示在消息行，会话保持不变。
     /// </summary>
     public void Submit()
@@ -186,6 +212,29 @@ public sealed class ScanPageViewModel : INotifyPropertyChanged
         {
             IsBusy = false;
         }
+    }
+
+    // 只续扫同一控制组最近一次未扫完、且扫描顺序与当前配置一致的会话；其他情况返回 null，由调用方新建。
+    private static (SqliteScanSessionStore Store, ScanSession Session)? TryResume(
+        string projectDatabaseFilePath, ScanSession current)
+    {
+        if (current.ControlGroupId is not Guid groupId ||
+            SqliteScanSessionStore.FindLatestSessionFile(projectDatabaseFilePath, groupId) is not { } path)
+            return null;
+
+        try
+        {
+            var (store, session) = SqliteScanSessionStore.Open(path);
+            if (session.ProjectId == current.ProjectId && !session.IsComplete && session.HasSameScanOrder(current))
+                return (store, session);
+            store.Dispose();
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or DbException)
+        {
+            // 旧会话无法打开时直接新建，不影响本次扫码。
+        }
+
+        return null;
     }
 
     private void Refresh(Guid nodeId)

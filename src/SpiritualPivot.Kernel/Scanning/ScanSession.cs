@@ -18,17 +18,26 @@ public sealed class ScanSession
         Guid projectId,
         Guid scopeNodeId,
         DateTimeOffset createdAt,
-        NodeScanContext[] nodes)
+        NodeScanContext[] nodes,
+        Guid? controlGroupId,
+        string? controlGroupName)
     {
         if (nodes.Length == 0)
         {
             throw new InvalidOperationException("扫描范围内没有配置条码数量的节点。");
         }
 
+        if (controlGroupId is not null)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(controlGroupName);
+        }
+
         SessionId = sessionId;
         ProjectId = projectId;
         ScopeNodeId = scopeNodeId;
         CreatedAt = createdAt;
+        ControlGroupId = controlGroupId;
+        ControlGroupName = controlGroupId is null ? null : controlGroupName;
         _nodes = nodes;
         _nodesById = new Dictionary<Guid, NodeScanContext>(nodes.Length);
 
@@ -46,11 +55,21 @@ public sealed class ScanSession
     public Guid ProjectId { get; }
 
     /// <summary>
-    /// 扫描范围的起点节点（DFS 起点）。
+    /// 扫描范围的起点节点（DFS 起点）；控制组会话为第一棵子树的根节点。
     /// </summary>
     public Guid ScopeNodeId { get; }
 
     public DateTimeOffset CreatedAt { get; }
+
+    /// <summary>
+    /// 控制组会话所属的控制组；按节点范围创建的会话为 null。
+    /// </summary>
+    public Guid? ControlGroupId { get; }
+
+    /// <summary>
+    /// 创建会话时的控制组名称，与节点配置一起冻结。
+    /// </summary>
+    public string? ControlGroupName { get; }
 
     /// <summary>
     /// 按 DFS 扫描顺序排列的节点上下文。
@@ -100,30 +119,46 @@ public sealed class ScanSession
         ArgumentNullException.ThrowIfNull(tree);
 
         var nodes = new List<NodeScanContext>();
-        foreach (var node in tree.EnumerateDepthFirst(scopeNodeId))
-        {
-            if (node.BarcodeCount == 0)
-            {
-                continue;
-            }
-
-            nodes.Add(new NodeScanContext(
-                node.Id,
-                node.ParentId,
-                node.Type,
-                node.Name,
-                BuildPath(tree, node),
-                tree.GetPosition(node.Id),
-                node.BarcodeCount,
-                nodes.Count));
-        }
-
+        AppendDepthFirst(tree, scopeNodeId, nodes);
         return new ScanSession(
             Guid.CreateVersion7(),
             tree.Root.Id,
             scopeNodeId,
             DateTimeOffset.UtcNow,
-            nodes.ToArray());
+            nodes.ToArray(),
+            controlGroupId: null,
+            controlGroupName: null);
+    }
+
+    /// <summary>
+    /// 为控制组创建新会话：起点是组内每棵子树的根节点，多个起点按物理顺序依次做前序 DFS，扫描顺序在创建时冻结。
+    /// </summary>
+    public static ScanSession CreateForControlGroup(TopologyTree tree, ControlGroup group)
+    {
+        ArgumentNullException.ThrowIfNull(tree);
+        ArgumentNullException.ThrowIfNull(group);
+        ControlGroup.Validate(tree, [group]);
+
+        var roots = group.GetRootIds(tree);
+        if (roots.Count == 0)
+        {
+            throw new InvalidOperationException($"控制组 {group.Name} 还没有加入节点。");
+        }
+
+        var nodes = new List<NodeScanContext>();
+        foreach (var rootId in roots)
+        {
+            AppendDepthFirst(tree, rootId, nodes);
+        }
+
+        return new ScanSession(
+            Guid.CreateVersion7(),
+            tree.Root.Id,
+            roots[0],
+            DateTimeOffset.UtcNow,
+            nodes.ToArray(),
+            group.Id,
+            group.Name);
     }
 
     /// <summary>
@@ -135,7 +170,9 @@ public sealed class ScanSession
         Guid scopeNodeId,
         DateTimeOffset createdAt,
         IEnumerable<NodeScanContext> nodes,
-        IEnumerable<(Guid NodeId, int SlotIndex, string Value)> barcodes)
+        IEnumerable<(Guid NodeId, int SlotIndex, string Value)> barcodes,
+        Guid? controlGroupId = null,
+        string? controlGroupName = null)
     {
         ArgumentNullException.ThrowIfNull(nodes);
         ArgumentNullException.ThrowIfNull(barcodes);
@@ -149,7 +186,8 @@ public sealed class ScanSession
             }
         }
 
-        var session = new ScanSession(sessionId, projectId, scopeNodeId, createdAt, ordered);
+        var session = new ScanSession(
+            sessionId, projectId, scopeNodeId, createdAt, ordered, controlGroupId, controlGroupName);
         foreach (var (nodeId, slotIndex, value) in barcodes)
         {
             session.Fill(new ScanSlot(nodeId, slotIndex), value);
@@ -162,6 +200,18 @@ public sealed class ScanSession
         _nodesById.TryGetValue(nodeId, out var node)
             ? node
             : throw new KeyNotFoundException($"扫描会话中不存在节点：{nodeId:D}。");
+
+    /// <summary>
+    /// 两个会话的扫描顺序及各节点条码数量完全一致时返回 true，用于判断旧会话能否按当前配置续扫。
+    /// </summary>
+    public bool HasSameScanOrder(ScanSession other)
+    {
+        ArgumentNullException.ThrowIfNull(other);
+        return _nodes.Length == other._nodes.Length &&
+               _nodes.Zip(other._nodes).All(static pair =>
+                   pair.First.NodeId == pair.Second.NodeId &&
+                   pair.First.ExpectedCount == pair.Second.ExpectedCount);
+    }
 
     /// <summary>
     /// 选中节点，后续扫描优先写入该节点的空槽位；传入 null 恢复按 DFS 顺序推进。
@@ -236,6 +286,28 @@ public sealed class ScanSession
         {
             throw new InvalidOperationException(
                 $"条码 {value} 已扫描在 {GetNode(existing.NodeId).Path} 的第 {existing.SlotIndex} 个槽位。");
+        }
+    }
+
+    // 从起点开始前序 DFS，只为条码数量大于 0 的节点生成上下文；DfsOrder 接续已有节点，多个起点共用一个顺序。
+    private static void AppendDepthFirst(TopologyTree tree, Guid startNodeId, List<NodeScanContext> nodes)
+    {
+        foreach (var node in tree.EnumerateDepthFirst(startNodeId))
+        {
+            if (node.BarcodeCount == 0)
+            {
+                continue;
+            }
+
+            nodes.Add(new NodeScanContext(
+                node.Id,
+                node.ParentId,
+                node.Type,
+                node.Name,
+                BuildPath(tree, node),
+                tree.GetPosition(node.Id),
+                node.BarcodeCount,
+                nodes.Count));
         }
     }
 

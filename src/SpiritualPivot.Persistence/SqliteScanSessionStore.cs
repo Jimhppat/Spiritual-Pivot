@@ -13,17 +13,21 @@ namespace SpiritualPivot.Persistence;
 /// </summary>
 public sealed class SqliteScanSessionStore : IScanSessionStore
 {
-    private const int FormatVersion = 1;
+    // 版本 2 在会话头记录所属控制组；版本 1 的文件仍可打开，按普通会话恢复。
+    private const int FormatVersion = 2;
+    private const int ControlGroupFormatVersion = 2;
     private const int SqliteBusyErrorCode = 5;
     private const string SessionsDirectorySuffix = ".scans";
     private const string SessionFileExtension = ".scan.db";
 
     private const string CreateSchemaSql = """
         CREATE TABLE ScanSession (
-            SessionId   TEXT NOT NULL PRIMARY KEY,
-            ProjectId   TEXT NOT NULL,
-            ScopeNodeId TEXT NOT NULL,
-            CreatedAt   TEXT NOT NULL
+            SessionId        TEXT NOT NULL PRIMARY KEY,
+            ProjectId        TEXT NOT NULL,
+            ScopeNodeId      TEXT NOT NULL,
+            CreatedAt        TEXT NOT NULL,
+            ControlGroupId   TEXT NULL,
+            ControlGroupName TEXT NULL
         );
 
         CREATE TABLE ScanNodes (
@@ -48,11 +52,13 @@ public sealed class SqliteScanSessionStore : IScanSessionStore
         """;
 
     private readonly SqliteConnection _connection;
+    private readonly long _formatVersion;
 
-    private SqliteScanSessionStore(string filePath, SqliteConnection connection)
+    private SqliteScanSessionStore(string filePath, SqliteConnection connection, long formatVersion)
     {
         FilePath = filePath;
         _connection = connection;
+        _formatVersion = formatVersion;
     }
 
     public string FilePath { get; }
@@ -82,6 +88,29 @@ public sealed class SqliteScanSessionStore : IScanSessionStore
     }
 
     /// <summary>
+    /// 找到该控制组最近一次的会话文件，没有时返回 null。正被其他程序独占或无法读取的文件不参与查找。
+    /// </summary>
+    public static string? FindLatestSessionFile(string projectDatabaseFilePath, Guid controlGroupId)
+    {
+        var expected = controlGroupId.ToString("D");
+        foreach (var path in ListSessionFiles(projectDatabaseFilePath))
+        {
+            try
+            {
+                using var connection = OpenConnection(path, SqliteOpenMode.ReadOnly);
+                if (connection.ExecuteScalar<long>("PRAGMA user_version;") < ControlGroupFormatVersion) continue;
+                var groupId = connection.ExecuteScalar<string?>("SELECT ControlGroupId FROM ScanSession;");
+                if (string.Equals(groupId, expected, StringComparison.Ordinal)) return path;
+            }
+            catch (SqliteException)
+            {
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
     /// 为新会话创建文件：先写入临时文件，冻结配置写完后再发布为正式文件，随后以独占方式打开。
     /// </summary>
     public static SqliteScanSessionStore Create(string projectDatabaseFilePath, ScanSession session)
@@ -100,13 +129,18 @@ public sealed class SqliteScanSessionStore : IScanSessionStore
             {
                 connection.Execute(CreateSchemaSql, transaction: transaction);
                 connection.Execute(
-                    "INSERT INTO ScanSession VALUES (@SessionId, @ProjectId, @ScopeNodeId, @CreatedAt);",
+                    """
+                    INSERT INTO ScanSession (SessionId, ProjectId, ScopeNodeId, CreatedAt, ControlGroupId, ControlGroupName)
+                    VALUES (@SessionId, @ProjectId, @ScopeNodeId, @CreatedAt, @ControlGroupId, @ControlGroupName);
+                    """,
                     new
                     {
                         SessionId = session.SessionId.ToString("D"),
                         ProjectId = session.ProjectId.ToString("D"),
                         ScopeNodeId = session.ScopeNodeId.ToString("D"),
-                        CreatedAt = FormatTime(session.CreatedAt)
+                        CreatedAt = FormatTime(session.CreatedAt),
+                        ControlGroupId = session.ControlGroupId?.ToString("D"),
+                        session.ControlGroupName
                     },
                     transaction);
                 connection.Execute(
@@ -204,12 +238,12 @@ public sealed class SqliteScanSessionStore : IScanSessionStore
             connection.Execute("BEGIN EXCLUSIVE; COMMIT;");
 
             var version = connection.ExecuteScalar<long>("PRAGMA user_version;");
-            if (version != FormatVersion)
+            if (version is < 1 or > FormatVersion)
             {
-                throw new InvalidDataException($"不支持的扫描会话文件格式版本：{version}（期望 {FormatVersion}）。");
+                throw new InvalidDataException($"不支持的扫描会话文件格式版本：{version}（支持 1 到 {FormatVersion}）。");
             }
 
-            return new SqliteScanSessionStore(filePath, connection);
+            return new SqliteScanSessionStore(filePath, connection, version);
         }
         catch (SqliteException ex) when (ex.SqliteErrorCode == SqliteBusyErrorCode)
         {
@@ -241,8 +275,9 @@ public sealed class SqliteScanSessionStore : IScanSessionStore
     {
         try
         {
-            var header = _connection.QuerySingle<SessionRow>(
-                "SELECT SessionId, ProjectId, ScopeNodeId, CreatedAt FROM ScanSession;");
+            var header = _connection.QuerySingle<SessionRow>(_formatVersion >= ControlGroupFormatVersion
+                ? "SELECT SessionId, ProjectId, ScopeNodeId, CreatedAt, ControlGroupId, ControlGroupName FROM ScanSession;"
+                : "SELECT SessionId, ProjectId, ScopeNodeId, CreatedAt FROM ScanSession;");
             var nodes = _connection.Query<NodeRow>(
                     "SELECT NodeId, ParentId, Type, Name, Path, Position, ExpectedCount, DfsOrder FROM ScanNodes;")
                 .Select(static row => new NodeScanContext(
@@ -264,7 +299,9 @@ public sealed class SqliteScanSessionStore : IScanSessionStore
                 ParseGuid(header.ScopeNodeId),
                 DateTimeOffset.ParseExact(header.CreatedAt, "O", CultureInfo.InvariantCulture),
                 nodes,
-                barcodes);
+                barcodes,
+                header.ControlGroupId is null ? null : ParseGuid(header.ControlGroupId),
+                header.ControlGroupName);
         }
         catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or FormatException or SqliteException)
         {
@@ -284,6 +321,8 @@ public sealed class SqliteScanSessionStore : IScanSessionStore
         public string ProjectId { get; init; } = string.Empty;
         public string ScopeNodeId { get; init; } = string.Empty;
         public string CreatedAt { get; init; } = string.Empty;
+        public string? ControlGroupId { get; init; }
+        public string? ControlGroupName { get; init; }
     }
 
     private sealed class NodeRow
