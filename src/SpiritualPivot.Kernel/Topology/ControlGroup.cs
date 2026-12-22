@@ -51,6 +51,22 @@ public sealed class ControlGroup : IEquatable<ControlGroup>
     }
 
     /// <summary>
+    /// 组内每棵子树的根节点（即直接成员），按项目树中的物理顺序排列，作为扫码等按组操作的起点。
+    /// </summary>
+    public IReadOnlyList<Guid> GetRootIds(TopologyTree tree)
+    {
+        ArgumentNullException.ThrowIfNull(tree);
+
+        var roots = new List<Guid>(MemberIds.Count);
+        foreach (var node in tree.EnumerateDepthFirst(tree.Root.Id))
+        {
+            if (_memberSet.Contains(node.Id)) roots.Add(node.Id);
+        }
+
+        return roots.AsReadOnly();
+    }
+
+    /// <summary>
     /// 按前序深度优先顺序返回本组覆盖的全部节点，即每个成员及其整棵子树。
     /// </summary>
     public IReadOnlyList<TopologyNode> GetNodes(TopologyTree tree)

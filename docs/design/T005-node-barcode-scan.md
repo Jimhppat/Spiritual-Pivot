@@ -170,14 +170,16 @@ public IEnumerable<TopologyNode> EnumerateDepthFirst(Guid startNodeId)
 
 ### 6.3 表结构
 
-`PRAGMA user_version = 1` 用作格式版本号。
+`PRAGMA user_version` 用作格式版本号。当前为 2：控制组扫码在 `ScanSession` 增加 `ControlGroupId`、`ControlGroupName` 两列；版本 1 的文件没有这两列，仍可打开并按普通会话恢复。
 
 ```sql
 CREATE TABLE ScanSession (            -- 只有一行
     SessionId    TEXT NOT NULL PRIMARY KEY,
     ProjectId    TEXT NOT NULL,       -- 来源项目根节点 Id
-    ScopeNodeId  TEXT NOT NULL,       -- DFS 起点
-    CreatedAt    TEXT NOT NULL        -- ISO 8601 UTC
+    ScopeNodeId  TEXT NOT NULL,       -- DFS 起点；控制组会话为第一棵子树的根节点
+    CreatedAt    TEXT NOT NULL,       -- ISO 8601 UTC
+    ControlGroupId   TEXT NULL,       -- 版本 2：所属控制组，按节点范围创建的会话为空
+    ControlGroupName TEXT NULL        -- 版本 2：创建时的控制组名称
 );                                    -- 是否完成由“是否还有空槽位”推导，不存储
 
 CREATE TABLE ScanNodes (              -- 节点快照：冻结配置
