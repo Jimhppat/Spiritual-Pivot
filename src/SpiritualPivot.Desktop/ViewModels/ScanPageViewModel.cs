@@ -268,6 +268,7 @@ public sealed class ScanNodeItemViewModel(NodeScanContext node) : INotifyPropert
     public string Path => node.Path;
     public string TypeName => TopologyNodeViewModel.Label(node.Type);
     public string ProgressText => $"{node.ScannedCount} / {node.ExpectedCount}";
+    public string ScannedBarcodesText => string.Join("　　", node.Barcodes.OfType<string>());
 
     public string StatusText => node.Status switch
     {
@@ -292,7 +293,7 @@ public sealed class ScanNodeItemViewModel(NodeScanContext node) : INotifyPropert
 
     internal void Refresh()
     {
-        foreach (var name in (string[])[nameof(ProgressText), nameof(StatusText), nameof(Slots)])
+        foreach (var name in (string[])[nameof(ProgressText), nameof(ScannedBarcodesText), nameof(StatusText), nameof(Slots)])
             PropertyChanged?.Invoke(this, new(name));
     }
 

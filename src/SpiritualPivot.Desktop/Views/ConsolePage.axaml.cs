@@ -6,18 +6,11 @@ namespace SpiritualPivot.Desktop.Views;
 
 public partial class ConsolePage : ContentPage
 {
-    private bool _openingScan;
-
     public event EventHandler? NavigateToTopologyRequested;
 
     public event EventHandler? NavigateToControlGroupsRequested;
 
-    public ConsolePage()
-    {
-        InitializeComponent();
-        // 列表中各组“扫码”按钮的点击冒泡到列表统一处理。
-        GroupList.AddHandler(Button.ClickEvent, OnGroupListClick);
-    }
+    public ConsolePage() => InitializeComponent();
 
     private ConsolePageViewModel? ViewModel => DataContext as ConsolePageViewModel;
 
@@ -27,34 +20,40 @@ public partial class ConsolePage : ContentPage
     private void OnNavigateControlGroupsClick(object? sender, RoutedEventArgs e) =>
         NavigateToControlGroupsRequested?.Invoke(this, EventArgs.Empty);
 
-    // 先打开或续接会话再弹出扫码窗口，打开失败时直接提示原因；连续点击只处理第一次。
-    private async void OnGroupListClick(object? sender, RoutedEventArgs e)
+    private void OnStartClick(object? sender, RoutedEventArgs e) => ViewModel?.SelectedGroup?.StartSimulation();
+
+    private void OnStopClick(object? sender, RoutedEventArgs e) => ViewModel?.SelectedGroup?.StopSimulation();
+
+    private async void OnScanClick(object? sender, RoutedEventArgs e)
     {
-        if (_openingScan || e.Source is not Button { DataContext: ConsoleGroupItemViewModel group } ||
-            ViewModel is not { } vm || TopLevel.GetTopLevel(this) is not Window owner)
+        if (!Workspace.IsEnabled || ViewModel is not { SelectedGroup: { CanScan: true } group } vm ||
+            TopLevel.GetTopLevel(this) is not Window owner)
             return;
 
-        _openingScan = true;
+        // 打开或续接会话期间锁定选组，离开页面后不再弹出旧组的扫码窗口。
+        Workspace.IsEnabled = false;
+        ScanPageViewModel? scan = null;
         try
         {
-            ScanPageViewModel? scan = null;
-            try
+            scan = vm.CreateScan();
+            await scan.OpenControlGroupAsync(group.GroupId);
+            if (TopLevel.GetTopLevel(this) != owner || vm.SelectedGroup != group)
             {
-                scan = vm.CreateScan();
-                await scan.OpenControlGroupAsync(group.GroupId);
-            }
-            catch (Exception ex)
-            {
-                scan?.Close();
-                await ProjectDialog.ShowErrorAsync(owner, "无法开始扫码", ex);
+                scan.Close();
                 return;
             }
 
             await new ControlGroupScanDialog(scan).ShowDialog(owner);
         }
+        catch (Exception ex)
+        {
+            scan?.Close();
+            if (TopLevel.GetTopLevel(this) == owner)
+                await ProjectDialog.ShowErrorAsync(owner, "无法开始扫码", ex);
+        }
         finally
         {
-            _openingScan = false;
+            Workspace.IsEnabled = true;
         }
     }
 }

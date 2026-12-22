@@ -4,6 +4,46 @@
              x:Class="SpiritualPivot.Desktop.Views.ConsolePage"
              x:DataType="vm:ConsolePageViewModel" x:CompileBindings="True"
              Background="{StaticResource WorkspaceBrush}">
+  <ContentPage.Styles>
+    <Style Selector="ListBoxItem">
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="Width" Value="{Binding $parent[ListBox].Bounds.Width}" />
+      <Setter Property="MaxWidth" Value="326" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <ContentPresenter Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+                            HorizontalContentAlignment="Stretch" Padding="0,0,6,6" />
+        </ControlTemplate>
+      </Setter>
+    </Style>
+    <Style Selector="Border.groupCard">
+      <Setter Property="BoxShadow" Value="4 4 0 0 #0D0D0D" />
+    </Style>
+    <Style Selector="ListBoxItem:pressed Border.groupCard">
+      <Setter Property="BoxShadow" Value="1 1 0 0 #0D0D0D" />
+      <Setter Property="RenderTransform" Value="translate(2px, 2px)" />
+    </Style>
+    <Style Selector="Border.groupHeader">
+      <Setter Property="Background" Value="{StaticResource DeckBrush}" />
+    </Style>
+    <Style Selector="ListBoxItem:pointerover Border.groupHeader, ListBoxItem:focus-visible Border.groupHeader">
+      <Setter Property="Background" Value="{StaticResource AcidBrush}" />
+    </Style>
+    <Style Selector="ListBoxItem:selected Border.groupHeader">
+      <Setter Property="Background" Value="{StaticResource SignalBrush}" />
+    </Style>
+    <Style Selector="Path.selectedMark">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector="ListBoxItem:selected Path.selectedMark">
+      <Setter Property="IsVisible" Value="True" />
+    </Style>
+    <Style Selector="Button.consoleAction">
+      <Setter Property="Height" Value="42" />
+      <Setter Property="Padding" Value="4,0" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+    </Style>
+  </ContentPage.Styles>
   <Grid>
     <!-- 未打开项目时的空状态 -->
     <Border IsVisible="{Binding !HasProject}"
@@ -31,47 +71,101 @@
       </StackPanel>
     </Border>
 
-    <!-- 控制组列表：每组显示覆盖的节点数与条码数，按组扫码；各列共享宽度使各行对齐 -->
-    <ScrollViewer IsVisible="{Binding HasGroups}" HorizontalScrollBarVisibility="Disabled">
-      <ItemsControl x:Name="GroupList" ItemsSource="{Binding Groups}" Margin="24,20,30,26"
-                    HorizontalAlignment="Left" Grid.IsSharedSizeScope="True">
-        <ItemsControl.ItemsPanel>
+    <Grid x:Name="Workspace" IsVisible="{Binding HasGroups}" Margin="24,20,24,20" ColumnSpacing="16">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="*" />
+        <ColumnDefinition Width="0.45*" MinWidth="272" MaxWidth="386" />
+      </Grid.ColumnDefinitions>
+
+      <ListBox x:Name="GroupList" ItemsSource="{Binding Groups}" SelectedItem="{Binding SelectedGroup, Mode=TwoWay}"
+               AutoScrollToSelectedItem="True" AutomationProperties.Name="控制组列表"
+               Background="Transparent" Padding="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+        <ListBox.ItemsPanel>
           <ItemsPanelTemplate>
-            <StackPanel Spacing="14" />
+            <WrapPanel ItemSpacing="10" LineSpacing="10" />
           </ItemsPanelTemplate>
-        </ItemsControl.ItemsPanel>
-        <ItemsControl.ItemTemplate>
+        </ListBox.ItemsPanel>
+        <ListBox.ItemTemplate>
           <DataTemplate DataType="vm:ConsoleGroupItemViewModel">
-            <Border Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource InkBrush}"
-                    BorderThickness="2.5" BoxShadow="5 5 0 0 #0D0D0D" Padding="20,14">
-              <Grid ColumnSpacing="24">
-                <Grid.ColumnDefinitions>
-                  <ColumnDefinition Width="Auto" MinWidth="160" SharedSizeGroup="GroupName" />
-                  <ColumnDefinition Width="Auto" SharedSizeGroup="GroupStats" />
-                  <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
-                <TextBlock Text="{Binding Name}" FontSize="16" FontWeight="ExtraBold" MaxWidth="360"
-                           VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="18" VerticalAlignment="Center">
-                  <StackPanel Orientation="Horizontal" Spacing="6">
-                    <TextBlock Text="节点" FontWeight="Bold" VerticalAlignment="Center" />
-                    <TextBlock Text="{Binding NodeCount}" FontFamily="Bahnschrift, Consolas"
-                               FontWeight="ExtraBold" VerticalAlignment="Center" />
+            <Border Classes="groupCard" MinHeight="134" Background="{StaticResource SurfaceBrush}"
+                    BorderBrush="{StaticResource InkBrush}" BorderThickness="2">
+              <Grid RowDefinitions="Auto,*">
+                <Border Classes="groupHeader" BorderBrush="{StaticResource InkBrush}" BorderThickness="0,0,0,2"
+                        Padding="12,0" Height="54">
+                  <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="5">
+                    <TextBlock Text="{Binding Name}" FontSize="17" FontWeight="ExtraBold"
+                               TextTrimming="CharacterEllipsis" VerticalAlignment="Center" ToolTip.Tip="{Binding Name}" />
+                    <TextBlock Grid.Column="1" IsVisible="{Binding IsSimulating}" Text="模拟中"
+                               FontWeight="Bold" VerticalAlignment="Center" />
+                    <Path Grid.Column="2" Classes="selectedMark" Width="18" Height="18" VerticalAlignment="Center"
+                          Stroke="{StaticResource InkBrush}" StrokeThickness="2.5" Data="M2,9 L7,14 L16,4" />
+                  </Grid>
+                </Border>
+                <Grid Grid.Row="1" ColumnDefinitions="*,Auto,*" Margin="4,10">
+                  <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="2">
+                    <TextBlock Text="节点" FontWeight="Bold" HorizontalAlignment="Center" />
+                    <TextBlock Text="{Binding NodeCount}" FontFamily="Bahnschrift, Consolas" FontSize="22"
+                               FontWeight="ExtraBold" HorizontalAlignment="Center" />
                   </StackPanel>
-                  <StackPanel Orientation="Horizontal" Spacing="6">
-                    <TextBlock Text="条码" FontWeight="Bold" VerticalAlignment="Center" />
-                    <TextBlock Text="{Binding BarcodeTotal}" FontFamily="Bahnschrift, Consolas"
-                               FontWeight="ExtraBold" VerticalAlignment="Center" />
+                  <Border Grid.Column="1" Width="2" Margin="0,6" Background="{StaticResource SubtleDividerBrush}" />
+                  <StackPanel Grid.Column="2" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="2">
+                    <TextBlock Text="条码" FontWeight="Bold" HorizontalAlignment="Center" />
+                    <TextBlock Text="{Binding BarcodeTotal}" FontFamily="Bahnschrift, Consolas" FontSize="22"
+                               FontWeight="ExtraBold" HorizontalAlignment="Center" />
                   </StackPanel>
-                </StackPanel>
-                <Button Grid.Column="2" Classes="projectAction accent" Content="扫码" MinWidth="88"
-                        IsEnabled="{Binding CanScan}"
-                        AutomationProperties.Name="{Binding Name, StringFormat='{}{0} 扫码'}" />
+                </Grid>
               </Grid>
             </Border>
           </DataTemplate>
-        </ItemsControl.ItemTemplate>
-      </ItemsControl>
-    </ScrollViewer>
+        </ListBox.ItemTemplate>
+      </ListBox>
+
+      <Border Grid.Column="1" VerticalAlignment="Top" Margin="0,0,6,6" Padding="16"
+              Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource InkBrush}"
+              BorderThickness="2" BoxShadow="4 4 0 0 #0D0D0D">
+        <Grid RowDefinitions="Auto,Auto" RowSpacing="16">
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+            <ComboBox x:Name="GroupSelector" ItemsSource="{Binding Groups}"
+                      SelectedItem="{Binding SelectedGroup, Mode=TwoWay}" AutomationProperties.Name="选择控制组"
+                      HorizontalAlignment="Stretch" Height="40" CornerRadius="0" BorderThickness="2"
+                      BorderBrush="{StaticResource InkBrush}" Background="{StaticResource DeckBrush}"
+                      ToolTip.Tip="{Binding SelectedGroup.Name}">
+              <ComboBox.ItemTemplate>
+                <DataTemplate DataType="vm:ConsoleGroupItemViewModel">
+                  <TextBlock Text="{Binding Name}" FontWeight="Bold" TextTrimming="CharacterEllipsis" />
+                </DataTemplate>
+              </ComboBox.ItemTemplate>
+            </ComboBox>
+            <TextBlock Grid.Column="1" Text="{Binding SelectedGroup.SimulationStatus}" FontWeight="Bold"
+                       VerticalAlignment="Center" />
+          </Grid>
+          <Grid Grid.Row="1" ColumnDefinitions="*,*,*" ColumnSpacing="10"
+                IsEnabled="{Binding SelectedGroup, Converter={x:Static ObjectConverters.IsNotNull}}">
+            <Button x:Name="StartButton" Classes="projectAction consoleAction accent" Click="OnStartClick"
+                    IsEnabled="{Binding SelectedGroup.CanStart}" AutomationProperties.Name="开始">
+              <StackPanel Orientation="Horizontal" Spacing="6">
+                <Path Width="14" Height="14" Fill="{Binding $parent[Button].Foreground}" Data="M2,0 L14,7 L2,14 Z" />
+                <TextBlock Text="开始" />
+              </StackPanel>
+            </Button>
+            <Button x:Name="StopButton" Grid.Column="1" Classes="projectAction consoleAction" Click="OnStopClick"
+                    IsEnabled="{Binding SelectedGroup.IsSimulating}" AutomationProperties.Name="停止">
+              <StackPanel Orientation="Horizontal" Spacing="6">
+                <Path Width="14" Height="14" Fill="{Binding $parent[Button].Foreground}" Data="M1,1 H13 V13 H1 Z" />
+                <TextBlock Text="停止" />
+              </StackPanel>
+            </Button>
+            <Button x:Name="ScanButton" Grid.Column="2" Classes="projectAction consoleAction" Click="OnScanClick"
+                    IsEnabled="{Binding SelectedGroup.CanScan}" AutomationProperties.Name="扫码">
+              <StackPanel Orientation="Horizontal" Spacing="6">
+                <Path Width="16" Height="16" Stroke="{Binding $parent[Button].Foreground}" StrokeThickness="2"
+                      Data="M1,6 V1 H6 M10,1 H15 V6 M15,10 V15 H10 M6,15 H1 V10 M2,8 H14" />
+                <TextBlock Text="扫码" />
+              </StackPanel>
+            </Button>
+          </Grid>
+        </Grid>
+      </Border>
+    </Grid>
   </Grid>
 </ContentPage>
