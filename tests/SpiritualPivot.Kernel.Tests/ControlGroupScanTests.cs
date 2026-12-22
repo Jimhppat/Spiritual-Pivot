@@ -111,6 +111,20 @@ public sealed class ControlGroupScanTests : IDisposable
     }
 
     [Fact]
+    public void Store_NewerSessionInUse_IsNotSkippedToResumeAnOlderOne()
+    {
+        var (tree, ids) = BuildTree();
+        var projectDb = Path.Combine(_tempRoot, "项目.db");
+        var group = new ControlGroup(Guid.CreateVersion7(), "控制组01", [ids.Cabinet1]);
+        using (SqliteScanSessionStore.Create(projectDb, ScanSession.CreateForControlGroup(tree, group))) { }
+        Thread.Sleep(5);
+
+        using var inUse = SqliteScanSessionStore.Create(projectDb, ScanSession.CreateForControlGroup(tree, group));
+
+        Assert.Null(SqliteScanSessionStore.FindLatestSessionFile(projectDb, group.Id));
+    }
+
+    [Fact]
     public void Store_FormatVersion1File_StillOpensAsOrdinarySession()
     {
         var (tree, _) = BuildTree();

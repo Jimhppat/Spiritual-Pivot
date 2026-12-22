@@ -88,7 +88,8 @@ public sealed class SqliteScanSessionStore : IScanSessionStore
     }
 
     /// <summary>
-    /// 找到该控制组最近一次的会话文件，没有时返回 null。正被其他程序独占或无法读取的文件不参与查找。
+    /// 找到该控制组最近一次的会话文件，没有时返回 null。
+    /// 遇到正被其他程序独占或无法读取的较新文件时也返回 null：它可能就是该组最近一次会话，不能越过它去续扫更早的会话。
     /// </summary>
     public static string? FindLatestSessionFile(string projectDatabaseFilePath, Guid controlGroupId)
     {
@@ -104,6 +105,7 @@ public sealed class SqliteScanSessionStore : IScanSessionStore
             }
             catch (SqliteException)
             {
+                return null;
             }
         }
 
