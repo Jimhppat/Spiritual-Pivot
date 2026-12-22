@@ -9,6 +9,9 @@ public sealed class TopologyPageViewModel : INotifyPropertyChanged
     internal ITopologyProject? Project { get; private set; }
     private TopologyEditor? _editor;
 
+    // 控制分组页与拓扑页共用同一编辑会话；保存后会重新签出，使用方不要缓存。
+    internal TopologyEditor? Editor => _editor;
+
     public IReadOnlyList<TopologyNodeViewModel> Roots { get; private set; } = [];
     public bool HasProject => Project is not null;
     public string ProjectName => _editor?.Root.Name ?? "未打开项目";
@@ -257,6 +260,9 @@ public sealed class TopologyPageViewModel : INotifyPropertyChanged
             IsBusy = false;
         }
     }
+
+    // 其他页面直接修改编辑会话后，同步未保存状态与信息栏提示。
+    internal void NotifyEdited() => Notify(nameof(HasUnsavedChanges), nameof(CanSave), nameof(Status));
 
     public event PropertyChangedEventHandler? PropertyChanged;
 

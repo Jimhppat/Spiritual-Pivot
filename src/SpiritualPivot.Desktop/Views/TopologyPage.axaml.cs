@@ -77,7 +77,7 @@ public partial class TopologyPage : ContentPage
         await dialog.ShowDialog(Owner);
     }
 
-    private async Task<bool> TrySaveAsync(Window owner)
+    internal async Task<bool> TrySaveAsync(Window owner)
     {
         try
         {

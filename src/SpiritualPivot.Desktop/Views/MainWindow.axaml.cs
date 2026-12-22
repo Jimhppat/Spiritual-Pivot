@@ -9,7 +9,7 @@ public partial class MainWindow : Window
 {
     private readonly TopologyPageViewModel _topology = new();
     private readonly MonitorPageViewModel _monitor = new();
-    private readonly ControlGroupPageViewModel _controlGroups = new();
+    private readonly ControlGroupPageViewModel _controlGroups;
     private readonly ScanPageViewModel _scan = new();
     private readonly ConsolePageViewModel _console = new();
     private MonitorPage? _monitorPage;
@@ -25,6 +25,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        _controlGroups = new ControlGroupPageViewModel(_topology);
         // 切换页面时拓扑页会离开可视树，显式保留编辑上下文和节点选择。
         Topology.DataContext = _topology;
         DataContext = _topology;
@@ -71,13 +72,11 @@ public partial class MainWindow : Window
 
     private void OnDrawerClosed(object? sender, RoutedEventArgs e) => DrawerToggle.Focus();
 
+    // 拓扑页和控制分组页都可能留有未保存的修改，进入监控前统一处理。
     private async void OnMonitorClick(object? sender, RoutedEventArgs e)
     {
         MainContent.IsPaneOpen = false;
-        if (ReferenceEquals(MainContent.Content, Topology) && !await Topology.CanLeaveProjectAsync(this))
-        {
-            return;
-        }
+        if (!await Topology.CanLeaveProjectAsync(this)) return;
 
         _monitor.Attach(_topology.Project);
         ShowMonitor();
@@ -109,21 +108,25 @@ public partial class MainWindow : Window
         MainContent.IsPaneOpen = false;
     }
 
-    // 与其他页面一致，离开拓扑页前先处理未保存的修改。项目只在拓扑页切换，进入时同步即可。
-    private async void OnControlGroupClick(object? sender, RoutedEventArgs e)
+    // 控制分组与拓扑页共用同一编辑会话，两页之间切换不需要先保存；进入时按会话重建节点树。
+    private void OnControlGroupClick(object? sender, RoutedEventArgs e)
     {
         MainContent.IsPaneOpen = false;
-        if (!await Topology.CanLeaveProjectAsync(this)) return;
-        _controlGroups.Attach(_topology.Project);
         if (_controlGroupPage is null)
         {
             _controlGroupPage = new ControlGroupPage { DataContext = _controlGroups };
             _controlGroupPage.NavigateToTopologyRequested += (_, _) => ShowTopology();
+            _controlGroupPage.SaveRequested += async (_, _) =>
+            {
+                await Topology.TrySaveAsync(this);
+                _controlGroups.Reload();
+            };
         }
 
+        _controlGroups.Reload();
         MainContent.Content = _controlGroupPage;
         CurrentPageTitle.Text = "控制分组";
-        TopologyStatusText.IsVisible = false;
+        TopologyStatusText.IsVisible = true;
         SetActiveDrawerButton(ControlGroupButton);
     }
 
