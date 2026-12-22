@@ -166,7 +166,8 @@
         <Border Background="{StaticResource SurfaceBrush}" CornerRadius="0"
                 BorderBrush="{StaticResource InkBrush}" BorderThickness="2.5"
                 BoxShadow="6 6 0 0 #0D0D0D" Padding="10">
-          <StackPanel Spacing="6" KeyboardNavigation.TabNavigation="Cycle">
+          <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+          <StackPanel Spacing="6" KeyboardNavigation.TabNavigation="Cycle" Margin="0,0,3,3">
             <Button x:Name="MonitorButton" Classes="drawerItem current"
                     AutomationProperties.Name="产品监控" Click="OnMonitorClick">
               <StackPanel Orientation="Horizontal" Spacing="12">
@@ -181,6 +182,14 @@
                 <Path Width="20" Height="20" Stroke="{Binding $parent[Button].Foreground}"
                       StrokeThickness="1.8" Data="M7,2 H13 V7 H7 Z M10,7 V10 H4 V13 M10,10 H16 V13 M1,13 H7 V18 H1 Z M13,13 H19 V18 H13 Z" />
                 <TextBlock Text="拓扑结构" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+            <Button x:Name="ChannelButton" Classes="drawerItem"
+                    AutomationProperties.Name="通道绑定" Click="OnChannelClick">
+              <StackPanel Orientation="Horizontal" Spacing="12">
+                <Path Width="20" Height="20" Stroke="{Binding $parent[Button].Foreground}"
+                      StrokeThickness="1.8" Data="M1,3 H7 V9 H1 Z M13,11 H19 V17 H13 Z M7,6 H15 V8 M13,14 H5 V12" />
+                <TextBlock Text="通道绑定" VerticalAlignment="Center" />
               </StackPanel>
             </Button>
             <Button x:Name="ControlGroupButton" Classes="drawerItem"
@@ -216,6 +225,7 @@
               </StackPanel>
             </Button>
           </StackPanel>
+          </ScrollViewer>
         </Border>
       </SplitView.Pane>
 

@@ -10,10 +10,12 @@ public partial class MainWindow : Window
     private readonly TopologyPageViewModel _topology = new();
     private readonly MonitorPageViewModel _monitor = new();
     private readonly ControlGroupPageViewModel _controlGroups;
+    private readonly ChannelBindingPageViewModel _channels;
     private readonly ScanPageViewModel _scan = new();
     private readonly ConsolePageViewModel _console = new();
     private MonitorPage? _monitorPage;
     private ControlGroupPage? _controlGroupPage;
+    private ChannelBindingPage? _channelPage;
     private ScanPage? _scanPage;
     private ConsolePage? _consolePage;
     private readonly StartupSettings _settings = StartupSettings.ForCurrentUser();
@@ -26,6 +28,7 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         _controlGroups = new ControlGroupPageViewModel(_topology);
+        _channels = new ChannelBindingPageViewModel(_topology);
         // 切换页面时拓扑页会离开可视树，显式保留编辑上下文和节点选择。
         Topology.DataContext = _topology;
         DataContext = _topology;
@@ -72,7 +75,7 @@ public partial class MainWindow : Window
 
     private void OnDrawerClosed(object? sender, RoutedEventArgs e) => DrawerToggle.Focus();
 
-    // 拓扑页和控制分组页都可能留有未保存的修改，进入监控前统一处理。
+    // 进入监控前统一处理项目编辑会话中未保存的修改。
     private async void OnMonitorClick(object? sender, RoutedEventArgs e)
     {
         MainContent.IsPaneOpen = false;
@@ -106,6 +109,26 @@ public partial class MainWindow : Window
         TopologyStatusText.IsVisible = true;
         SetActiveDrawerButton(TopologyButton);
         MainContent.IsPaneOpen = false;
+    }
+
+    private void OnChannelClick(object? sender, RoutedEventArgs e)
+    {
+        MainContent.IsPaneOpen = false;
+        if (_channelPage is null)
+        {
+            _channelPage = new ChannelBindingPage { DataContext = _channels };
+            _channelPage.NavigateToTopologyRequested += (_, _) => ShowTopology();
+            _channelPage.SaveRequested += async (_, _) =>
+            {
+                await Topology.TrySaveAsync(this);
+                _channels.Reload();
+            };
+        }
+        _channels.Reload();
+        MainContent.Content = _channelPage;
+        CurrentPageTitle.Text = "通道绑定";
+        TopologyStatusText.IsVisible = true;
+        SetActiveDrawerButton(ChannelButton);
     }
 
     private void OnControlGroupClick(object? sender, RoutedEventArgs e) => ShowControlGroups();
@@ -167,6 +190,7 @@ public partial class MainWindow : Window
     {
         MonitorButton.Classes.Set("current", ReferenceEquals(active, MonitorButton));
         TopologyButton.Classes.Set("current", ReferenceEquals(active, TopologyButton));
+        ChannelButton.Classes.Set("current", ReferenceEquals(active, ChannelButton));
         ControlGroupButton.Classes.Set("current", ReferenceEquals(active, ControlGroupButton));
         ScanButton.Classes.Set("current", ReferenceEquals(active, ScanButton));
         ConsoleButton.Classes.Set("current", ReferenceEquals(active, ConsoleButton));

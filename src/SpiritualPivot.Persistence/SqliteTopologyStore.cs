@@ -2,6 +2,7 @@ using System.Data;
 using Dapper;
 using Microsoft.Data.Sqlite;
 using SpiritualPivot.Application.Topology;
+using SpiritualPivot.Kernel.Channels;
 using SpiritualPivot.Kernel.Topology;
 
 namespace SpiritualPivot.Persistence;
@@ -20,6 +21,7 @@ internal static class SqliteTopologyStore
     private const string SettingsTableName = "ProjectSettings";
     private const string ControlGroupsTableName = "ControlGroups";
     private const string ControlGroupMembersTableName = "ControlGroupMembers";
+    private const string ChannelsTableName = "ChannelTwins";
     private const string SiblingNameUniqueIndex = "UX_TopologyNodes_ParentId_Name";
     private const string SingleRootUniqueIndex = "UX_TopologyNodes_SingleRoot";
 
@@ -122,6 +124,18 @@ internal static class SqliteTopologyStore
 
         CREATE INDEX IF NOT EXISTS IX_ControlGroupMembers_GroupId
             ON ControlGroupMembers (GroupId);
+        """;
+
+    // 整树保存会先清空节点。延迟检查归属，避免重写拓扑时误删通道。
+    private const string CreateChannelSchemaSql = """
+        CREATE TABLE IF NOT EXISTS ChannelTwins (
+            Id TEXT NOT NULL PRIMARY KEY,
+            NodeId TEXT NOT NULL,
+            Name TEXT NOT NULL CHECK (length(trim(Name)) > 0),
+            Position INTEGER NOT NULL UNIQUE CHECK (Position >= 0),
+            UNIQUE (NodeId, Name),
+            FOREIGN KEY (NodeId) REFERENCES TopologyNodes(Id) DEFERRABLE INITIALLY DEFERRED
+        );
         """;
 
     private const string InsertNodeSql = """
@@ -392,6 +406,32 @@ internal static class SqliteTopologyStore
                 group.MemberIds.Select(nodeId => new { NodeId = nodeId, GroupId = group.Id }),
                 transaction);
         }
+    }
+
+    public static IReadOnlyList<ChannelTwin> LoadChannels(SqliteConnection connection, SqliteTransaction? transaction)
+    {
+        if (!TableExists(connection, transaction, ChannelsTableName)) return [];
+        try
+        {
+            var rows = connection.Query<ChannelRow>(
+                "SELECT Id, NodeId, Name FROM ChannelTwins ORDER BY Position;", transaction: transaction);
+            return Array.AsReadOnly(rows.Select(row => new ChannelTwin(row.Id, row.NodeId, row.Name)).ToArray());
+        }
+        catch (Exception ex) when (ex is ArgumentException or DataException)
+        {
+            throw new InvalidDataException("项目通道标识或名称非法。", ex);
+        }
+    }
+
+    public static void ReplaceChannels(SqliteConnection connection, SqliteTransaction transaction,
+        IReadOnlyList<ChannelTwin> channels)
+    {
+        connection.Execute(CreateChannelSchemaSql, transaction: transaction);
+        connection.Execute("DELETE FROM ChannelTwins;", transaction: transaction);
+        connection.Execute(
+            "INSERT INTO ChannelTwins (Id, NodeId, Name, Position) VALUES (@Id, @NodeId, @Name, @Position);",
+            channels.Select((channel, position) => new { channel.Id, channel.NodeId, channel.Name, Position = position }),
+            transaction);
     }
 
     public static void InsertNode(
@@ -675,6 +715,13 @@ internal static class SqliteTopologyStore
         public int SlotDefaultCount { get; init; }
         public int FixtureDefaultCount { get; init; }
         public int ProductPositionDefaultCount { get; init; }
+    }
+
+    private sealed class ChannelRow
+    {
+        public Guid Id { get; init; }
+        public Guid NodeId { get; init; }
+        public string Name { get; init; } = string.Empty;
     }
 
     private sealed class ControlGroupRow

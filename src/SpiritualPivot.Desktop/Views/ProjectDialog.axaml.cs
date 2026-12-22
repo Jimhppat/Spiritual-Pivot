@@ -43,6 +43,22 @@ public partial class ProjectDialog : Window
         return await dialog.ShowDialog<Choice>(owner) == Choice.Accept ? dialog.ProjectName.Text!.Trim() : null;
     }
 
+    internal static async Task<string?> RenameChannelAsync(Window owner, string path, string name)
+    {
+        var dialog = new ProjectDialog("通道改名", path, "确定");
+        dialog.ProjectName.IsVisible = true;
+        dialog.ProjectName.PlaceholderText = "通道名称";
+        AutomationProperties.SetName(dialog.ProjectName, "通道名称");
+        dialog.ProjectName.Text = name;
+        dialog.Accept.IsDefault = true;
+        dialog.Opened += (_, _) =>
+        {
+            dialog.ProjectName.Focus();
+            dialog.ProjectName.SelectAll();
+        };
+        return await dialog.ShowDialog<Choice>(owner) == Choice.Accept ? dialog.ProjectName.Text!.Trim() : null;
+    }
+
     internal static Task<Choice> AskToSaveAsync(Window owner, string name)
     {
         var dialog = new ProjectDialog("未保存的修改", $"是否保存对“{name}”的修改？", "保存");

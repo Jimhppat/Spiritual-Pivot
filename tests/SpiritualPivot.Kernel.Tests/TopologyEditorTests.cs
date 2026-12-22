@@ -1,5 +1,6 @@
 using System.Text.Json;
 using SpiritualPivot.Application.Topology;
+using SpiritualPivot.Kernel.Channels;
 using SpiritualPivot.Kernel.Topology;
 using SpiritualPivot.Persistence;
 using Xunit;
@@ -672,9 +673,17 @@ public sealed class TopologyEditorTests : IDisposable
 
         public IReadOnlyList<ControlGroup> GetControlGroups() => ControlGroups;
 
+        public IReadOnlyList<ChannelTwin> GetChannels() => Channels;
+
+        private IReadOnlyList<ChannelTwin> Channels { get; set; } = [];
+
         public void Save(TopologyTree tree) => Save(tree, BarcodeDefaults, ControlGroups);
 
-        public void Save(TopologyTree tree, BarcodeDefaultProfile barcodeDefaults, IReadOnlyList<ControlGroup> controlGroups)
+        public void Save(TopologyTree tree, BarcodeDefaultProfile barcodeDefaults, IReadOnlyList<ControlGroup> controlGroups) =>
+            Save(tree, barcodeDefaults, controlGroups, Channels);
+
+        public void Save(TopologyTree tree, BarcodeDefaultProfile barcodeDefaults,
+            IReadOnlyList<ControlGroup> controlGroups, IReadOnlyList<ChannelTwin> channels)
         {
             SaveCallCount++;
             LastSavedSnapshot = tree;
@@ -687,6 +696,7 @@ public sealed class TopologyEditorTests : IDisposable
             CurrentTree = tree.Clone();
             BarcodeDefaults = barcodeDefaults;
             ControlGroups = controlGroups;
+            Channels = channels;
         }
     }
 }

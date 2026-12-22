@@ -6,12 +6,16 @@ namespace SpiritualPivot.Desktop.ViewModels;
 
 public sealed class TopologyNodeViewModel(
     TopologyNode node, Func<Guid, IReadOnlyList<TopologyNode>> readChildren,
-    TopologyNodeViewModel? parent = null, TopologyProfile? profile = null) : INotifyPropertyChanged
+    TopologyNodeViewModel? parent = null, TopologyProfile? profile = null,
+    Func<Guid, int>? readChannelCount = null) : INotifyPropertyChanged
 {
     private TopologyProfile Profile { get; } = parent?.Profile ?? profile ?? TopologyProfile.Full;
     private ObservableCollection<TopologyNodeViewModel>? _children;
 
     public Guid Id => node.Id;
+    internal TopologyNodeViewModel? Parent => parent;
+    public int ChannelCount => readChannelCount?.Invoke(Id) ?? 0;
+    internal void RefreshChannelCount() => PropertyChanged?.Invoke(this, new(nameof(ChannelCount)));
     public string Name => node.Name;
     public NodeType Type => node.Type;
     public string? ParentPath => parent?.Path;
@@ -31,7 +35,10 @@ public sealed class TopologyNodeViewModel(
     }
 
     public ObservableCollection<TopologyNodeViewModel> Children =>
-        _children ??= new(readChildren(Id).Select(child => new TopologyNodeViewModel(child, readChildren, this)));
+        _children ??= new(readChildren(Id).Select(CreateChild));
+
+    private TopologyNodeViewModel CreateChild(TopologyNode child) =>
+        new(child, readChildren, this, readChannelCount: readChannelCount);
 
     internal void RefreshChildren()
     {
@@ -48,7 +55,7 @@ public sealed class TopologyNodeViewModel(
         else
         {
             foreach (var child in current.Skip(Children.Count))
-                Children.Add(new TopologyNodeViewModel(child, readChildren, this));
+                Children.Add(CreateChild(child));
         }
         IsExpanded = current.Count > 0;
     }

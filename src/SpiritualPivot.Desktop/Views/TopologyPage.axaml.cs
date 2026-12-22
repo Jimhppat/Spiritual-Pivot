@@ -99,8 +99,20 @@ public partial class TopologyPage : ContentPage
     {
         if (!ViewModel.HasUnsavedChanges) return true;
         var choice = await ProjectDialog.AskToSaveAsync(owner, ViewModel.ProjectName);
-        return choice == ProjectDialog.Choice.Discard ||
-               choice == ProjectDialog.Choice.Accept && await TrySaveAsync(owner);
+        if (choice != ProjectDialog.Choice.Discard)
+            return choice == ProjectDialog.Choice.Accept && await TrySaveAsync(owner);
+
+        // 切换到只读页面后仍可返回编辑页，放弃时必须同步丢弃整个编辑快照。
+        try
+        {
+            await ViewModel.LoadAsync(() => ViewModel.Project);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            await ProjectDialog.ShowErrorAsync(owner, "无法还原项目", ex);
+            return false;
+        }
     }
 
     private async void OnApplyClick(object? sender, RoutedEventArgs e)

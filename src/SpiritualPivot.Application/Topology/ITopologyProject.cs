@@ -1,3 +1,4 @@
+using SpiritualPivot.Kernel.Channels;
 using SpiritualPivot.Kernel.Topology;
 
 namespace SpiritualPivot.Application.Topology;
@@ -13,10 +14,15 @@ public interface ITopologyProject
 
     IReadOnlyList<ControlGroup> GetControlGroups();
 
+    IReadOnlyList<ChannelTwin> GetChannels();
+
     void Save(TopologyTree tree);
 
     /// <summary>
     /// 保存拓扑、项目级条码默认值和控制组，三者一起提交。
     /// </summary>
     void Save(TopologyTree tree, BarcodeDefaultProfile barcodeDefaults, IReadOnlyList<ControlGroup> controlGroups);
+
+    void Save(TopologyTree tree, BarcodeDefaultProfile barcodeDefaults,
+        IReadOnlyList<ControlGroup> controlGroups, IReadOnlyList<ChannelTwin> channels);
 }
