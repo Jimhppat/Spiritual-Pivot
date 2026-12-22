@@ -7,6 +7,11 @@
     <LangVersion>14.0</LangVersion>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <ProgramOutputRoot>$(MSBuildProjectDirectory)\..\..\Program</ProgramOutputRoot>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <OutputPath>$(ProgramOutputRoot)\$(Configuration)\</OutputPath>
+    <PublishDir>$(ProgramOutputRoot)\$(Configuration)\publish\</PublishDir>
+    <PublishDir Condition="'$(RuntimeIdentifier)' != ''">$(ProgramOutputRoot)\$(Configuration)\$(RuntimeIdentifier)\</PublishDir>
   </PropertyGroup>
 
   <ItemGroup>
