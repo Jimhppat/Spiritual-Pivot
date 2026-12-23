@@ -17,9 +17,11 @@
     <PackageReference Include="xunit.runner.visualstudio" Version="4.0.2" />
   </ItemGroup>
 
-  <!-- 日志核心不依赖界面，直接编译源文件，避免测试引用桌面程序并占用其输出目录。 -->
+  <!-- 日志核心与无界面依赖的设置/配方视图模型直接编译源文件，避免测试引用桌面程序并占用其输出目录。 -->
   <ItemGroup>
     <Compile Include="..\..\src\SpiritualPivot.Desktop\Logging\*.cs" LinkBase="Logging" />
+    <Compile Include="..\..\src\SpiritualPivot.Desktop\StartupSettings.cs" Link="Desktop\StartupSettings.cs" />
+    <Compile Include="..\..\src\SpiritualPivot.Desktop\ViewModels\RecipePageViewModel.cs" Link="Desktop\RecipePageViewModel.cs" />
   </ItemGroup>
 
   <ItemGroup>

@@ -22,6 +22,9 @@ public partial class SettingsWindow : Window
     private async void OnChooseDriversClick(object? sender, RoutedEventArgs e) =>
         await PickFolderAsync("选择驱动目录", ViewModel.DriverDirectory, SelectDrivers);
 
+    private async void OnChooseRecipesClick(object? sender, RoutedEventArgs e) =>
+        await PickFolderAsync("选择配方目录", ViewModel.RecipeDirectory, SelectRecipes);
+
     private async Task PickFolderAsync(string title, string current, Action<string> apply)
     {
         try
@@ -52,6 +55,15 @@ public partial class SettingsWindow : Window
 
     private void OnResetDriversClick(object? sender, RoutedEventArgs e) =>
         SelectDrivers(StartupSettings.DefaultDriverDirectory);
+
+    private void SelectRecipes(string directory)
+    {
+        ProjectError.Dismiss();
+        ViewModel.RecipeDirectory = directory;
+    }
+
+    private void OnResetRecipesClick(object? sender, RoutedEventArgs e) =>
+        SelectRecipes(StartupSettings.DefaultRecipeDirectory);
 
     private void SelectDirectory(string directory)
     {

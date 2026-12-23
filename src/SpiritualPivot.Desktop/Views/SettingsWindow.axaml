@@ -132,6 +132,26 @@
                       IsEnabled="{Binding CanResetDrivers}" AutomationProperties.Name="恢复默认驱动目录" />
             </WrapPanel>
           </StackPanel>
+          <Border Height="1.5" Background="{StaticResource SubtleDividerBrush}" />
+          <StackPanel Spacing="16">
+            <Border Classes="projectPath">
+              <Grid ColumnDefinitions="Auto,*">
+                <Border Classes="pathLabel">
+                  <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Top">
+                    <mi:MaterialIcon Kind="ScriptTextOutline" Width="24" Height="24" Foreground="{StaticResource AcidBrush}" />
+                    <TextBlock Text="配方目录" />
+                  </StackPanel>
+                </Border>
+                <TextBlock Grid.Column="1" Classes="pathValue" Text="{Binding RecipeDirectory}" />
+              </Grid>
+            </Border>
+            <WrapPanel ItemSpacing="10" LineSpacing="10" HorizontalAlignment="Right">
+              <Button x:Name="ChooseRecipes" Classes="projectAction" Content="选择文件夹…" Click="OnChooseRecipesClick"
+                      AutomationProperties.Name="选择配方目录" />
+              <Button x:Name="ResetRecipes" Classes="projectAction" Content="恢复默认" Click="OnResetRecipesClick"
+                      IsEnabled="{Binding CanResetRecipes}" AutomationProperties.Name="恢复默认配方目录" />
+            </WrapPanel>
+          </StackPanel>
         </StackPanel>
       </ScrollViewer>
       <Border Grid.Row="1" Padding="32,16" Background="{StaticResource DeckBrush}"

@@ -1,0 +1,108 @@
+<ContentPage xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:SpiritualPivot.Desktop.ViewModels"
+             x:Class="SpiritualPivot.Desktop.Views.RecipePage"
+             x:DataType="vm:RecipePageViewModel" x:CompileBindings="True"
+             Background="{StaticResource WorkspaceBrush}">
+  <ContentPage.Styles>
+    <Style Selector="Border.columns TextBlock">
+      <Setter Property="Foreground" Value="{StaticResource SurfaceBrush}" />
+      <Setter Property="FontWeight" Value="Bold" />
+      <Setter Property="FontSize" Value="13" />
+    </Style>
+    <Style Selector="ListBoxItem">
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="Padding" Value="16,9" />
+      <Setter Property="BorderBrush" Value="{StaticResource SubtleDividerBrush}" />
+      <Setter Property="BorderThickness" Value="0,0,0,1" />
+    </Style>
+    <Style Selector="ListBoxItem:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{StaticResource AcidBrush}" />
+      <Setter Property="BorderBrush" Value="{StaticResource InkBrush}" />
+    </Style>
+    <Style Selector="ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{StaticResource SignalBrush}" />
+      <Setter Property="BorderBrush" Value="{StaticResource InkBrush}" />
+    </Style>
+    <Style Selector="ListBoxItem TextBlock">
+      <Setter Property="Foreground" Value="{StaticResource InkBrush}" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+      <Setter Property="MaxLines" Value="1" />
+    </Style>
+  </ContentPage.Styles>
+
+  <Grid RowDefinitions="Auto,Auto,Auto,*">
+    <Border Background="{StaticResource DeckBrush}" BorderBrush="{StaticResource InkBrush}"
+            BorderThickness="0,0,0,2.5" Padding="16,10">
+      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+        <WrapPanel ItemSpacing="10" LineSpacing="8">
+          <Button Classes="projectAction accent" Content="新建" Click="OnCreateClick" />
+          <Button Classes="projectAction" Content="装载脚本…" Click="OnLoadScriptClick" />
+          <Button Classes="projectAction" Content="编辑" IsEnabled="{Binding HasSelection}" Click="OnEditClick" />
+          <Button Classes="projectAction" Content="删除" IsEnabled="{Binding HasSelection}" Click="OnDeleteClick" />
+          <Rectangle Width="2" Height="20" Fill="{StaticResource InkBrush}" VerticalAlignment="Center" />
+          <Button Classes="projectAction" Content="刷新" Click="OnRefreshClick" />
+        </WrapPanel>
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+          <TextBlock Text="{Binding Status}" FontWeight="Bold" VerticalAlignment="Center" />
+          <TextBox Width="240" Height="38" VerticalContentAlignment="Center"
+                   Text="{Binding Filter, Mode=TwoWay}" PlaceholderText="搜索配方、产品或文件名"
+                   AutomationProperties.Name="搜索配方" />
+        </StackPanel>
+      </Grid>
+    </Border>
+
+    <Border Grid.Row="1" IsVisible="{Binding HasErrors}" Background="{StaticResource SurfaceBrush}"
+            BorderBrush="{StaticResource InkBrush}" BorderThickness="0,0,0,2" MaxHeight="160">
+      <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+        <ItemsControl ItemsSource="{Binding Errors}" Margin="16,8" AutomationProperties.Name="损坏的配方文件">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="x:String">
+              <TextBlock Text="{Binding}" TextWrapping="Wrap" FontWeight="SemiBold" Margin="0,3"
+                         Foreground="{StaticResource LinkBadBrush}" />
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </ScrollViewer>
+    </Border>
+
+    <Border Grid.Row="2" Classes="columns" Background="{StaticResource InkBrush}" Padding="16,7"
+            IsVisible="{Binding HasItems}">
+      <Grid ColumnDefinitions="3*,2.5*,3*,164" ColumnSpacing="14">
+        <TextBlock Text="配方名称" />
+        <TextBlock Grid.Column="1" Text="产品名称" />
+        <TextBlock Grid.Column="2" Text="文件" />
+        <TextBlock Grid.Column="3" Text="修改时间" />
+      </Grid>
+    </Border>
+
+    <StackPanel Grid.Row="3" IsVisible="{Binding !HasItems}" Spacing="14"
+                HorizontalAlignment="Center" VerticalAlignment="Center">
+      <TextBlock Text="{Binding EmptyMessage}" FontSize="22" FontWeight="ExtraBold" HorizontalAlignment="Center" />
+      <StackPanel Orientation="Horizontal" Spacing="12" HorizontalAlignment="Center"
+                  IsVisible="{Binding ShowEmptyActions}">
+        <Button Classes="projectAction accent" Content="新建配方" Click="OnCreateClick" />
+        <Button Classes="projectAction" Content="装载脚本…" Click="OnLoadScriptClick" />
+      </StackPanel>
+    </StackPanel>
+
+    <ListBox x:Name="RecipeList" Grid.Row="3" IsVisible="{Binding HasItems}" ItemsSource="{Binding Items}"
+             SelectedItem="{Binding SelectedItem, Mode=TwoWay}" DoubleTapped="OnRecipeDoubleTapped"
+             Background="{StaticResource SurfaceBrush}" Padding="0" AutomationProperties.Name="测试配方列表"
+             ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+      <ListBox.ItemTemplate>
+        <DataTemplate x:DataType="vm:RecipeRow">
+          <Grid ColumnDefinitions="3*,2.5*,3*,164" ColumnSpacing="14" Background="Transparent">
+            <TextBlock Text="{Binding Name}" FontWeight="Bold" ToolTip.Tip="{Binding Name}" />
+            <TextBlock Grid.Column="1" Text="{Binding ProductName}" FontWeight="SemiBold"
+                       ToolTip.Tip="{Binding ProductName}" />
+            <TextBlock Grid.Column="2" Text="{Binding Location}" FontFamily="Consolas"
+                       ToolTip.Tip="{Binding FilePath}" />
+            <TextBlock Grid.Column="3" Text="{Binding UpdatedText}" FontFamily="Consolas" />
+          </Grid>
+        </DataTemplate>
+      </ListBox.ItemTemplate>
+    </ListBox>
+  </Grid>
+</ContentPage>
