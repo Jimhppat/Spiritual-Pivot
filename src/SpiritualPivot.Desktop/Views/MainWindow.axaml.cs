@@ -5,6 +5,7 @@ using SpiritualPivot.Communication;
 using SpiritualPivot.Desktop.Controls;
 using SpiritualPivot.Desktop.Logging;
 using SpiritualPivot.Desktop.ViewModels;
+using SpiritualPivot.Drivers;
 using SpiritualPivot.Persistence;
 
 namespace SpiritualPivot.Desktop.Views;
@@ -71,6 +72,7 @@ public partial class MainWindow : Window
             await Topology.OpenProjectAsync(() =>
             {
                 _settings.Load();
+                _connections.UseDrivers(DriverLibrary.Load(_settings.DriverDirectory));
                 return _settings.DefaultProjectPath;
             }, "无法打开默认启动项目");
 
@@ -238,7 +240,23 @@ public partial class MainWindow : Window
             settings.Height = Math.Min(settings.Height, area.Height - 80);
         }
 
+        var drivers = _settings.DriverDirectory;
         await settings.ShowDialog(this);
+        if (_settings.DriverDirectory != drivers) await ReloadDriversAsync();
+    }
+
+    private async Task ReloadDriversAsync()
+    {
+        try
+        {
+            var library = await Task.Run(() => DriverLibrary.Load(_settings.DriverDirectory));
+            _connections.UseDrivers(library);
+            _connections.Reload();
+            if (library.Failures.Count > 0)
+                ProjectError.ShowLogged("部分驱动没有加载", string.Join('\n', library.Failures));
+            else if (library.Models.Count == 0) ProjectError.Show("没有加载到驱动", _settings.DriverDirectory);
+        }
+        catch (Exception ex) { ProjectError.Show("加载驱动失败", ex); }
     }
 
     protected override async void OnClosing(WindowClosingEventArgs e)

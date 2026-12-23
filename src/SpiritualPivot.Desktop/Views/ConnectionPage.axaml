@@ -14,6 +14,7 @@
           <Button Classes="projectAction" Click="OnDeleteClick" Content="删除总线" IsEnabled="{Binding CanDelete}" />
           <Rectangle Width="2" Height="20" Fill="{StaticResource InkBrush}" VerticalAlignment="Center" />
           <Button Classes="projectAction" Click="OnCreateDeviceClick" Content="新增模块" IsEnabled="{Binding CanCreateDevice}" />
+          <Button Classes="projectAction" Click="OnScanClick" Content="扫描设备" IsEnabled="{Binding CanScan}" />
           <Button Classes="projectAction" Click="OnEditDeviceClick" Content="编辑模块" IsEnabled="{Binding CanEditDevice}" />
           <Button Classes="projectAction" Click="OnDeleteDeviceClick" Content="删除模块" IsEnabled="{Binding CanEditDevice}" />
           <Button Classes="projectAction" Click="OnProbeClick" Content="读取测试" IsEnabled="{Binding CanProbeDevice}" />

@@ -35,7 +35,7 @@ public interface IBusCommunicationService : IAsyncDisposable
     // 项目保存新的总线和模块后，通知服务热同步（在线总线仅允许改名）
     void ReloadBuses(IEnumerable<BusDefinition> definitions, IEnumerable<DeviceDefinition>? devices = null);
 
-    // 与延迟监测轮流使用总线（读取测试用），总线未被监测时传入 null
+    // 与延迟监测轮流使用总线（读取测试和扫描设备用），总线未被监测时传入 null
     Task<T> RunExclusiveAsync<T>(Guid busId, Func<IBytePipe?, Task<T>> action, CancellationToken cancellationToken = default);
 }
 ```

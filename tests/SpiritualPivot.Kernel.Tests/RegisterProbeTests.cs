@@ -25,7 +25,7 @@ public sealed class RegisterProbeTests : IAsyncDisposable
         _listener.Start();
         _ = ServeAsync();
         _bus = new BusDefinition(Guid.CreateVersion7(), "485", new TcpClientEndpoint("127.0.0.1", ((IPEndPoint)_listener.LocalEndpoint).Port), new BusTimeouts(1000, 250, 1000));
-        _plc = DeviceDefinition.CreateMany(_bus.Id, DeviceModel.All[0], "PLC", station: 7, count: 1)[0];
+        _plc = DeviceDefinition.CreateMany(_bus.Id, TestDevices.Easy302, "PLC", station: 7, count: 1)[0];
         _manager = new ConnectionManager(new TransportFactory(), [_bus]);
     }
 

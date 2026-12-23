@@ -5,13 +5,15 @@ using SpiritualPivot.Kernel.Topology;
 namespace SpiritualPivot.Application.Devices;
 
 /// <summary>可以挂到总线上的模块型号。</summary>
-/// <param name="Id">写入项目文件，与驱动的型号标识一致，发布后不得更改。</param>
-/// <param name="Name">界面显示的名称。</param>
+/// <param name="Id">写入项目文件，与驱动的型号标识一致。</param>
 /// <param name="MaxStation">最大从站号；为 null 表示独占总线。</param>
-public sealed record DeviceModel(string Id, string Name, int? MaxStation)
+/// <param name="IsMissing">没有加载到对应的驱动。</param>
+public sealed record DeviceModel(string Id, string Name, int? MaxStation, string? Protocol = null, bool IsMissing = false)
 {
-    /// <summary>可以选用的全部型号。</summary>
-    public static IReadOnlyList<DeviceModel> All { get; } = [new("inovance-easy302", "汇川 Easy302", 247)];
+    /// <summary>校验从站号并转成写入项目的地址。</summary>
+    public string AddressOf(int station) => MaxStation is not int max ? ""
+        : station >= 1 && station <= max ? station.ToString(CultureInfo.InvariantCulture)
+        : throw new ArgumentException($"从站号应为 1 至 {max}。");
 }
 
 /// <summary>总线上的一个模块。地址是十进制从站号，没有从站号的型号为空。</summary>
@@ -35,40 +37,39 @@ public sealed record DeviceDefinition(Guid Id, string Name, Guid BusId, string M
             count == 1 ? name : $"{name}-{number:D2}", busId, model.Id, number.ToString(CultureInfo.InvariantCulture)))];
     }
 
-    /// <summary>校验模块归属、名称唯一与从站号规则。</summary>
-    public static void Validate(IEnumerable<DeviceDefinition> devices, IEnumerable<BusDefinition> buses,
-        IEnumerable<DeviceModel>? models = null)
+    /// <summary>没有从站号的模块独占总线。</summary>
+    public bool IsExclusive => Address.Length == 0;
+
+    /// <summary>校验归属、名称和从站号，不要求认识型号。</summary>
+    public static void Validate(IEnumerable<DeviceDefinition> devices, IEnumerable<BusDefinition> buses)
     {
-        var known = (models ?? DeviceModel.All).ToDictionary(model => model.Id);
-        var mounted = buses.ToDictionary(bus => bus.Id, _ => new List<(DeviceDefinition Device, DeviceModel Model)>());
+        var mounted = buses.ToDictionary(bus => bus.Id, _ => new List<DeviceDefinition>());
         var ids = new HashSet<Guid>();
         foreach (var device in devices)
         {
             if (!TopologyTree.IsValidNodeId(device.Id) || !ids.Add(device.Id)) throw new InvalidOperationException("模块标识无效或重复。");
             if (string.IsNullOrWhiteSpace(device.Name)) throw new InvalidOperationException("模块名称不能为空。");
-            if (!known.TryGetValue(device.Model, out var model))
-                throw new InvalidOperationException($"模块“{device.Name}”的型号“{device.Model}”不受支持。");
+            if (string.IsNullOrWhiteSpace(device.Model)) throw new InvalidOperationException($"模块“{device.Name}”没有型号。");
             if (!mounted.TryGetValue(device.BusId, out var siblings))
                 throw new InvalidOperationException($"模块“{device.Name}”所在的总线不存在。");
-            if (model.MaxStation is int max ? !IsStation(device.Address, max) : device.Address.Length != 0)
-                throw new InvalidOperationException(model.MaxStation is null
-                    ? $"模块“{device.Name}”没有从站号，地址必须为空。" : $"模块“{device.Name}”的从站号应为 1 至 {model.MaxStation}。");
+            if (!device.IsExclusive && !IsStation(device.Address))
+                throw new InvalidOperationException($"模块“{device.Name}”的从站号应为正整数。");
 
-            foreach (var (other, otherModel) in siblings)
+            foreach (var other in siblings)
             {
-                if ((otherModel.MaxStation is null ? other : model.MaxStation is null ? device : null) is { } exclusive)
+                if ((other.IsExclusive ? other : device.IsExclusive ? device : null) is { } exclusive)
                     throw new InvalidOperationException($"模块“{exclusive.Name}”没有从站号，独占总线，不能与其他模块共用。");
                 if (TopologyTree.NameComparer.Equals(other.Name, device.Name))
                     throw new InvalidOperationException($"该总线已有同名模块“{device.Name}”。");
                 if (other.Address == device.Address)
                     throw new InvalidOperationException($"从站号 {device.Address} 已被模块“{other.Name}”使用。");
             }
-            siblings.Add((device, model));
+            siblings.Add(device);
         }
     }
 
     // 同一个从站号只有一种写法，按文字比较就能发现重复。
-    private static bool IsStation(string address, int max) =>
+    private static bool IsStation(string address) =>
         int.TryParse(address, NumberStyles.None, CultureInfo.InvariantCulture, out var station) &&
-        station >= 1 && station <= max && address == station.ToString(CultureInfo.InvariantCulture);
+        station >= 1 && address == station.ToString(CultureInfo.InvariantCulture);
 }

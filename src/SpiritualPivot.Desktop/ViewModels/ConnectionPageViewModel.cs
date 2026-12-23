@@ -6,6 +6,7 @@ using SpiritualPivot.Application.Devices;
 using SpiritualPivot.Application.Topology;
 using SpiritualPivot.Desktop.Logging;
 using SpiritualPivot.Drivers;
+using SpiritualPivot.Kernel.Topology;
 
 namespace SpiritualPivot.Desktop.ViewModels;
 
@@ -26,6 +27,16 @@ public sealed class ConnectionPageViewModel : INotifyPropertyChanged, IAsyncDisp
         topology.BeforeProjectChangeAsync = ChangeProjectAsync;
         topology.ProjectSaved += OnSaved;
         topology.PropertyChanged += OnTopologyChanged;
+    }
+
+    /// <summary>当前可用的驱动，打开项目前加载。</summary>
+    internal DriverLibrary Drivers { get; private set; } = DriverLibrary.Empty;
+
+    /// <summary>换用新加载的驱动，已打开的总线不断开。</summary>
+    internal void UseDrivers(DriverLibrary drivers)
+    {
+        Drivers = drivers;
+        OnSaved();
     }
 
     internal IConnectionManager? Manager => _service?.Connections;
@@ -58,7 +69,7 @@ public sealed class ConnectionPageViewModel : INotifyPropertyChanged, IAsyncDisp
         {
             if (ReferenceEquals(field, value)) return;
             field = value;
-            Notify(nameof(Selected), nameof(CanEdit), nameof(CanDelete), nameof(CanCreateDevice), nameof(Devices), nameof(HasDevices));
+            Notify(nameof(Selected), nameof(CanEdit), nameof(CanDelete), nameof(CanCreateDevice), nameof(CanScan), nameof(Devices), nameof(HasDevices));
             SelectedDevice = Devices.FirstOrDefault();
         }
     }
@@ -67,8 +78,9 @@ public sealed class ConnectionPageViewModel : INotifyPropertyChanged, IAsyncDisp
     public IReadOnlyList<DeviceItem> Devices => Selected?.Devices ?? [];
     public bool HasDevices => Devices.Count > 0;
     public bool CanCreateDevice => Selected is { IsExclusive: false };
+    public bool CanScan => Selected is { CanProbe: true, IsExclusive: false };
     public bool CanEditDevice => SelectedDevice is not null;
-    public bool CanProbeDevice => SelectedDevice is { IsExclusive: false } && Selected is { CanProbe: true };
+    public bool CanProbeDevice => SelectedDevice is { IsExclusive: false, Model.Protocol: RegisterProbe.Protocol } && Selected is { CanProbe: true };
     public DeviceItem? SelectedDevice
     {
         get;
@@ -97,7 +109,8 @@ public sealed class ConnectionPageViewModel : INotifyPropertyChanged, IAsyncDisp
     private void Open(ITopologyProject project)
     {
         var buses = project.GetBuses();
-        var service = _service = new BusCommunicationService(_factory, buses, project.GetDevices(), RegisterProbe.PingAsync);
+        var service = _service = new BusCommunicationService(_factory, buses, Drivers.Supported(project.GetDevices()),
+            (pipe, device, token) => Drivers.PingAsync(pipe, device, token));
         var manager = service.Connections;
         var logger = _stateLogger = new BusStateLogger(AppLog.For("连接"), buses);
         _onState = snapshot =>
@@ -126,7 +139,7 @@ public sealed class ConnectionPageViewModel : INotifyPropertyChanged, IAsyncDisp
     {
         if (_service is null) return;
         var buses = _topology.Project!.GetBuses();
-        _service.ReloadBuses(buses, _topology.Project.GetDevices());
+        _service.ReloadBuses(buses, Drivers.Supported(_topology.Project.GetDevices()));
         _stateLogger!.Rename(buses);
     }
 
@@ -136,7 +149,7 @@ public sealed class ConnectionPageViewModel : INotifyPropertyChanged, IAsyncDisp
         selectDevice ??= SelectedDevice?.Device.Id;
         var saved = _topology.Project?.GetBuses().ToDictionary(item => item.Id);
         var states = _service?.GetSnapshot().Buses.ToDictionary(item => item.BusId);
-        var devices = _topology.Editor?.GetDevices().ToLookup(device => device.BusId, device => new DeviceItem(device));
+        var devices = _topology.Editor?.GetDevices().ToLookup(device => device.BusId, device => new DeviceItem(device, Drivers.ModelOf(device)));
         Buses = _topology.Editor?.GetBuses().Select(bus =>
         {
             var baseline = saved?.GetValueOrDefault(bus.Id);
@@ -218,6 +231,61 @@ public sealed class ConnectionPageViewModel : INotifyPropertyChanged, IAsyncDisp
         {
             if (service == _service && !IsBusy) Reload();
         }
+    }
+
+    /// <summary>扫描总线，每测完一个从站号回报一次。</summary>
+    internal async Task ScanAsync(BusRow row, int from, int to, TimeSpan timeout, Action<ScannedAddress> report, CancellationToken token)
+    {
+        if (IsBusy || _service is not { } service) throw new InvalidOperationException("总线当前不可用。");
+        var drivers = Drivers;
+        var found = new List<string>();
+        var outcome = "未完成";
+        try
+        {
+            await service.RunExclusiveAsync(row.Bus.Id, pipe => pipe is null
+                ? service.Connections.UseAsync(row.Bus.Id, RunAsync, token) : RunAsync(pipe), token);
+            outcome = "完成";
+        }
+        finally
+        {
+            AppLog.For("连接").Information("扫描总线“{Bus}”从站 {From} 至 {To}，{Outcome}，应答 {Count} 个：{Found}",
+                row.Name, from, to, outcome, found.Count, found.Count == 0 ? "无" : string.Join("；", found));
+            if (service == _service && !IsBusy) Reload();
+        }
+
+        async Task<bool> RunAsync(IBytePipe pipe)
+        {
+            await foreach (var item in drivers.ScanAsync(pipe, from, to, timeout, row.Devices.Count == 0, token).ConfigureAwait(false))
+            {
+                if (item.State != ScanState.Silent)
+                    found.Add($"{item.Station?.ToString() ?? "独占"} {string.Join("/", item.Models.Select(model => model.Name))} {item.Detail}");
+                report(item);
+            }
+
+            return true;
+        }
+    }
+
+    /// <summary>把扫描选中的设备加入草稿，返回加入数量。</summary>
+    internal int AddScanned(Guid busId, IEnumerable<(DeviceModel Model, int? Station)> items)
+    {
+        if (IsBusy || _topology.Editor is not { } editor) return 0;
+        var names = editor.GetDevices().Where(device => device.BusId == busId)
+            .Select(device => device.Name).ToHashSet(TopologyTree.NameComparer);
+        DeviceDefinition? last = null;
+        var count = 0;
+        foreach (var (model, station) in items)
+        {
+            var basis = station is { } number ? $"{model.Name}-{number:D2}" : model.Name;
+            var name = basis;
+            for (var i = 2; !names.Add(name); i++) name = $"{basis} ({i})";
+            last = editor.CreateDevices(busId, model, name, station ?? 1)[0];
+            count++;
+        }
+
+        _topology.NotifyEdited();
+        Reload(busId, last?.Id);
+        return count;
     }
 
     internal async Task<ConnectionFailure?> ToggleAsync(BusRow row)

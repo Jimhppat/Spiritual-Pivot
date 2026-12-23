@@ -4,13 +4,16 @@ namespace SpiritualPivot.Desktop;
 
 internal sealed class StartupSettings(string filePath)
 {
-    private sealed record Preferences(string? DefaultProjectPath, string? ProjectDirectory = null);
+    private sealed record Preferences(string? DefaultProjectPath, string? ProjectDirectory = null, string? DriverDirectory = null);
 
     public static string DefaultProjectDirectory { get; } = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments, Environment.SpecialFolderOption.DoNotVerify),
         "Spiritual Pivot", "Projects");
 
+    public static string DefaultDriverDirectory { get; } = Path.Combine(AppContext.BaseDirectory, "drivers");
+
     public string ProjectDirectory { get; private set; } = DefaultProjectDirectory;
+    public string DriverDirectory { get; private set; } = DefaultDriverDirectory;
     public string? DefaultProjectPath { get; private set; }
 
     public static StartupSettings ForCurrentUser() => new(Path.Combine(
@@ -36,22 +39,27 @@ internal sealed class StartupSettings(string filePath)
         if (!Path.IsPathFullyQualified(directory))
             throw new InvalidDataException("项目存储路径必须使用完整路径。");
         ProjectDirectory = Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory));
+        var drivers = settings.DriverDirectory ?? DefaultDriverDirectory;
+        if (!Path.IsPathFullyQualified(drivers)) throw new InvalidDataException("驱动目录必须使用完整路径。");
+        DriverDirectory = Path.TrimEndingDirectorySeparator(Path.GetFullPath(drivers));
         if (settings.DefaultProjectPath is { } path && !Path.IsPathFullyQualified(path))
             throw new InvalidDataException("默认打开项目必须使用完整路径。");
         DefaultProjectPath = settings.DefaultProjectPath;
     }
 
-    public void Save(string projectDirectory, string? projectPath)
+    public void Save(string projectDirectory, string? projectPath, string driverDirectory)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(filePath)!);
         var temporaryFile = $"{filePath}.{Guid.NewGuid():N}.tmp";
         try
         {
-            var preferences = new Preferences(projectPath, projectDirectory);
+            var preferences = new Preferences(projectPath, projectDirectory,
+                driverDirectory == DefaultDriverDirectory ? null : driverDirectory);
             File.WriteAllText(temporaryFile, JsonSerializer.Serialize(preferences));
             File.Move(temporaryFile, filePath, overwrite: true);
             ProjectDirectory = projectDirectory;
             DefaultProjectPath = projectPath;
+            DriverDirectory = driverDirectory;
         }
         finally
         {

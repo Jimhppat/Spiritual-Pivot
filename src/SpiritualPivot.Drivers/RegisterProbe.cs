@@ -13,27 +13,21 @@ public static class RegisterProbe
     /// <summary>Easy D0-D7999 对应保持寄存器 0-7999。</summary>
     public const int MaxRegister = 7999;
 
+    /// <summary>只有走该协议的型号能做读取测试。</summary>
+    public const string Protocol = "modbus-rtu";
+
     /// <summary>未连接时临时打开，已连接时读完恢复。</summary>
     public static async Task<ProbeResult> ReadAsync(IConnectionManager manager, DeviceDefinition device, int start, int count,
         CancellationToken cancellationToken)
     {
         _ = CheckRequest(device, start, count);
-        // 离开界面线程，收发不受界面繁忙影响。
-        await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
-
-        var wasConnected = manager.GetSnapshot(device.BusId).State == BusState.Connected;
-        if ((await manager.TryConnectAsync(device.BusId, cancellationToken)).Failure is { } failure)
-            return new ProbeResult([], failure.Message, [], [], TimeSpan.Zero);
-
-        IBytePipe pipe;
-        try { pipe = manager.Acquire(device.BusId); }
-        catch (InvalidOperationException ex) { return new ProbeResult([], ex.Message, [], [], TimeSpan.Zero); }
-
-        try { return await ReadAsync(pipe, device, start, count, cancellationToken); }
-        finally
+        try
         {
-            await pipe.DisposeAsync();
-            if (wasConnected) await manager.TryConnectAsync(device.BusId, CancellationToken.None);
+            return await manager.UseAsync(device.BusId, pipe => ReadAsync(pipe, device, start, count, cancellationToken), cancellationToken);
+        }
+        catch (Exception ex) when (ex is IOException or InvalidOperationException and not ObjectDisposedException)
+        {
+            return new ProbeResult([], ex.Message, [], [], TimeSpan.Zero);
         }
     }
 
@@ -62,13 +56,6 @@ public static class RegisterProbe
                 _ => ex.Message
             });
         }
-    }
-
-    /// <summary>读 D0 确认模块在线，被拒绝也算有应答。</summary>
-    public static async Task PingAsync(IBytePipe pipe, DeviceDefinition device, CancellationToken cancellationToken)
-    {
-        try { await new ModbusRtu(pipe, CheckRequest(device, 0, 1)).ReadAsync(0, 1, cancellationToken); }
-        catch (DeviceRejectedException ex) { Trace.WriteLine($"模块“{device.Name}”已应答，但拒绝读取 D0：{ex.Message}"); }
     }
 
     private static byte CheckRequest(DeviceDefinition device, int start, int count)
