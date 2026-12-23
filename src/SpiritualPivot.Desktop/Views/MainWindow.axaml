@@ -106,8 +106,39 @@
           </Border>
         </StackPanel>
         <StackPanel x:Name="PowerPanel" Grid.Column="1" x:DataType="vm:BusPowerViewModel"
-                    Orientation="Horizontal" VerticalAlignment="Center" Spacing="10"
-                    Background="Transparent" ToolTip.Tip="{Binding Status}">
+                    Orientation="Horizontal" VerticalAlignment="Center" Spacing="10">
+          <Border x:Name="BusStatus" Height="36" Padding="10,0" IsVisible="{Binding IsAvailable}"
+                  Background="{StaticResource WorkspaceBrush}" BorderBrush="{StaticResource InkBrush}" BorderThickness="2"
+                  AutomationProperties.Name="{Binding Summary}"
+                  ToolTip.ShowDelay="100" ToolTip.Placement="Bottom" ToolTip.VerticalOffset="6">
+            <ToolTip.Tip>
+              <ToolTip Padding="14,10" MaxWidth="480" CornerRadius="0" BorderThickness="2"
+                       Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource InkBrush}"
+                       Foreground="{StaticResource InkBrush}">
+                <ItemsControl x:Name="BusLines" ItemsSource="{Binding Buses}" Grid.IsSharedSizeScope="True">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:BusLine">
+                      <Grid Margin="0,3">
+                        <Grid.ColumnDefinitions>
+                          <ColumnDefinition Width="Auto" SharedSizeGroup="Name" />
+                          <ColumnDefinition Width="Auto" />
+                          <ColumnDefinition Width="Auto" SharedSizeGroup="Value" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="{Binding Name}" FontSize="13" FontWeight="Bold" MaxWidth="240"
+                                   TextTrimming="CharacterEllipsis" />
+                        <TextBlock Grid.Column="1" Text="---" FontSize="13" Margin="12,0"
+                                   IsVisible="{Binding Value, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                        <TextBlock Grid.Column="2" Text="{Binding Value}" FontSize="13" FontWeight="Bold"
+                                   Foreground="{Binding Grade, Converter={x:Static controls:BusGradeBrush.Converter}}"
+                                   HorizontalAlignment="Right" />
+                      </Grid>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </ToolTip>
+            </ToolTip.Tip>
+            <TextBlock Text="{Binding Summary}" FontSize="13" FontWeight="Bold" VerticalAlignment="Center" />
+          </Border>
           <Button x:Name="PowerOnButton" Classes="projectAction accent" Width="84" Height="36" Padding="0"
                   Content="{Binding PowerOnText}" IsEnabled="{Binding CanPowerOn}"
                   AutomationProperties.Name="开机" Click="OnPowerOnClick" />

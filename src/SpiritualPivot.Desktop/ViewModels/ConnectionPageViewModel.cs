@@ -33,16 +33,15 @@ public sealed class ConnectionPageViewModel : INotifyPropertyChanged, IAsyncDisp
     /// <summary>实机通讯服务更换时触发，停用时为 null。</summary>
     internal event Action<IBusCommunicationService?>? ServiceChanged;
 
-    /// <summary>草稿中的总线连接参数是否尚未保存。</summary>
-    internal bool HasUnsavedBuses
+    /// <summary>草稿里新增、修改或删除后尚未保存的总线。</summary>
+    internal IReadOnlyDictionary<Guid, string> GetUnsavedBuses()
     {
-        get
-        {
-            var saved = _topology.Project?.GetBuses() ?? [];
-            var draft = _topology.Editor?.GetBuses() ?? [];
-            return saved.Count != draft.Count || draft.Any(bus =>
-                saved.FirstOrDefault(item => item.Id == bus.Id) is not { } baseline || !baseline.HasSameConnection(bus));
-        }
+        var saved = _topology.Project?.GetBuses() ?? [];
+        var draft = _topology.Editor?.GetBuses() ?? [];
+        var same = draft.Where(bus => saved.Any(item => item.Id == bus.Id && item.HasSameConnection(bus)))
+            .Select(bus => bus.Id).ToHashSet();
+        return saved.Concat(draft).Where(bus => !same.Contains(bus.Id))
+            .DistinctBy(bus => bus.Id).ToDictionary(bus => bus.Id, bus => bus.Name);
     }
 
     public bool HasProject => _topology.HasProject;
@@ -98,7 +97,7 @@ public sealed class ConnectionPageViewModel : INotifyPropertyChanged, IAsyncDisp
     private void Open(ITopologyProject project)
     {
         var buses = project.GetBuses();
-        var service = _service = new BusCommunicationService(_factory, buses);
+        var service = _service = new BusCommunicationService(_factory, buses, project.GetDevices(), RegisterProbe.PingAsync);
         var manager = service.Connections;
         var logger = _stateLogger = new BusStateLogger(AppLog.For("连接"), buses);
         _onState = snapshot =>
@@ -127,7 +126,7 @@ public sealed class ConnectionPageViewModel : INotifyPropertyChanged, IAsyncDisp
     {
         if (_service is null) return;
         var buses = _topology.Project!.GetBuses();
-        _service.ReloadBuses(buses);
+        _service.ReloadBuses(buses, _topology.Project.GetDevices());
         _stateLogger!.Rename(buses);
     }
 
@@ -136,11 +135,12 @@ public sealed class ConnectionPageViewModel : INotifyPropertyChanged, IAsyncDisp
         select ??= Selected?.Bus.Id;
         selectDevice ??= SelectedDevice?.Device.Id;
         var saved = _topology.Project?.GetBuses().ToDictionary(item => item.Id);
+        var states = _service?.GetSnapshot().Buses.ToDictionary(item => item.BusId);
         var devices = _topology.Editor?.GetDevices().ToLookup(device => device.BusId, device => new DeviceItem(device));
         Buses = _topology.Editor?.GetBuses().Select(bus =>
         {
             var baseline = saved?.GetValueOrDefault(bus.Id);
-            var state = baseline is null ? null : Manager?.GetSnapshot(bus.Id);
+            var state = baseline is null ? null : states?.GetValueOrDefault(bus.Id);
             return new BusRow(bus, baseline, state, [.. devices![bus.Id].OrderBy(item => item.Station)]);
         }).ToArray() ?? [];
         Notify(nameof(HasProject), nameof(HasBuses), nameof(Buses));
@@ -199,10 +199,12 @@ public sealed class ConnectionPageViewModel : INotifyPropertyChanged, IAsyncDisp
     /// <summary>对模块执行一次只读寄存器探测。</summary>
     internal async Task<ProbeResult> ProbeAsync(DeviceItem item, int start, int count, CancellationToken cancellationToken)
     {
-        if (IsBusy || Manager is not { } manager) throw new InvalidOperationException("总线当前不可用。");
+        if (IsBusy || _service is not { } service) throw new InvalidOperationException("总线当前不可用。");
         try
         {
-            var result = await RegisterProbe.ReadAsync(manager, item.Device, start, count, cancellationToken);
+            var result = await service.RunExclusiveAsync(item.Device.BusId, pipe => pipe is null
+                ? RegisterProbe.ReadAsync(service.Connections, item.Device, start, count, cancellationToken)
+                : RegisterProbe.ReadAsync(pipe, item.Device, start, count, cancellationToken), cancellationToken);
             // 原始收发字节记入日志供线路排查。
             if (result.Sent.Length > 0)
                 AppLog.For("连接").Write(result.Error is null ? LogEventLevel.Information : LogEventLevel.Warning,
@@ -214,7 +216,7 @@ public sealed class ConnectionPageViewModel : INotifyPropertyChanged, IAsyncDisp
         }
         finally
         {
-            if (manager == Manager && !IsBusy) Reload();
+            if (service == _service && !IsBusy) Reload();
         }
     }
 

@@ -2,7 +2,7 @@
 
 | 项 | 内容 |
 |---|---|
-| 状态 | 后端服务及单测已就绪；主窗体控制栏的“开机 / 关机”按钮已接入，待真机联调 |
+| 状态 | 后端服务及单测已就绪；主窗体控制栏的“开机 / 关机”按钮、总线状态与应答延迟已接入，待真机联调 |
 | 日期 | 2026-12-23 |
 | 前端依赖 | 仅依赖 `SpiritualPivot.Application`（不需要引用 `Communication`、`Persistence` 或 `Drivers`） |
 | 关联文档 | [项目总线、模块与连接管理设计](connectivity.md) · [桌面端 UI 视觉规范](../ui/visual-style.md) |
@@ -22,8 +22,8 @@ public interface IBusCommunicationService : IAsyncDisposable
     // 任一总线状态变化或配置更新时触发（后台线程）
     event Action<CommunicationSnapshot>? StateChanged;
 
-    // 一键并发连接全部尚未配置的物理总线（已连上的保持在线不重连）
-    Task<CommunicationBatchResult> ConnectAllAsync(CancellationToken cancellationToken = default);
+    // 一键并发连接全部尚未连接的物理总线（已连上的保持在线不重连），except 中的跳过
+    Task<CommunicationBatchResult> ConnectAllAsync(IReadOnlySet<Guid>? except = null, CancellationToken cancellationToken = default);
 
     // 取消在途连接并一键并发断开全部总线（同时清除故障态）
     Task<CommunicationBatchResult> DisconnectAllAsync(CancellationToken cancellationToken = default);
@@ -32,8 +32,11 @@ public interface IBusCommunicationService : IAsyncDisposable
     Task<ConnectionResult> ConnectBusAsync(Guid busId, CancellationToken cancellationToken = default);
     Task DisconnectBusAsync(Guid busId, CancellationToken cancellationToken = default);
 
-    // 项目保存新的总线配置后，通知服务热同步（在线总线仅允许改名）
-    void ReloadBuses(IEnumerable<BusDefinition> definitions);
+    // 项目保存新的总线和模块后，通知服务热同步（在线总线仅允许改名）
+    void ReloadBuses(IEnumerable<BusDefinition> definitions, IEnumerable<DeviceDefinition>? devices = null);
+
+    // 与延迟监测轮流使用总线（读取测试用），总线未被监测时传入 null
+    Task<T> RunExclusiveAsync<T>(Guid busId, Func<IBytePipe?, Task<T>> action, CancellationToken cancellationToken = default);
 }
 ```
 
@@ -79,8 +82,10 @@ public interface IBusCommunicationService : IAsyncDisposable
 | `Kind` | `"串口"` 或 `"TCP"` |
 | `EndpointSummary` | 格式化端点（如 `COM3 · 9600 8N1` 或 `192.168.1.10:502`） |
 | `State` | `Disconnected` / `Connecting` / `Connected` / `Disconnecting` / `Faulted` |
-| `IsAcquired` | 是否正被驱动或读取测试占用 |
+| `IsAcquired` | 是否正被驱动或读取测试占用，延迟监测不算占用 |
 | `ReleasePending` | 是否仍在等待底层句柄释放 |
+| `Link` | 综合连接与模块应答得出的总线状况，见第 5 节 |
+| `Latency` | 模块应答延迟，规则见 [连接管理设计](connectivity.md)。未连接或第一轮还没测完时为 null |
 | `LastError` | 中文故障原因（如缺失串口时直接列出本机现有串口，便于现场排查） |
 
 ---
@@ -95,15 +100,39 @@ public interface IBusCommunicationService : IAsyncDisposable
 
 ---
 
-## 5. 控制栏的开机与关机
+## 5. 控制栏的开机、关机与总线状态
 
-主窗体控制栏右端有“开机”和“关机”两个按钮，在所有页面都可用，由 [BusPowerViewModel](../../src/SpiritualPivot.Desktop/ViewModels/BusPowerViewModel.cs) 对接本服务。目前只打开和关闭总线，不向设备发送任何报文。
+主窗体控制栏右端依次是总线状态、“开机”和“关机”，在所有页面都可用，由 [BusPowerViewModel](../../src/SpiritualPivot.Desktop/ViewModels/BusPowerViewModel.cs) 对接本服务。
 
-- **开机**对应 `ConnectAllAsync`，**关机**对应 `DisconnectAllAsync`，可用性取自 `CanConnect` 和 `CanDisconnect`。
-- 连接途中“开机”显示为“开机中”，此时点“关机”会取消连接。断开途中“关机”显示为“关机中”。鼠标悬停显示聚合状态，例如“已连接 2/3”。
-- 部分总线失败时，其余总线照常打开，并弹出失败总线的名称和原因。再点“开机”只补连失败的总线。
-- 总线配置有未保存的连接参数、新增或删除时，点“开机”只提示先保存。
-- 未打开项目、未配置总线或处于仿真时，两个按钮都禁用。
+### 开机与关机
+
+- **开机不要求总线打开**。按下即为已开机，同时尝试打开全部总线。没打开的总线不拦截、不弹窗，名称和原因记入日志，来源为“运行”。
+- 有未保存的新增、修改或删除的总线不会打开，同样记入日志，保存后可在连接管理页单独连接。
+- 没有打开的总线不会自动重试。排除故障后在连接管理页点“连接”，或关机后重新开机。
+- **关机**关闭全部总线。总线释放失败时弹出原因。连接途中也可以关机。
+- 切换项目、切换实机与仿真后回到关机状态。未打开项目或处于仿真时，两个按钮都禁用，不显示总线状态。
+
+### 总线状态
+
+控件显示“总线 已打开数/总数”。鼠标悬停列出项目已保存的全部总线，每行是“名称 --- 延迟或状态”。文字和颜色由 [BusLine](../../src/SpiritualPivot.Desktop/ViewModels/BusLine.cs) 根据 `BusStatus.Link` 和 `Latency` 得出，色值见 [视觉规范](../ui/visual-style.md)。
+
+| 显示 | 颜色 | `Link` | 含义 |
+|---|---|---|---|
+| 100 ms 以内 | 绿 | `Online` | 模块已应答。挂多个模块时取最慢的一台 |
+| 101–300 ms | 蓝 | `Online` | 同上 |
+| 301–500 ms | 棕黄 | `Online` | 同上 |
+| 大于 500 ms | 红 | `Online` | 同上 |
+| `18 ms（1 台无应答）` | 红 | `Online` | 部分模块没有应答 |
+| `--` | 黑 | `Online` | 已连接，但没有挂模块，不测延迟 |
+| 未连接 | 灰 | `NotConnected` | 没有发起连接，或已主动断开 |
+| 超时 | 红 | `TimedOut` | 发起了连接但没有连上，包括串口不存在、远端拒绝；或总线已打开，但模块从未应答 |
+| 断线 | 红 | `Lost` | 连上之后中途断开；或模块应答过，现在不再应答 |
+| 占用 | 棕黄 | `Occupied` | 串口被其他程序占用，或没有访问权限 |
+| 连接中、测量中、断开中 | 黑 | `Connecting`、`Measuring`、`Disconnecting` | 正在进行 |
+
+- 延迟按显示的整数毫秒分级。
+- 具体原因见连接管理页和日志。连接管理页的故障状态使用同样的“超时、断线、占用”。
+- TCP 没有“占用”。设备只允许一个连接时，表现为远端拒绝或连上后被断开，分别显示超时和断线。
 
 ---
 

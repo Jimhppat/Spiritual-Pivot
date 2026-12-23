@@ -18,6 +18,12 @@
     <Color x:Key="BrandColor">#FF4D00</Color>
     <SolidColorBrush x:Key="BrandBrush" Color="{StaticResource BrandColor}" />
     <SolidColorBrush x:Key="SignalBrush" Color="#FF4D00" />
+
+    <!-- 总线状况色，始终配合文字使用 -->
+    <SolidColorBrush x:Key="LinkGoodBrush" Color="#15803D" />
+    <SolidColorBrush x:Key="LinkFairBrush" Color="#1D4ED8" />
+    <SolidColorBrush x:Key="LinkSlowBrush" Color="#A16207" />
+    <SolidColorBrush x:Key="LinkBadBrush" Color="#C81E1E" />
   </Application.Resources>
 
   <Application.Styles>

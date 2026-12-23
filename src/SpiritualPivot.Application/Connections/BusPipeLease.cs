@@ -166,7 +166,10 @@ internal sealed class BusPipeLease(
 
     private void Fault(Exception error)
     {
-        var failure = new ConnectionFailure(ConnectionErrorCode.ConnectionLost, error.Message, error);
+        // 系统异常多为英文，界面给中文原因，原文随异常入日志。
+        var message = error is BusWriteException or EndOfStreamException or TimeoutException
+            ? error.Message : "连接已中断，请检查接线、转换器和设备电源。";
+        var failure = new ConnectionFailure(ConnectionErrorCode.ConnectionLost, message, error);
         lock (gate) beginClose(entry, session, failure);
     }
 }

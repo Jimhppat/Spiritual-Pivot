@@ -15,7 +15,7 @@ public sealed class DeviceItem(DeviceDefinition device)
 }
 
 /// <summary>连接管理列表中的单条总线展示项。</summary>
-public sealed class BusRow(BusDefinition bus, BusDefinition? saved, BusSnapshot? snapshot, IReadOnlyList<DeviceItem> devices)
+public sealed class BusRow(BusDefinition bus, BusDefinition? saved, BusStatus? snapshot, IReadOnlyList<DeviceItem> devices)
 {
     public IReadOnlyList<DeviceItem> Devices => devices;
     public bool IsExclusive => devices.Any(item => item.IsExclusive);
@@ -43,7 +43,7 @@ public sealed class BusRow(BusDefinition bus, BusDefinition? saved, BusSnapshot?
         BusState.Connected when snapshot.IsAcquired => "使用中",
         BusState.Connected => bus.Endpoint is SerialEndpoint ? "串口已打开" : "TCP 已连接",
         BusState.Disconnecting => "断开中",
-        BusState.Faulted => snapshot.ReleasePending ? "释放未完成" : "连接故障",
+        BusState.Faulted => snapshot.ReleasePending ? "释放未完成" : BusLine.Describe(snapshot.Link),
         _ => saved != bus ? "待保存" : snapshot is null ? "仿真时停用" : "未连接"
     };
 }

@@ -17,9 +17,7 @@ public static class RegisterProbe
     public static async Task<ProbeResult> ReadAsync(IConnectionManager manager, DeviceDefinition device, int start, int count,
         CancellationToken cancellationToken)
     {
-        if (start is < 0 or > MaxRegister || count is < 1 or > ModbusRtu.MaxRead || start + count - 1 > MaxRegister)
-            throw new ArgumentException($"寄存器应在 D0 至 D{MaxRegister} 之间，一次最多读 {ModbusRtu.MaxRead} 个。");
-        if (!byte.TryParse(device.Address, out var station)) throw new ArgumentException("这个型号没有从站号，不支持读取测试。");
+        _ = CheckRequest(device, start, count);
         // 离开界面线程，收发不受界面繁忙影响。
         await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
 
@@ -27,10 +25,25 @@ public static class RegisterProbe
         if ((await manager.TryConnectAsync(device.BusId, cancellationToken)).Failure is { } failure)
             return new ProbeResult([], failure.Message, [], [], TimeSpan.Zero);
 
-        Recorder pipe;
-        try { pipe = new Recorder(manager.Acquire(device.BusId)); }
+        IBytePipe pipe;
+        try { pipe = manager.Acquire(device.BusId); }
         catch (InvalidOperationException ex) { return new ProbeResult([], ex.Message, [], [], TimeSpan.Zero); }
 
+        try { return await ReadAsync(pipe, device, start, count, cancellationToken); }
+        finally
+        {
+            await pipe.DisposeAsync();
+            if (wasConnected) await manager.TryConnectAsync(device.BusId, CancellationToken.None);
+        }
+    }
+
+    /// <summary>在已占用的总线上读取，不改变连接。</summary>
+    public static async Task<ProbeResult> ReadAsync(IBytePipe shared, DeviceDefinition device, int start, int count,
+        CancellationToken cancellationToken)
+    {
+        var station = CheckRequest(device, start, count);
+        await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
+        var pipe = new Recorder(shared);
         var started = Stopwatch.GetTimestamp();
         ProbeResult Result(ushort[] values, string? error) =>
             new(values, error, [.. pipe.Sent], [.. pipe.Received], Stopwatch.GetElapsedTime(started));
@@ -49,11 +62,21 @@ public static class RegisterProbe
                 _ => ex.Message
             });
         }
-        finally
-        {
-            await pipe.DisposeAsync();
-            if (wasConnected) await manager.TryConnectAsync(device.BusId, CancellationToken.None);
-        }
+    }
+
+    /// <summary>读 D0 确认模块在线，被拒绝也算有应答。</summary>
+    public static async Task PingAsync(IBytePipe pipe, DeviceDefinition device, CancellationToken cancellationToken)
+    {
+        try { await new ModbusRtu(pipe, CheckRequest(device, 0, 1)).ReadAsync(0, 1, cancellationToken); }
+        catch (DeviceRejectedException ex) { Trace.WriteLine($"模块“{device.Name}”已应答，但拒绝读取 D0：{ex.Message}"); }
+    }
+
+    private static byte CheckRequest(DeviceDefinition device, int start, int count)
+    {
+        if (start is < 0 or > MaxRegister || count is < 1 or > ModbusRtu.MaxRead || start + count - 1 > MaxRegister)
+            throw new ArgumentException($"寄存器应在 D0 至 D{MaxRegister} 之间，一次最多读 {ModbusRtu.MaxRead} 个。");
+        return byte.TryParse(device.Address, out var station) ? station
+            : throw new ArgumentException("这个型号没有从站号，不支持读取测试。");
     }
 
     private sealed class Recorder(IBytePipe pipe) : IBytePipe

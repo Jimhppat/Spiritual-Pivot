@@ -1,28 +1,30 @@
 using System.ComponentModel;
 using Avalonia.Threading;
 using SpiritualPivot.Application.Connections;
+using SpiritualPivot.Desktop.Logging;
 
 namespace SpiritualPivot.Desktop.ViewModels;
 
-/// <summary>顶栏开机与关机，统一开关全部总线。</summary>
+/// <summary>顶栏开关机与总线连接状态。</summary>
 public sealed class BusPowerViewModel : INotifyPropertyChanged
 {
     private IBusCommunicationService? _service;
     private CommunicationSnapshot? _snapshot;
+    private bool _isOn;
 
-    public bool CanPowerOn => _snapshot is { CanConnect: true };
-    public bool CanPowerOff => _snapshot is { CanDisconnect: true };
-    public string PowerOnText => _snapshot?.State == CommunicationState.Connecting ? "开机中" : "开机";
-    public string PowerOffText => _snapshot?.State == CommunicationState.Disconnecting ? "关机中" : "关机";
-    public string? Status => _snapshot is not { } snapshot ? null : snapshot.State switch
+    // 开机只看是否按下，与总线是否打开无关。
+    public bool CanPowerOn => _snapshot is { State: not CommunicationState.Disconnecting } && !_isOn;
+    public bool CanPowerOff => _snapshot is { State: not CommunicationState.Disconnecting } snapshot && (_isOn || snapshot.CanDisconnect);
+    public string PowerOnText => _isOn ? _snapshot?.State == CommunicationState.Connecting ? "开机中" : "已开机" : "开机";
+    public string PowerOffText => !_isOn && _snapshot?.State == CommunicationState.Disconnecting ? "关机中" : "关机";
+
+    public bool IsAvailable => _snapshot is not null;
+    public string Summary => $"总线 {_snapshot?.ConnectedCount ?? 0}/{_snapshot?.TotalCount ?? 0}";
+    public IReadOnlyList<BusLine> Buses => _snapshot switch
     {
-        CommunicationState.NoBuses => "未配置总线",
-        CommunicationState.Connecting => $"连接中 {snapshot.ConnectedCount}/{snapshot.TotalCount}",
-        CommunicationState.Connected => $"已连接 {snapshot.ConnectedCount}/{snapshot.TotalCount}",
-        CommunicationState.PartiallyConnected => $"部分已连接 {snapshot.ConnectedCount}/{snapshot.TotalCount}",
-        CommunicationState.Disconnecting => "断开中",
-        CommunicationState.Faulted => "连接故障",
-        _ => "未连接"
+        null => [],
+        { TotalCount: 0 } => [new("未配置总线", "", BusGrade.Neutral)],
+        _ => [.. _snapshot.Buses.Select(BusLine.From)]
     };
 
     /// <summary>改接当前项目的服务，仿真时传 null。</summary>
@@ -30,24 +32,43 @@ public sealed class BusPowerViewModel : INotifyPropertyChanged
     {
         if (_service is not null) _service.StateChanged -= OnStateChanged;
         _service = service;
+        _isOn = false;
         if (service is not null) service.StateChanged += OnStateChanged;
         Refresh();
     }
 
-    /// <summary>打开全部总线，返回失败原因。</summary>
-    internal Task<string?> PowerOnAsync() => RunAsync(service => service.ConnectAllAsync());
-
-    /// <summary>关闭全部总线，返回失败原因。</summary>
-    internal Task<string?> PowerOffAsync() => RunAsync(service => service.DisconnectAllAsync());
-
-    private async Task<string?> RunAsync(Func<IBusCommunicationService, Task<CommunicationBatchResult>> action)
+    /// <summary>开机并打开总线，没打开的只记入日志。</summary>
+    internal async Task PowerOnAsync(IReadOnlyDictionary<Guid, string> unsaved)
     {
-        if (_service is not { } service) return null;
-        var result = await action(service);
-        // 主动取消不算失败，已换项目的结果不再提示。
-        var failed = result.Outcomes.Where(item => item is { Succeeded: false, Canceled: false }).ToArray();
-        return failed.Length == 0 || service != _service ? null
-            : string.Join('\n', failed.Select(item => $"{item.BusName}：{item.ErrorMessage}"));
+        if (_service is not { } service || !CanPowerOn) return;
+        _isOn = true;
+        Refresh();
+        var result = await service.ConnectAllAsync(unsaved.Keys.ToHashSet());
+        if (service != _service || !_isOn) return;
+
+        var closed = result.Outcomes.Where(item => !item.Succeeded)
+            .Select(item => $"{item.BusName}（{item.ErrorMessage?.TrimEnd('。')}）")
+            .Concat(unsaved.Values.Select(name => $"{name}（配置未保存）")).ToArray();
+        var log = AppLog.For("运行");
+        if (closed.Length > 0) log.Warning("已开机，{Count} 条总线没有打开：{Buses}", closed.Length, string.Join("；", closed));
+        else log.Information("已开机，打开总线 {Count} 条", result.SucceededCount);
+    }
+
+    /// <summary>关机并关闭全部总线，返回失败原因。</summary>
+    internal async Task<string?> PowerOffAsync()
+    {
+        if (_service is not { } service || !CanPowerOff) return null;
+        _isOn = false;
+        Refresh();
+        var result = await service.DisconnectAllAsync();
+        if (service != _service) return null;
+        if (result.AllSucceeded)
+        {
+            AppLog.For("运行").Information("已关机，总线全部关闭");
+            return null;
+        }
+
+        return string.Join('\n', result.Outcomes.Where(item => !item.Succeeded).Select(item => $"{item.BusName}：{item.ErrorMessage}"));
     }
 
     private void OnStateChanged(CommunicationSnapshot _) => Dispatcher.UIThread.Post(Refresh);

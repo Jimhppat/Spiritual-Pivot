@@ -109,20 +109,17 @@ public partial class MainWindow : Window
 
     private async void OnPowerOnClick(object? sender, RoutedEventArgs e)
     {
-        if (_connections.HasUnsavedBuses) ProjectError.Show("无法开机", "总线配置有未保存的修改，请先保存。");
-        else await SwitchPowerAsync("开机失败", _power.PowerOnAsync);
+        try { await _power.PowerOnAsync(_connections.GetUnsavedBuses()); }
+        catch (Exception ex) { ProjectError.Show("开机失败", ex); }
     }
 
-    private async void OnPowerOffClick(object? sender, RoutedEventArgs e) =>
-        await SwitchPowerAsync("关机失败", _power.PowerOffAsync);
-
-    private async Task SwitchPowerAsync(string title, Func<Task<string?>> action)
+    private async void OnPowerOffClick(object? sender, RoutedEventArgs e)
     {
         try
         {
-            if (await action() is { } reason) ProjectError.ShowLogged(title, reason);
+            if (await _power.PowerOffAsync() is { } reason) ProjectError.ShowLogged("关机失败", reason);
         }
-        catch (Exception ex) { ProjectError.Show(title, ex); }
+        catch (Exception ex) { ProjectError.Show("关机失败", ex); }
     }
 
     private void OnDrawerOpened(object? sender, RoutedEventArgs e) => MonitorButton.Focus();
