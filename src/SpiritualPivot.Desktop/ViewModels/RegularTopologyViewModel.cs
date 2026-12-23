@@ -23,7 +23,7 @@ internal sealed class RegularTopologyViewModel : INotifyPropertyChanged
 
     internal void SetProfile(TopologyProfile profile)
     {
-        // 切换中间层级后，保留每种节点原来的输入，避免数量跟着行号错位。
+        // 按节点类型保留输入，切换层级不错位。
         foreach (var level in Levels) _inputs[level.Type] = level.Input;
         Profile = profile;
         var levels = new List<Level>();

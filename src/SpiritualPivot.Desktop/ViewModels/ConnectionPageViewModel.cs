@@ -65,7 +65,7 @@ public sealed class ConnectionPageViewModel : INotifyPropertyChanged, IAsyncDisp
         }
     }
 
-    /// <summary>停用时先释放全部连接，之后打开项目也不建立，仿真因此碰不到硬件。重新启用后不自动连接。</summary>
+    /// <summary>启停连接管理器；停用前先释放全部连接。</summary>
     internal async Task SetEnabledAsync(bool enabled)
     {
         if (!enabled) await ReleaseAsync();
@@ -178,14 +178,14 @@ public sealed class ConnectionPageViewModel : INotifyPropertyChanged, IAsyncDisp
         Reload();
     }
 
-    /// <summary>向模块读一次寄存器，只读不写。期间独占总线，结束后恢复原来的连接状态。</summary>
+    /// <summary>对模块执行一次只读寄存器探测。</summary>
     internal async Task<ProbeResult> ProbeAsync(DeviceItem item, int start, int count, CancellationToken cancellationToken)
     {
         if (IsBusy || _manager is not { } manager) throw new InvalidOperationException("总线当前不可用。");
         try
         {
             var result = await RegisterProbe.ReadAsync(manager, item.Device, start, count, cancellationToken);
-            // 总线打不开已由 BusStateLogger 记录。原始字节只写日志，供排查线路。
+            // 原始收发字节记入日志供线路排查。
             if (result.Sent.Length > 0)
                 AppLog.For("连接").Write(result.Error is null ? LogEventLevel.Information : LogEventLevel.Warning,
                     "模块“{Module}”从站 {Station} 读取 D{Start} 起 {Count} 个：{Result}。发送 {Sent}，收到 {Received}，用时 {Elapsed:F0} ms",

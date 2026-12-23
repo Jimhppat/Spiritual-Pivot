@@ -17,7 +17,7 @@ public sealed class TopologyNodeViewModel(
     public int ChannelCount => readChannelCount?.Invoke(Id) ?? 0;
     internal void RefreshChannelCount() => PropertyChanged?.Invoke(this, new(nameof(ChannelCount)));
 
-    /// <summary>批量新增通道后刷新整棵子树。没有展开过的下级还未创建，展开时自然读到新值。</summary>
+    /// <summary>刷新已展开子树的通道计数。</summary>
     internal void RefreshChannelCounts()
     {
         RefreshChannelCount();
@@ -51,7 +51,7 @@ public sealed class TopologyNodeViewModel(
     internal void RefreshChildren()
     {
         var current = readChildren(Id);
-        // 增加只会追加节点，缩减则可能移除列表中间的节点。保留未变的视图项和展开状态。
+        // 增量同步子节点，保留既有展开状态。
         if (current.Count < Children.Count)
         {
             var retained = current.Select(child => child.Id).ToHashSet();

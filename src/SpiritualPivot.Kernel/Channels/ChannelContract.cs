@@ -25,7 +25,7 @@ public abstract record ChannelReport
     public DateTimeOffset At { get; }
 }
 
-/// <summary>读到了值。没有开关量的设备 OutputOn 为 null，读不到的物理量不出现在 Values 中。</summary>
+/// <summary>采样读数报告；缺失物理量不返回。</summary>
 public sealed record ChannelSample(Guid ChannelId, DateTimeOffset At, bool? OutputOn,
     IReadOnlyDictionary<Quantity, double> Values) : ChannelReport(ChannelId, At);
 

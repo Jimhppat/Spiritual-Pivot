@@ -105,7 +105,7 @@ public partial class TopologyPage : ContentPage
         if (choice != ProjectDialog.Choice.Discard)
             return choice == ProjectDialog.Choice.Accept && await TrySaveAsync(owner);
 
-        // 切换到只读页面后仍可返回编辑页，放弃时必须同步丢弃整个编辑快照。
+        // 放弃修改时同步丢弃整个编辑快照。
         try
         {
             await ViewModel.LoadAsync(() => ViewModel.Project);

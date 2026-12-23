@@ -8,7 +8,7 @@ public enum ConnectionErrorCode
     PortNotFound, AccessDenied, InvalidConfiguration, ConnectionRefused, Timeout, IoError, ConnectionLost, Unknown
 }
 
-/// <summary>界面只显示 Message。真实异常保留原始堆栈，交给宿主记录。</summary>
+/// <summary>连接失败详情，保留原因与原始异常。</summary>
 public sealed record ConnectionFailure(ConnectionErrorCode Code, string Message, Exception? Cause = null)
 {
     /// <param name="available">电脑上现有的串口，不清楚时为 null。</param>
@@ -36,7 +36,7 @@ public sealed record ConnectionFailure(ConnectionErrorCode Code, string Message,
         _ => new(ConnectionErrorCode.Unknown, "打开总线失败，请查看日志。", error)
     };
 
-    // 保留原有 ConnectAsync / OpenAsync 的异常契约。正常的界面连接流程直接使用结果对象。
+    // 兼容旧异常契约，界面流程直接使用结果对象。
     public void Throw()
     {
         if (Cause is not null) ExceptionDispatchInfo.Throw(Cause);

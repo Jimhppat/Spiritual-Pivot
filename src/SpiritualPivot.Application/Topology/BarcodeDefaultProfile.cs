@@ -2,9 +2,7 @@ using SpiritualPivot.Kernel.Topology;
 
 namespace SpiritualPivot.Application.Topology;
 
-/// <summary>
-/// 项目级条码默认值。默认值只用于新增节点，已有节点仍由自身的 BarcodeCount 决定。
-/// </summary>
+/// <summary>项目级新增节点默认条码数量配置。</summary>
 public sealed record BarcodeDefaultProfile(
     int CabinetCount,
     int LayerCount,

@@ -7,7 +7,7 @@ namespace SpiritualPivot.Application.Devices;
 /// <summary>可以挂到总线上的模块型号。</summary>
 /// <param name="Id">写入项目文件，与驱动的型号标识一致，发布后不得更改。</param>
 /// <param name="Name">界面显示的名称。</param>
-/// <param name="MaxStation">从站号的最大值，最小为 1。为 null 表示没有从站号，模块独占总线。</param>
+/// <param name="MaxStation">最大从站号；为 null 表示独占总线。</param>
 public sealed record DeviceModel(string Id, string Name, int? MaxStation)
 {
     /// <summary>可以选用的全部型号。</summary>
@@ -17,7 +17,7 @@ public sealed record DeviceModel(string Id, string Name, int? MaxStation)
 /// <summary>总线上的一个模块。地址是十进制从站号，没有从站号的型号为空。</summary>
 public sealed record DeviceDefinition(Guid Id, string Name, Guid BusId, string Model, string Address)
 {
-    /// <summary>生成 count 个同型号模块，从站号自 station 起连续。多于一个时，名称后加上各自的从站号。</summary>
+    /// <summary>批量生成连续从站号的同型号模块。</summary>
     public static DeviceDefinition[] CreateMany(Guid busId, DeviceModel model, string name, int station, int count)
     {
         name = name.Trim();
@@ -35,7 +35,7 @@ public sealed record DeviceDefinition(Guid Id, string Name, Guid BusId, string M
             count == 1 ? name : $"{name}-{number:D2}", busId, model.Id, number.ToString(CultureInfo.InvariantCulture)))];
     }
 
-    /// <summary>有从站号的模块可以共用一条总线，从站号不能重复。没有从站号的模块独占总线。</summary>
+    /// <summary>校验模块归属、名称唯一与从站号规则。</summary>
     public static void Validate(IEnumerable<DeviceDefinition> devices, IEnumerable<BusDefinition> buses,
         IEnumerable<DeviceModel>? models = null)
     {

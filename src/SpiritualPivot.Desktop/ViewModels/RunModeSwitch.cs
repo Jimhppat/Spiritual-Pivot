@@ -4,10 +4,7 @@ using SpiritualPivot.Desktop.Logging;
 
 namespace SpiritualPivot.Desktop.ViewModels;
 
-/// <summary>
-/// 实机与仿真的切换。实机只使用硬件连接，仿真只使用虚拟设备，通道状态不带到另一边。
-/// 每次启动都是实机，不记住上次的选择。
-/// </summary>
+/// <summary>实机与仿真运行模式切换器。</summary>
 internal sealed class RunModeSwitch(TopologyPageViewModel topology, ConnectionPageViewModel connections)
 {
     private ITopologyProject? _project;
@@ -15,7 +12,7 @@ internal sealed class RunModeSwitch(TopologyPageViewModel topology, ConnectionPa
 
     public bool IsSimulating { get; private set; }
 
-    /// <summary>当前的运行层。没有打开项目时为 null，实机在接入真实设备之前也为 null。</summary>
+    /// <summary>当前通道运行层，未接入时为 null。</summary>
     public ChannelRuntime? Runtime { get; private set; }
 
     public Task SwitchAsync(bool simulating) => topology.RunExclusiveAsync(async () =>
@@ -27,7 +24,7 @@ internal sealed class RunModeSwitch(TopologyPageViewModel topology, ConnectionPa
         AppLog.For("运行").Information("已切换到{Mode}", simulating ? "仿真" : "实机");
     });
 
-    /// <summary>按当前方式和已保存的通道准备运行层。项目和通道都没有变化时，不打断正在进行的仿真。</summary>
+    /// <summary>按当前模式与已保存通道同步运行层。</summary>
     public void Sync()
     {
         var project = IsSimulating ? topology.Project : null;

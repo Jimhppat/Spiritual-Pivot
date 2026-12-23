@@ -1,8 +1,6 @@
 namespace SpiritualPivot.Kernel.Topology;
 
-/// <summary>
-/// 拓扑节点类型。显式枚举值直接用于 SQLite 持久化，禁止随意更改已有数值映射。
-/// </summary>
+/// <summary>拓扑节点类型（枚举值用于持久化，禁改）。</summary>
 public enum NodeType
 {
     Project = 1,

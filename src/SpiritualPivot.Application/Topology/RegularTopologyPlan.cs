@@ -43,11 +43,11 @@ public sealed class RegularTopologyPlan
     public IReadOnlyList<long> Totals { get; }
     public long NodeCount { get; }
 
-    // 保存时会同时持有编辑树、持久化快照及物理编号映射，按每个物理节点 4 KiB 估算峰值。
+    // 按每物理节点约 4 KiB 估算保存峰值内存。
     public bool FitsInMemory => NodeCount < int.MaxValue &&
         NodeCount * 4096 <= GC.GetGCMemoryInfo().TotalAvailableMemoryBytes - GC.GetTotalMemory(false);
 
-    /// <summary>新建项目和空项目一键拓扑共用此入口，保留原始根节点和签出快照。</summary>
+    /// <summary>在空拓扑树上按计划批量生成节点。</summary>
     public void PopulateEmptyTree(TopologyTree tree, BarcodeDefaultProfile defaults,
         CancellationToken cancellationToken = default)
     {
@@ -69,7 +69,7 @@ public sealed class RegularTopologyPlan
         }
         catch
         {
-            // 开始时只有根节点，撤回本次生成即可保留此前的条码设置和控制组编辑。
+            // 取消时仅撤回本次新增节点，保留既有配置。
             foreach (var cabinet in tree.GetChildren(tree.Root.Id))
                 tree.RemoveNode(cabinet.Id);
             throw;

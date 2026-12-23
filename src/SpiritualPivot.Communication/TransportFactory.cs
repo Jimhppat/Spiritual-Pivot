@@ -49,7 +49,7 @@ public sealed class TransportFactory : ITransportFactory
     private static TransportOpenResult OpenSerial(SerialEndpoint serial, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        // 仅在 Windows 明确返回 ERROR_FILE_NOT_FOUND 时跳过打开。设备可能在检查之后拔出。
+        // Windows 下端口不存在时直接返回，不调用 Open。
         if (OperatingSystem.IsWindows() && serial.PortName.StartsWith("COM", StringComparison.Ordinal)
             && QueryDosDevice(serial.PortName, new char[512], 512) == 0 && Marshal.GetLastWin32Error() == 2)
             return new TransportOpenResult(ConnectionFailure.MissingPort(serial, available:
@@ -120,7 +120,7 @@ public sealed class TransportFactory : ITransportFactory
 
     private sealed class SerialPipe(SerialPort port) : TransportPipe
     {
-        // 用短时同步读检查取消，避免驱动挂起的异步读在超时后拿走下一帧。
+        // 短时同步读轮询取消，避免挂起异步读抢帧。
         public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken) =>
             new(Task.Run(() =>
             {

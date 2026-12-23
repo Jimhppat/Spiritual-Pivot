@@ -4,9 +4,7 @@ using System.Text;
 
 namespace SpiritualPivot.Persistence;
 
-/// <summary>
-/// 基于 .NET 原生命名 Mutex 的单项目跨进程访问锁，同时覆盖同进程多线程与跨进程并发保护。
-/// </summary>
+/// <summary>基于命名 Mutex 的单项目跨进程访问锁。</summary>
 internal sealed class ProjectAccessLock : IDisposable
 {
     internal static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(5);
@@ -19,9 +17,7 @@ internal sealed class ProjectAccessLock : IDisposable
         _mutex = mutex;
     }
 
-    /// <summary>
-    /// 将项目数据库路径规范化并映射为单项目隔离的命名 Mutex 名称（避免相对路径、分隔符与 Windows 大小写差异）。
-    /// </summary>
+    /// <summary>按规范化数据库路径生成单项目锁名。</summary>
     internal static string GetMutexName(string databaseFilePath)
     {
         var fullPath = Path.GetFullPath(databaseFilePath);
@@ -53,7 +49,7 @@ internal sealed class ProjectAccessLock : IDisposable
             }
             catch (AbandonedMutexException ex)
             {
-                // 前一个持有锁的进程异常退出时，OS 已将所有权移交当前线程；必须显式记录诊断并在后续步骤严格校验磁盘完整性。
+                // 接管前进程遗弃的锁并记录警告。
                 acquired = true;
                 Trace.TraceWarning(
                     $"[SpiritualPivot] 检测到持有项目锁的先前进程异常退出，已接管锁并将执行完整性校验：{fullPath}。详情：{ex.Message}");

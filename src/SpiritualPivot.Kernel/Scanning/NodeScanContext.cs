@@ -17,10 +17,7 @@ public enum NodeScanStatus
 /// </summary>
 public readonly record struct ScanSlot(Guid NodeId, int SlotIndex);
 
-/// <summary>
-/// 单个节点在一次扫描会话中的独立上下文（节点快照）：创建会话时冻结的拓扑配置 + 本节点的条码槽位。
-/// 槽位只能经由 <see cref="ScanSession"/> 修改，以保证会话内条码唯一性。
-/// </summary>
+/// <summary>单节点扫描上下文：冻结配置与条码槽位。</summary>
 public sealed class NodeScanContext
 {
     private readonly string?[] _barcodes;
@@ -75,9 +72,7 @@ public sealed class NodeScanContext
 
     public string Name { get; }
 
-    /// <summary>
-    /// 自 Project 下一级开始的节点名称路径，如“柜体01 / 层01 / 槽位01”。
-    /// </summary>
+    /// <summary>自柜体起的节点名称路径。</summary>
     public string Path { get; }
 
     public int Position { get; }
@@ -89,9 +84,7 @@ public sealed class NodeScanContext
     /// </summary>
     public int DfsOrder { get; }
 
-    /// <summary>
-    /// 按槽位顺序排列的条码，未扫描的槽位为 null；下标 0 对应槽位 1。
-    /// </summary>
+    /// <summary>按槽位排列的条码，未扫为 null。</summary>
     public IReadOnlyList<string?> Barcodes => _barcodes;
 
     public int ScannedCount { get; private set; }

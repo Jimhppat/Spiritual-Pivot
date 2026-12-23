@@ -15,7 +15,7 @@ public partial class ControlGroupPage : ContentPage
     public ControlGroupPage()
     {
         InitializeComponent();
-        // 节点复选框的点击冒泡到节点树统一处理，展开箭头等其他按钮不响应。
+        // 树节点复选框点击冒泡到此处统一处理。
         NodeTree.AddHandler(Button.ClickEvent, OnNodeTreeClick);
     }
 

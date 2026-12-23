@@ -5,10 +5,7 @@ using Serilog.Events;
 
 namespace SpiritualPivot.Desktop.Logging;
 
-/// <summary>
-/// 把 Application 与 Persistence 的 <see cref="Trace"/> 诊断转入 Serilog，底层项目无需依赖日志库。
-/// 不带级别的输出（如逐次总线读写）按最低级别处理，默认不记录。
-/// </summary>
+/// <summary>将底层 Trace 诊断按级别桥接到 Serilog。</summary>
 internal sealed class TraceBridge(ILogger logger) : TraceListener
 {
     private const string Prefix = "[SpiritualPivot] ";

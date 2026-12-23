@@ -4,10 +4,7 @@ using SpiritualPivot.Kernel.Channels;
 
 namespace SpiritualPivot.Application.Devices;
 
-/// <summary>
-/// 一次运行中全部通道的状态。目标和报告进入同一个队列，由一个消费者依次交给内核。
-/// 切换实机与仿真就是换一个实例，旧目标和迟到的报告不会带到另一边。
-/// </summary>
+/// <summary>单次运行的全通道状态与单队列消费者。</summary>
 public sealed class ChannelRuntime : IAsyncDisposable
 {
     private readonly Channel<object> _queue = Channel.CreateUnbounded<object>(new() { SingleReader = true });
@@ -22,7 +19,7 @@ public sealed class ChannelRuntime : IAsyncDisposable
     /// <param name="channels">本次运行的全部通道。</param>
     /// <param name="connect">创建总线调度，报告交给传入的回调。</param>
     /// <param name="staleAfter">读数超过多久算失联，须大于最慢一轮的时长。</param>
-    /// <param name="settleWithin">目标下达后多久仍未生效算不一致，须大于一轮的时长加上输出的建立时间。</param>
+    /// <param name="settleWithin">目标下达后的等待生效时限。</param>
     public ChannelRuntime(IEnumerable<Guid> channels, Func<Action<ChannelReport>, BusWorker> connect,
         TimeSpan staleAfter, TimeSpan settleWithin)
     {

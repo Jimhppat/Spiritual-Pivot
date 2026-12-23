@@ -7,9 +7,7 @@ namespace SpiritualPivot.Application.Monitoring;
 /// </summary>
 public sealed record MonitorProductSnapshot(Guid NodeId, int PhysicalIndex);
 
-/// <summary>
-/// 一个显示分区。启用层时来源为层，否则使用柜体本身的标识和物理编号。
-/// </summary>
+/// <summary>单个监控显示分区（层或无层柜体）。</summary>
 public sealed record MonitorLayerSnapshot(
     Guid LayerId,
     int Position,
@@ -36,9 +34,7 @@ public sealed record MonitorProjectSnapshot(
     string ProjectName,
     IReadOnlyList<MonitorCabinetSnapshot> Cabinets);
 
-/// <summary>
-/// 按真实物理顺序显示产品位，无层项目将整个柜体投影为一个无层号分区。
-/// </summary>
+/// <summary>将拓扑树投影为按物理顺序排列的监控视图。</summary>
 public static class MonitorProjection
 {
     public static MonitorProjectSnapshot Build(TopologyTree tree)

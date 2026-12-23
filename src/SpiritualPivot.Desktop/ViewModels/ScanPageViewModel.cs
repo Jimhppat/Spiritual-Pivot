@@ -94,16 +94,14 @@ public sealed class ScanPageViewModel : INotifyPropertyChanged
         {
             if (field == value) return;
             field = value;
-            // 选中节点后扫描优先写入该节点；取消选中恢复按 DFS 顺序推进。
+            // 聚焦节点优先扫码，取消聚焦恢复 DFS。
             _service?.Session.Focus(value?.NodeId);
             Notify(nameof(SelectedNode));
             RefreshCursor();
         }
     }
 
-    /// <summary>
-    /// 切换到扫描页时同步当前项目与新建会话的范围；项目变化时关闭原会话文件。
-    /// </summary>
+    /// <summary>挂载项目与扫码范围，切项目时关闭旧会话。</summary>
     public void Attach(TopologyProject? project, Guid? scopeNodeId)
     {
         if (!ReferenceEquals(project, _project))
@@ -152,10 +150,7 @@ public sealed class ScanPageViewModel : INotifyPropertyChanged
         Message = "已打开扫描会话";
     }
 
-    /// <summary>
-    /// 打开控制组扫码：起点是组内每棵子树的根节点，按前序 DFS 扫码。
-    /// 该组最近一次会话未扫完且扫描顺序与当前配置一致时续扫，否则新建会话。
-    /// </summary>
+    /// <summary>打开或续扫指定控制组的扫码会话。</summary>
     public async Task OpenControlGroupAsync(Guid controlGroupId)
     {
         if (_project is not { } project || IsBusy) return;
@@ -177,9 +172,7 @@ public sealed class ScanPageViewModel : INotifyPropertyChanged
         Message = resumed ? "已继续上次未扫完的会话" : "已新建扫描会话";
     }
 
-    /// <summary>
-    /// 提交一次扫码输入（扫码枪以回车结束）。成功或失败都清空输入框，以便直接扫下一枪；失败原因显示在消息行，会话保持不变。
-    /// </summary>
+    /// <summary>提交一次扫码输入并清空输入框。</summary>
     public void Submit()
     {
         if (_service is null || IsBusy) return;
@@ -194,7 +187,7 @@ public sealed class ScanPageViewModel : INotifyPropertyChanged
         }
         catch (Exception ex)
         {
-            // 重复、空条码等属于扫码输入问题，其余（如写入失败）按错误记录。
+            // 输入校验记警告，落盘等异常记错误。
             var log = AppLog.For("扫码");
             if (ex is InvalidOperationException or ArgumentException) log.Warning("未记录：{Reason}", ex.Message);
             else log.Error(ex, "未记录：{Reason}", ex.Message);
@@ -240,7 +233,7 @@ public sealed class ScanPageViewModel : INotifyPropertyChanged
         }
     }
 
-    // 只续扫同一控制组最近一次未扫完、且扫描顺序与当前配置一致的会话；其他情况返回 null，由调用方新建。
+    // 仅当最近会话未完成且顺序一致时续扫。
     private static (SqliteScanSessionStore Store, ScanSession Session)? TryResume(
         string projectDatabaseFilePath, ScanSession current, bool simulated)
     {

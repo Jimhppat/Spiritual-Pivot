@@ -7,9 +7,7 @@ using SpiritualPivot.Persistence;
 
 namespace SpiritualPivot.Desktop.ViewModels;
 
-/// <summary>
-/// 控制台的分组列表与操作面板共享选中项，扫码窗口复用条码扫描的会话逻辑。
-/// </summary>
+/// <summary>控制台视图模型，按控制组操作与扫码。</summary>
 public sealed class ConsolePageViewModel : INotifyPropertyChanged
 {
     private readonly RunModeSwitch _run;
@@ -33,9 +31,7 @@ public sealed class ConsolePageViewModel : INotifyPropertyChanged
         }
     }
 
-    /// <summary>
-    /// 读取已保存的项目，列出控制组及各组覆盖的节点、条码和通道。进入控制台、切换项目或切换实机与仿真时调用。
-    /// </summary>
+    /// <summary>挂载已保存项目并刷新控制组列表。</summary>
     public void Attach(TopologyProject? project)
     {
         // 切回控制台时保留本项目的选择，切换项目时清空。
@@ -58,15 +54,13 @@ public sealed class ConsolePageViewModel : INotifyPropertyChanged
         SelectedGroup = Groups.FirstOrDefault(item => item.GroupId == selectedId) ?? Groups.FirstOrDefault();
     }
 
-    /// <summary>失联要靠时间判断，没有新报告也要重算，因此显示期间由页面定时调用。</summary>
+    /// <summary>定时重算通道失联与组运行状态。</summary>
     internal void Refresh()
     {
         foreach (var group in Groups) group.Refresh();
     }
 
-    /// <summary>
-    /// 为扫码窗口准备独立的扫描会话视图模型，窗口关闭时释放会话文件。
-    /// </summary>
+    /// <summary>为分组扫码弹窗创建独立扫码视图模型。</summary>
     internal ScanPageViewModel CreateScan()
     {
         var scan = new ScanPageViewModel { IsSimulated = _run.IsSimulating };

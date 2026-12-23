@@ -18,7 +18,7 @@ public interface IConnectionManager : IAsyncDisposable
     IBytePipe Acquire(Guid busId);
 }
 
-/// <summary>一条连接的独占字节流。读返回实际长度，写完成仅表示本地提交，释放会结束当前连接。</summary>
+/// <summary>单连接的独占字节流，释放即断开连接。</summary>
 public interface IBytePipe : IAsyncDisposable
 {
     CancellationToken Closed { get; }
@@ -34,7 +34,7 @@ public interface ITransportFactory
         new(await OpenAsync(endpoint, cancellationToken).ConfigureAwait(false));
 }
 
-/// <summary>已进入传输层的写操作失败，无法确认对端收到多少字节。调用方必须先核对设备状态。</summary>
+/// <summary>写入已入传输层但失败，结果未知。</summary>
 public sealed class BusWriteException(Guid busId, Exception cause)
     : IOException($"写入失败，数据可能已发送，未自动重发。{cause.Message}", cause)
 {

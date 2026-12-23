@@ -13,7 +13,7 @@ public partial class ControlGroupScanDialog : Window
     {
         DataContext = scan;
         Opened += (_, _) => ScanInput.Focus();
-        // 每扫一枪都已落盘，关闭窗口只释放会话文件；下次打开同一控制组时续扫。
+        // 关窗仅释放会话文件，下次可续扫。
         Closed += (_, _) => scan.Close();
     }
 

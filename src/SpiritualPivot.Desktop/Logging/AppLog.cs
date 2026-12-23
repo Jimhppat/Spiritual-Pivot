@@ -4,7 +4,7 @@ using Serilog.Core;
 
 namespace SpiritualPivot.Desktop.Logging;
 
-/// <summary>桌面端日志入口。写入当前用户目录下的按天文件，并在内存中保留最近记录供日志页面显示。</summary>
+/// <summary>桌面端日志入口，写按天文件与内存缓冲。</summary>
 internal static class AppLog
 {
     private const string FileTemplate =
@@ -33,7 +33,7 @@ internal static class AppLog
         Log.Logger = Create(directory, Recent);
         Trace.Listeners.Add(new TraceBridge(For("后台")));
 
-        // 界面线程的异常同样会到达此处。只留下记录，不改变进程退出的行为。
+        // 仅记录未处理异常，不改变进程退出行为。
         AppDomain.CurrentDomain.UnhandledException += (_, e) =>
         {
             For("程序").Fatal(e.ExceptionObject as Exception, "程序异常退出：{Reason}",

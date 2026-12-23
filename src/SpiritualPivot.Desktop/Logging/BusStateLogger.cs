@@ -3,10 +3,7 @@ using SpiritualPivot.Application.Connections;
 
 namespace SpiritualPivot.Desktop.Logging;
 
-/// <summary>
-/// 记录一个连接管理器的状态变化。管理器按顺序逐条通知，此处无需加锁。
-/// 打开失败记为警告，已连接后的故障记为错误。异常详情由此处统一记录，避免界面重复写入。
-/// </summary>
+/// <summary>按级别去重记录总线连接状态与故障。</summary>
 internal sealed class BusStateLogger(ILogger logger, IEnumerable<BusDefinition> buses)
 {
     private readonly Dictionary<Guid, BusSnapshot> _last = [];

@@ -8,7 +8,7 @@ namespace SpiritualPivot.Desktop.ViewModels;
 
 internal enum LogFilter { All, Error, Warning, Information }
 
-/// <summary>显示本次运行最近的日志，最新的在最前。历史记录保留在日志文件中。不依赖项目，项目打不开时也能查看。</summary>
+/// <summary>日志页视图模型，按最新在前展示内存日志。</summary>
 internal sealed class LogPageViewModel : INotifyPropertyChanged
 {
     private readonly LogBuffer _buffer;

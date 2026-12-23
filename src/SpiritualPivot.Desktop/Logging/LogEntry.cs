@@ -2,7 +2,7 @@ using Serilog.Events;
 
 namespace SpiritualPivot.Desktop.Logging;
 
-/// <summary>日志页面显示的一条记录。序号在本次运行内递增，用于增量刷新和淘汰。</summary>
+/// <summary>单条日志记录，按递增序号供增量刷新。</summary>
 internal sealed record LogEntry(long Sequence, DateTimeOffset Timestamp, LogEventLevel Level, string Source,
     string Message, string? Exception)
 {

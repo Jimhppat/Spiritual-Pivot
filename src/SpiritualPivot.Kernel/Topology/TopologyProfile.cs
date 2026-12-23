@@ -1,6 +1,6 @@
 namespace SpiritualPivot.Kernel.Topology;
 
-/// <summary>项目创建时确定的物理层级。数量为零的空分支仍受同一份规则约束。</summary>
+/// <summary>项目级可选中间层开关配置。</summary>
 public sealed record TopologyProfile(bool EnableLayer, bool EnableSlot, bool EnableFixture)
 {
     public static TopologyProfile Full { get; } = new(true, true, true);

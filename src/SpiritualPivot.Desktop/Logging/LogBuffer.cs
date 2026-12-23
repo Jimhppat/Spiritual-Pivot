@@ -4,7 +4,7 @@ using Serilog.Formatting.Display;
 
 namespace SpiritualPivot.Desktop.Logging;
 
-/// <summary>保留本次运行最近的日志供页面查看。任意线程都可写入，<see cref="Added"/> 在写入线程触发。</summary>
+/// <summary>保存本次运行最近日志的线程安全环形缓冲。</summary>
 internal sealed class LogBuffer(int capacity) : ILogEventSink
 {
     private static readonly MessageTemplateTextFormatter MessageFormatter = new("{Message:lj}");

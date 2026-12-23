@@ -2,7 +2,7 @@ using SpiritualPivot.Kernel.Topology;
 
 namespace SpiritualPivot.Kernel.Channels;
 
-/// <summary>物理节点上的独立逻辑通道。名称可改，身份和归属不随显示顺序变化。</summary>
+/// <summary>挂载在物理节点上的独立逻辑通道。</summary>
 public sealed record ChannelTwin
 {
     public ChannelTwin(Guid id, Guid nodeId, string name)

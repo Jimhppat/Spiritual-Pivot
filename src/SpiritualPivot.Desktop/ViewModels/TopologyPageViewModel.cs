@@ -11,7 +11,7 @@ public sealed class TopologyPageViewModel : INotifyPropertyChanged
     internal event Action? ProjectSaved;
     private TopologyEditor? _editor;
 
-    // 拓扑、通道和控制分组共用同一编辑会话；保存后会重新签出，使用方不要缓存。
+    // 共用编辑会话，保存后会重新签出。
     internal TopologyEditor? Editor => _editor;
     internal TopologyProfile Profile => _editor?.Profile ?? TopologyProfile.Full;
 
@@ -65,7 +65,7 @@ public sealed class TopologyPageViewModel : INotifyPropertyChanged
         }
     }
 
-    // 条码数量输入合法时立即写入编辑快照，与子节点数量修改一起通过“保存”提交。
+    // 条码输入合法即写快照，随保存一起提交。
     public string? BarcodeText
     {
         get;
@@ -86,7 +86,7 @@ public sealed class TopologyPageViewModel : INotifyPropertyChanged
         }
     }
 
-    // 读取输入框原文，避免无效输入沿用 NumericUpDown 上一次合法的 Value。
+    // 读输入原文，避免无效输入沿用旧 Value。
     public string? CountText
     {
         get;
@@ -154,7 +154,7 @@ public sealed class TopologyPageViewModel : INotifyPropertyChanged
                 editor.Save();
             }, cancellationToken);
 
-            // 生成与保存是一个用户动作。提交后重新签出快照，界面不再保留未保存状态。
+            // 生成后立即提交并重新签出快照。
             _editor = await Task.Run(() => new TopologyEditor(project));
             ProjectSaved?.Invoke();
             var root = CreateRoot(_editor);

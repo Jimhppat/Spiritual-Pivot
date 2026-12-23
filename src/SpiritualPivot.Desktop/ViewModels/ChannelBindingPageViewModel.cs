@@ -4,7 +4,7 @@ using SpiritualPivot.Kernel.Topology;
 
 namespace SpiritualPivot.Desktop.ViewModels;
 
-/// <summary>复用拓扑页的惰性节点树，独立选择通道，不改变拓扑页待应用的数量输入。</summary>
+/// <summary>通道绑定页视图模型，复用拓扑节点树。</summary>
 public sealed class ChannelBindingPageViewModel : INotifyPropertyChanged
 {
     private readonly TopologyPageViewModel _topology;

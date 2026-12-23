@@ -39,7 +39,7 @@ public partial class ConsolePage : ContentPage
             TopLevel.GetTopLevel(this) is not Window owner)
             return;
 
-        // 打开或续接会话期间锁定选组，离开页面后不再弹出旧组的扫码窗口。
+        // 会话加载期间锁定选组，防离页后误弹窗。
         Workspace.IsEnabled = false;
         ScanPageViewModel? scan = null;
         try

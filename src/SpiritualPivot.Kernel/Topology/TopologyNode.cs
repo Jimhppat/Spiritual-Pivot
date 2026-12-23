@@ -1,8 +1,6 @@
 namespace SpiritualPivot.Kernel.Topology;
 
-/// <summary>
-/// 拓扑节点统一模型。包含核心身份、名称、类型、父节点引用与条码数量配置，状态修改由 <see cref="TopologyTree"/> 统一控制。
-/// </summary>
+/// <summary>拓扑节点模型，修改由 TopologyTree 控制。</summary>
 public sealed class TopologyNode
 {
     public TopologyNode(Guid id, string name, NodeType type, Guid? parentId, int barcodeCount = 0)
@@ -55,9 +53,7 @@ public sealed class TopologyNode
 
     public Guid? ParentId { get; }
 
-    /// <summary>
-    /// 该节点需要扫描的 SN 条码数量（0..<see cref="TopologyTree.MaxBarcodesPerNode"/>）；Project 恒为 0，0 表示不扫码。
-    /// </summary>
+    /// <summary>节点条码数（0..64，根节点恒为 0）。</summary>
     public int BarcodeCount { get; private set; }
 
     internal void SetName(string normalizedName)

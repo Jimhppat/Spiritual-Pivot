@@ -5,10 +5,7 @@ using SpiritualPivot.Kernel.Topology;
 
 namespace SpiritualPivot.Desktop.ViewModels;
 
-/// <summary>
-/// 控制分组页：左侧列出控制组，右侧节点树勾选当前组成员。
-/// 与拓扑页共用同一编辑会话，修改随“保存项目”一起提交；分组规则见 ControlGroup 与 TopologyEditor。
-/// </summary>
+/// <summary>控制分组页视图模型，共用拓扑编辑会话。</summary>
 public sealed class ControlGroupPageViewModel : INotifyPropertyChanged
 {
     private readonly TopologyPageViewModel _topology;
@@ -59,9 +56,7 @@ public sealed class ControlGroupPageViewModel : INotifyPropertyChanged
 
     private TopologyEditor? Editor => _topology.Editor;
 
-    /// <summary>
-    /// 进入页面或保存后重新读取编辑会话：重建节点树与分组列表，保留当前选中的控制组。
-    /// </summary>
+    /// <summary>按编辑会话重建节点树与分组列表。</summary>
     public void Reload()
     {
         Roots = Editor is { } editor
@@ -110,7 +105,7 @@ public sealed class ControlGroupPageViewModel : INotifyPropertyChanged
 
     internal IReadOnlyList<TopologyNode> ReadChildren(Guid nodeId) => Editor?.GetChildren(nodeId) ?? [];
 
-    // 无论修改是否成功都按编辑会话刷新，界面始终显示会话中的实际分组。
+    // 按会话实际状态刷新，保证界面一致。
     private void Edit(Func<TopologyEditor, Guid?> change)
     {
         if (Editor is not { } editor) return;
@@ -230,9 +225,7 @@ public sealed class ControlGroupNodeViewModel : INotifyPropertyChanged
     public bool IsChecked { get; private set; }
     public bool CanToggle { get; private set; }
 
-    /// <summary>
-    /// 直接加入其他控制组时显示该组名称；随上级打包的节点不重复标注。
-    /// </summary>
+    /// <summary>直接归属其他控制组时显示该组名。</summary>
     public string? GroupTag { get; private set; }
 
     public bool HasGroupTag => GroupTag is not null;
@@ -251,7 +244,7 @@ public sealed class ControlGroupNodeViewModel : INotifyPropertyChanged
     public ObservableCollection<ControlGroupNodeViewModel> Children =>
         _children ??= new(_page.ReadChildren(Id).Select(child => new ControlGroupNodeViewModel(_page, child, this)));
 
-    // 节点本身或某个上级是组成员时属于该组；随上级打包的节点锁定勾选，只能通过上级调整。
+    // 随上级打包的节点锁定勾选，由上级调整。
     internal void Update()
     {
         var membership = _page.CurrentMembership;

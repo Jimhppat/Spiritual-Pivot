@@ -3,7 +3,7 @@ using SpiritualPivot.Application.Devices;
 
 namespace SpiritualPivot.Drivers;
 
-/// <summary>Modbus RTU 主站，一次一问一答，各驱动共用。设备明确拒绝时抛出 <see cref="DeviceRejectedException"/>。</summary>
+/// <summary>Modbus RTU 公共主站帧收发工具。</summary>
 public sealed class ModbusRtu(IBytePipe pipe, byte unit)
 {
     /// <summary>协议规定一次最多读取的保持寄存器数量。</summary>
@@ -37,7 +37,7 @@ public sealed class ModbusRtu(IBytePipe pipe, byte unit)
         return refused ? throw new DeviceRejectedException($"设备拒绝，异常码 {reply[2]}。") : reply[..length];
     }
 
-    // 管道每次只返回已到达的字节。按剩余长度读，既能拼帧，也不会多读下一帧。
+    // 按剩余字节循环读取，拼齐整帧不超读。
     private async ValueTask FillAsync(Memory<byte> buffer, CancellationToken token)
     {
         while (!buffer.IsEmpty) buffer = buffer[await pipe.ReadAsync(buffer, token)..];

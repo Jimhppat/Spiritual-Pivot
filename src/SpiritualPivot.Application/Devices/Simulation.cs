@@ -4,7 +4,7 @@ using SpiritualPivot.Kernel.Channels;
 
 namespace SpiritualPivot.Application.Devices;
 
-/// <summary>仿真：一台虚拟设备带动全部通道，走与实机相同的调度和内核，不接触任何硬件。</summary>
+/// <summary>仿真入口：单虚拟设备驱动全部通道。</summary>
 public static class Simulation
 {
     private const double MaxVolts = 60;
@@ -35,7 +35,7 @@ public static class Simulation
             new(new Device(lineCount));
     }
 
-    /// <summary>每路是一个带 10 Ω 负载的电源。电压逐渐趋近设定值，温度随输出升降。</summary>
+    /// <summary>带 10 Ω 负载的虚拟电源设备。</summary>
     private sealed class Device(int lineCount) : IDevice
     {
         private sealed class Line
@@ -81,7 +81,7 @@ public static class Simulation
         }
     }
 
-    /// <summary>不通向任何硬件的管道。仿真驱动不收发字节，只用来满足调度的接口。</summary>
+    /// <summary>供仿真调度复用的空字节管道。</summary>
     private sealed class IdlePipe : IBytePipe
     {
         public CancellationToken Closed => CancellationToken.None;

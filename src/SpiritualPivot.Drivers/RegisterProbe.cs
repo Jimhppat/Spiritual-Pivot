@@ -4,19 +4,16 @@ using SpiritualPivot.Application.Devices;
 
 namespace SpiritualPivot.Drivers;
 
-/// <summary>一次读取测试的结果。Error 为 null 表示读到了值。收发的原始字节用于排查线路。</summary>
+/// <summary>单次寄存器读取测试结果与原始报文。</summary>
 public sealed record ProbeResult(IReadOnlyList<ushort> Values, string? Error, byte[] Sent, byte[] Received, TimeSpan Elapsed);
 
-/// <summary>
-/// 读取测试：向总线上的一个模块读一次 D 寄存器，用来确认接线、参数和从站号。
-/// 只读不写，也不要求模块里有专门的程序。
-/// </summary>
+/// <summary>只读 Modbus D 寄存器线路探测。</summary>
 public static class RegisterProbe
 {
-    /// <summary>汇川 Easy 系列的 D0 至 D7999 对应保持寄存器 0 至 7999。</summary>
+    /// <summary>Easy D0-D7999 对应保持寄存器 0-7999。</summary>
     public const int MaxRegister = 7999;
 
-    /// <summary>总线没有连接时临时打开。读完释放管道，连接随之断开；原来已经连接的，再连回去。</summary>
+    /// <summary>未连接时临时打开，已连接时读完恢复。</summary>
     public static async Task<ProbeResult> ReadAsync(IConnectionManager manager, DeviceDefinition device, int start, int count,
         CancellationToken cancellationToken)
     {

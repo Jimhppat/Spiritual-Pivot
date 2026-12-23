@@ -8,7 +8,7 @@ namespace SpiritualPivot.Desktop.Controls;
 public partial class ProjectErrorToast : UserControl
 {
     private static readonly TimeSpan FadeDuration = TimeSpan.FromMilliseconds(200);
-    // 3 秒包含两段淡变，计时从淡入开始，在最后 200 毫秒启动淡出。
+    // 总时长 3 秒，末 200ms 启动淡出。
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(3) - FadeDuration };
 
     public ProjectErrorToast()
