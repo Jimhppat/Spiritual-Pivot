@@ -1,6 +1,5 @@
 using SpiritualPivot.Application.Connections;
 using SpiritualPivot.Application.Devices;
-using SpiritualPivot.Drivers;
 using SpiritualPivot.Kernel.Channels;
 
 namespace SpiritualPivot.Kernel.Tests;

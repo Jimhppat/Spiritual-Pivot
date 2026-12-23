@@ -80,7 +80,7 @@ public sealed class ConnectionPageViewModel : INotifyPropertyChanged, IAsyncDisp
     public bool CanCreateDevice => Selected is { IsExclusive: false };
     public bool CanScan => Selected is { CanProbe: true, IsExclusive: false };
     public bool CanEditDevice => SelectedDevice is not null;
-    public bool CanProbeDevice => SelectedDevice is { IsExclusive: false, Model.Protocol: RegisterProbe.Protocol } && Selected is { CanProbe: true };
+    public bool CanProbeDevice => SelectedDevice is { } item && Drivers.AreasOf(item.Device).Count > 0 && Selected is { CanProbe: true };
     public DeviceItem? SelectedDevice
     {
         get;
@@ -209,20 +209,21 @@ public sealed class ConnectionPageViewModel : INotifyPropertyChanged, IAsyncDisp
         Reload();
     }
 
-    /// <summary>对模块执行一次只读寄存器探测。</summary>
-    internal async Task<ProbeResult> ProbeAsync(DeviceItem item, int start, int count, CancellationToken cancellationToken)
+    /// <summary>对模块执行一次只读点位测试。</summary>
+    internal async Task<ProbeResult> ProbeAsync(
+        DeviceItem item, PointArea area, int start, int count, CancellationToken cancellationToken)
     {
         if (IsBusy || _service is not { } service) throw new InvalidOperationException("总线当前不可用。");
         try
         {
             var result = await service.RunExclusiveAsync(item.Device.BusId, pipe => pipe is null
-                ? RegisterProbe.ReadAsync(service.Connections, item.Device, start, count, cancellationToken)
-                : RegisterProbe.ReadAsync(pipe, item.Device, start, count, cancellationToken), cancellationToken);
+                ? PointProbe.ReadAsync(Drivers, service.Connections, item.Device, area, start, count, cancellationToken)
+                : PointProbe.ReadAsync(Drivers, pipe, item.Device, area, start, count, cancellationToken), cancellationToken);
             // 原始收发字节记入日志供线路排查。
             if (result.Sent.Length > 0)
                 AppLog.For("连接").Write(result.Error is null ? LogEventLevel.Information : LogEventLevel.Warning,
-                    "模块“{Module}”从站 {Station} 读取 D{Start} 起 {Count} 个：{Result}。发送 {Sent}，收到 {Received}，用时 {Elapsed:F0} ms",
-                    item.Name, item.Station, start, count, result.Error?.TrimEnd('。') ?? string.Join(" ", result.Values),
+                    "模块“{Module}”从站 {Station} 读取 {Point} 起 {Count} 个：{Result}。发送 {Sent}，收到 {Received}，用时 {Elapsed:F0} ms",
+                    item.Name, item.Station, area.Name + start, count, result.Error?.TrimEnd('。') ?? string.Join(" ", result.Values),
                     Convert.ToHexString(result.Sent), result.Received.Length == 0 ? "无" : Convert.ToHexString(result.Received),
                     result.Elapsed.TotalMilliseconds);
             return result;

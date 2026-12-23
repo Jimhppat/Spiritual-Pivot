@@ -2,7 +2,7 @@
 
 | 项 | 内容 |
 |---|---|
-| 状态 | 串口/TCP 总线与模块配置、持久化、单会话独占管道、一键连接/断开服务（`IBusCommunicationService`）、`RegisterProbe` 读取测试与 控制栏 [开机、关机与总线状态](connectivity-ui.md)、模块应答延迟监测均已就绪；待真机实测 |
+| 状态 | 串口/TCP 总线与模块配置、持久化、单会话独占管道、一键连接/断开服务（`IBusCommunicationService`）、`PointProbe` 读取测试与 控制栏 [开机、关机与总线状态](connectivity-ui.md)、模块应答延迟监测均已就绪；待真机实测 |
 | 日期 | 2026-12-23 |
 | 技术栈 | .NET 10 / C# 14 / `System.IO.Ports` / TCP / SQLite |
 | 涉及工程 | `Application`、`Communication`、`Drivers`、`Persistence`、`Desktop` |
@@ -13,13 +13,13 @@
 
 这个模块管理项目里的**物理总线（串口 / TCP）**、**挂在总线上的硬件模块**以及**连接生命周期与字节读写管道**。
 
-- **管什么**：总线参数配置与保存、手动连接/断开、打开前串口存在性检查、单连接独占读写管道（`IBytePipe`）、总线上的模块列表管理、只读 Modbus RTU 寄存器探测、扫描设备、已打开总线的应答延迟监测。
+- **管什么**：总线参数配置与保存、手动连接/断开、打开前串口存在性检查、单连接独占读写管道（`IBytePipe`）、总线上的模块列表管理、PLC 点位只读测试、扫描设备、已打开总线的应答延迟监测。
 - **不管什么**：后台自动重连、设备业务轮询和输出控制（业务轮询归 [硬件接入、运行层与仿真](device-access.md)）。
 
 ```mermaid
 flowchart LR
     UI["Desktop (连接管理页 / 读取测试弹窗)"]
-    Probe["Drivers (RegisterProbe / ModbusRtu)"]
+    Probe["Drivers (PointProbe / DriverLibrary)"]
     Mgr["Application (ConnectionManager / BusDefinition / DeviceDefinition)"]
     Transport["Communication (TransportFactory: 串口 / TCP)"]
     Store["Persistence (ConnectionBuses / ConnectionDevices)"]
@@ -66,21 +66,22 @@ flowchart LR
 
 ---
 
-## 4. 读取测试（`RegisterProbe`）
+## 4. 读取测试（`PointProbe`）
 
-选中模块后点“读取测试”，可向指定从站发送一次只读 Modbus RTU 功能码 3 请求，用来核对接线、串口参数与从站号（不写任何寄存器，不要求 PLC 运行专用程序）：
+选中 PLC 模块后点“读取测试”，通过驱动读一次点位，用来核对接线、串口参数与从站号（只读不写，不要求 PLC 运行专用程序）：
 
-- 型号：只支持走 Modbus RTU 且已加载驱动的型号。
-- 范围：单次最多 `125` 个寄存器，`D0..D7999` 对应保持寄存器 `0..7999`。
+- 型号：已加载驱动的 PLC。电源、负载等没有点位的模块不可用。
+- 范围：可选的点位区由驱动决定，Easy302 为 `D0..D7999` 和 `M0..M7999`，单次最多 `125` 个。
 - 行为：总线参数须先保存；未连接时临时打开读完关闭，已连接时与延迟监测轮流使用同一条连接，不断开；总线正被占用或处于仿真时不可测试；关闭窗口立即取消等待。
-- 结果：显示有符号 16 位值与十六进制原值，原始收发字节自动记入“连接”日志。
+- 结果：字点位显示有符号 16 位值与十六进制原值，位点位显示 ON 或 OFF，原始收发字节自动记入“连接”日志。
 
 | 结果提示 | 排查方向 |
 |---|---|
-| 已应答 | 线路已通，与 PLC 编程软件核对数值确认寄存器地址 |
+| 已应答 | 线路已通，与 PLC 编程软件核对数值，确认点位地址也对 |
 | 没有应答 | 未收到任何字节：检查接线、从站号、PLC 是否处于 RUN、串口是否设为 Modbus-RTU 从站 |
 | 收到了数据，但不是有效的应答 | 有信号但帧不对：检查波特率、数据位、校验和停止位 |
-| 有应答，但拒绝读取这个地址 | 线路已通，更换寄存器地址重试 |
+| 有应答，但拒绝读取这个地址 | 线路已通，更换点位重试 |
+| 总线已断开 | 读取途中总线被关闭，重新读取即可 |
 
 ---
 
@@ -146,10 +147,10 @@ int received = await pipe.ReadAsync(buffer, cancellationToken);
 ## 7. 一键连接门面与验证
 
 - 面向前端的一键连接/断开全部已配置物理总线能力由 `IBusCommunicationService` / `BusCommunicationService` 提供（复用内部 `ConnectionManager` 并对外暴露 `Connections` 供上层驱动共享），详见 [前端（UI）对接说明](connectivity-ui.md)。
-- Easy302 的 D 寄存器与 Modbus 地址映射依据厂商手册 6.5 节，尚未在真实 PLC 上实测。
+- Easy302 的 D、M 与 Modbus 地址的对应关系在驱动库中维护，依据厂商手册 6.5 节。M 的上限还没核实，都未在真实 PLC 上实测。
 - “TCP 已连接”只表示本机的连接已建立。电脑开着 TUN 模式的代理（如 Mihomo）时，代理会替不存在的设备应答，需让设备网段直连后再判断。
 - 串口拔插、真实线路参数与硬件响应需在真机上补充验证。
 
 ```powershell
-dotnet test tests/SpiritualPivot.Kernel.Tests/SpiritualPivot.Kernel.Tests.csproj --filter "FullyQualifiedName~BusProjectTests|FullyQualifiedName~BusDeviceTests|FullyQualifiedName~RegisterProbeTests|FullyQualifiedName~ConnectionManagerTests|FullyQualifiedName~BusCommunicationServiceTests"
+dotnet test tests/SpiritualPivot.Kernel.Tests/SpiritualPivot.Kernel.Tests.csproj --filter "FullyQualifiedName~BusProjectTests|FullyQualifiedName~BusDeviceTests|FullyQualifiedName~PointProbeTests|FullyQualifiedName~ConnectionManagerTests|FullyQualifiedName~BusCommunicationServiceTests"
 ```

@@ -100,7 +100,8 @@ public partial class ConnectionPage : ContentPage
     private async void OnProbeClick(object? sender, RoutedEventArgs e)
     {
         if (ViewModel is not { CanProbeDevice: true, SelectedDevice: { } item }) return;
-        await new ProbeDialog(item, (start, count, token) => ViewModel.ProbeAsync(item, start, count, token)).ShowDialog(Owner);
+        await new ProbeDialog(item, ViewModel.Drivers.AreasOf(item.Device),
+            (area, start, count, token) => ViewModel.ProbeAsync(item, area, start, count, token)).ShowDialog(Owner);
     }
 
     private async void OnToggleClick(object? sender, RoutedEventArgs e)

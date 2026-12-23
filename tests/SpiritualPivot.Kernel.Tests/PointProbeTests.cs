@@ -11,7 +11,7 @@ using Xunit;
 namespace SpiritualPivot.Kernel.Tests;
 
 /// <summary>读取测试经本机 TCP 走真实连接，对端是一台虚拟从站。</summary>
-public sealed class RegisterProbeTests : IAsyncDisposable
+public sealed class PointProbeTests : IAsyncDisposable
 {
     private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
     private readonly ConcurrentQueue<byte[]> _requests = new();
@@ -20,7 +20,7 @@ public sealed class RegisterProbeTests : IAsyncDisposable
     private readonly ConnectionManager _manager;
     private volatile Func<byte[], byte[]> _answer = request => Values(request, [.. Enumerable.Range(0, request[5]).Select(i => (ushort)(1234 + i))]);
 
-    public RegisterProbeTests()
+    public PointProbeTests()
     {
         _listener.Start();
         _ = ServeAsync();
@@ -57,7 +57,7 @@ public sealed class RegisterProbeTests : IAsyncDisposable
     [Fact]
     public async Task LargestRequest_IsReadInOneReply()
     {
-        var result = await ReadAsync(RegisterProbe.MaxRegister - 124, 125);
+        var result = await ReadAsync(TestDevices.Words.Count - 125, 125);
         Assert.Equal(125, result.Values.Count);
         Assert.Equal(255, result.Received.Length);
     }
@@ -92,7 +92,7 @@ public sealed class RegisterProbeTests : IAsyncDisposable
 
         var bus = new BusDefinition(Guid.CreateVersion7(), "串口", serial);
         await using var manager = new ConnectionManager(new TransportFactory(), [bus]);
-        var result = await RegisterProbe.ReadAsync(manager, _plc with { BusId = bus.Id }, 0, 1, default);
+        var result = await PointProbe.ReadAsync(TestDevices.Drivers, manager, _plc with { BusId = bus.Id }, TestDevices.Words, 0, 1, default);
         var ports = System.IO.Ports.SerialPort.GetPortNames();
         Assert.StartsWith("未找到串口 COM199，", result.Error);
         Assert.All(ports.DefaultIfEmpty("没有任何串口"), name => Assert.Contains(name, result.Error));
@@ -104,7 +104,7 @@ public sealed class RegisterProbeTests : IAsyncDisposable
     {
         foreach (var (start, count) in new[] { (-1, 1), (0, 0), (0, 126), (7999, 2), (8000, 1), (int.MaxValue, int.MaxValue) })
             await Assert.ThrowsAsync<ArgumentException>(() => ReadAsync(start, count));
-        await Assert.ThrowsAsync<ArgumentException>(() => RegisterProbe.ReadAsync(_manager, _plc with { Address = "" }, 0, 1, default));
+        await Assert.ThrowsAsync<ArgumentException>(() => PointProbe.ReadAsync(TestDevices.Drivers, _manager, _plc with { Model = "gone" }, TestDevices.Words, 0, 126, default));
         Assert.Equal(0, _manager.GetSnapshot(_bus.Id).Generation);
     }
 
@@ -117,7 +117,7 @@ public sealed class RegisterProbeTests : IAsyncDisposable
         await using var manager = new ConnectionManager(new TransportFactory(), [patient]);
         using var cancel = new CancellationTokenSource();
         var started = Stopwatch.GetTimestamp();
-        var read = RegisterProbe.ReadAsync(manager, _plc, 0, 1, cancel.Token);
+        var read = PointProbe.ReadAsync(TestDevices.Drivers, manager, _plc, TestDevices.Words, 0, 1, cancel.Token);
         while (_requests.IsEmpty) await Task.Delay(1);
         cancel.Cancel();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => read);
@@ -134,7 +134,35 @@ public sealed class RegisterProbeTests : IAsyncDisposable
         Assert.Equal([1234], await new ModbusRtu(other, 7).ReadAsync(0, 1, default));
     }
 
-    private Task<ProbeResult> ReadAsync(int start, int count) => RegisterProbe.ReadAsync(_manager, _plc, start, count, default);
+    [Fact]
+    public async Task Bits_AreReturnedAsZeroOrOne()
+    {
+        _answer = request => Values(request, 0, 7, 0);
+        var result = await PointProbe.ReadAsync(TestDevices.Drivers, _manager, _plc, TestDevices.Bits, 10, 3, default);
+        Assert.Null(result.Error);
+        Assert.Equal([0, 1, 0], result.Values);
+    }
+
+    [Fact]
+    public async Task BusClosedWhileReading_IsExplained_InsteadOfThrown()
+    {
+        _answer = _ => [];
+        await _manager.ConnectAsync(_bus.Id);
+        await using var pipe = _manager.Acquire(_bus.Id);
+        var reading = PointProbe.ReadAsync(TestDevices.Drivers, pipe, _plc, TestDevices.Words, 0, 1, default);
+        while (_requests.IsEmpty) await Task.Delay(1);
+        await _manager.DisconnectAsync(_bus.Id);
+        Assert.Contains("总线已断开", (await reading).Error);
+    }
+
+    [Fact]
+    public void Areas_ComeFromTheDriver()
+    {
+        Assert.Equal([TestDevices.Words, TestDevices.Bits], TestDevices.Drivers.AreasOf(_plc));
+        Assert.Empty(TestDevices.Drivers.AreasOf(_plc with { Model = "gone" }));
+    }
+
+    private Task<ProbeResult> ReadAsync(int start, int count) => PointProbe.ReadAsync(TestDevices.Drivers, _manager, _plc, TestDevices.Words, start, count, default);
 
     private static byte[] Values(byte[] request, params ushort[] values) =>
         ModbusRtu.Seal([request[0], 3, (byte)(values.Length * 2), .. values.SelectMany(value => new[] { (byte)(value >> 8), (byte)value })]);

@@ -27,7 +27,7 @@ flowchart LR
     Kernel["Kernel (ChannelState)"]
     Runtime["Application (ChannelRuntime 单队列)"]
     Worker["Application (BusWorker 串行轮询)"]
-    Driver["Drivers (IDevice / ModbusRtu)"]
+    Driver["Drivers (IDevice)"]
     Pipe["Communication (IBytePipe)"]
 
     Kernel -->|ChannelTarget| Runtime
@@ -83,15 +83,15 @@ flowchart LR
 
 ## 4. 独立驱动库与接入新设备
 
-具体硬件的驱动放在独立的 DeviceLibrary 中，不进本仓库，也不引用本仓库。编写驱动的步骤和规则以该库的 README 为准。本仓库这一侧：
+具体硬件的驱动放在独立的 DeviceLibrary 中，不进本仓库，也不引用本仓库。编写驱动按该库的 `docs/driver-spec.md`，每个驱动填写公共信息、类型表单和模块参数三张表单。本仓库这一侧：
 
-- `lib/DeviceLibrary` 存放驱动库的接口和加载器两个 DLL，保证克隆后可以直接编译。驱动库的接口有变化时，用 Release 编译结果覆盖这两个文件，并重新编译所有驱动。
+- `lib/DeviceLibrary` 存放驱动库的接口和加载器两个 DLL，保证克隆后可以直接编译。驱动库的接口有变化时，用 Release 编译结果覆盖这两个文件，并重新编译所有驱动和本程序。当前接口版本为 2.0.0，主版本不同的驱动会被拒绝加载。
 - `SpiritualPivot.Drivers` 是唯一引用它们的项目。[DriverLibrary](../../src/SpiritualPivot.Drivers/DriverLibrary.cs) 按目录加载驱动，把型号信息转成 `DeviceModel`，并把 `IBytePipe` 转成驱动库的通道。
 - 驱动目录在“设置”中选择，默认是程序所在目录下的 `drivers`。改目录后立即生效，不断开已打开的总线。目录不变、只更新了驱动文件时，需要重启程序。
 - 某个驱动加载失败时记日志并跳过，不影响其他驱动。
 - 驱动以本程序的权限运行，驱动目录只放可信的文件。
 
-目前驱动只用于提供型号、检测模块在线和扫描设备。读取各路数值和控制输出要等通道与模块绑定后接入，届时再把驱动库的 `IDevice` 转成本仓库的 `IDevice`。
+目前驱动用于提供型号、检测模块在线、扫描设备，以及读取测试中读 PLC 的点位。本程序还不会写点位，也没有使用模块参数。读取各路数值和控制输出要等通道与模块绑定后接入，届时再把驱动库的 `IDevice` 转成本仓库的 `IDevice`。
 
 ---
 

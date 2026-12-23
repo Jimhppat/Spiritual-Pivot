@@ -13,12 +13,13 @@
   <Border BorderBrush="{StaticResource InkBrush}" BorderThickness="2" Background="{StaticResource SurfaceBrush}">
     <Grid RowDefinitions="*,Auto">
       <StackPanel Margin="22,18" Spacing="12">
-        <Grid ColumnDefinitions="108,Auto,*">
-          <TextBlock Classes="field" Text="起始寄存器" />
-          <TextBlock Grid.Column="1" Classes="field" Text="D" Margin="0,0,8,0" />
-          <TextBox Grid.Column="2" x:Name="Start" Text="0" AutomationProperties.Name="起始寄存器" />
+        <Grid ColumnDefinitions="108,84,*" ColumnSpacing="8">
+          <TextBlock Classes="field" Text="起始点位" />
+          <ComboBox Grid.Column="1" x:Name="Area" HorizontalAlignment="Stretch" CornerRadius="0" BorderThickness="2"
+                    BorderBrush="{StaticResource InkBrush}" AutomationProperties.Name="点位区" />
+          <TextBox Grid.Column="2" x:Name="Start" Text="0" AutomationProperties.Name="起始编号" />
         </Grid>
-        <Grid ColumnDefinitions="108,*">
+        <Grid ColumnDefinitions="108,*" ColumnSpacing="8">
           <TextBlock Classes="field" Text="数量" />
           <TextBox Grid.Column="1" x:Name="Count" Text="1" AutomationProperties.Name="数量" />
         </Grid>
