@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using SpiritualPivot.Application.BlackBox;
 using SpiritualPivot.Application.Devices;
 using SpiritualPivot.Application.Topology;
 
@@ -20,7 +21,8 @@ public sealed class BusCommunicationService : IBusCommunicationService
 
     /// <summary>传入 ping 时，对已打开的总线持续测延迟。</summary>
     public BusCommunicationService(ITransportFactory factory, IEnumerable<BusDefinition> definitions,
-        IEnumerable<DeviceDefinition>? devices = null, DevicePing? ping = null, TimeSpan? pingInterval = null)
+        IEnumerable<DeviceDefinition>? devices = null, DevicePing? ping = null, TimeSpan? pingInterval = null,
+        IBlackBoxRecorder? blackBox = null)
     {
         ArgumentNullException.ThrowIfNull(factory);
         ArgumentNullException.ThrowIfNull(definitions);
@@ -30,15 +32,17 @@ public sealed class BusCommunicationService : IBusCommunicationService
         foreach (var bus in _buses) _notified[bus.Id] = _manager.GetSnapshot(bus.Id);
         if (ping is not null)
         {
-            _latency = new BusLatencyMonitor(_manager, ping, pingInterval ?? DefaultPingInterval, PublishLatest);
+            _latency = new BusLatencyMonitor(_manager, ping, pingInterval ?? DefaultPingInterval, PublishLatest, blackBox);
             _latency.SetDevices(devices ?? []);
         }
 
         _manager.StateChanged += OnBusStateChanged;
     }
 
-    public BusCommunicationService(ITransportFactory factory, ITopologyProject project, DevicePing? ping = null)
-        : this(factory, (project ?? throw new ArgumentNullException(nameof(project))).GetBuses(), project.GetDevices(), ping)
+    public BusCommunicationService(ITransportFactory factory, ITopologyProject project,
+        DevicePing? ping = null, IBlackBoxRecorder? blackBox = null)
+        : this(factory, (project ?? throw new ArgumentNullException(nameof(project))).GetBuses(),
+            project.GetDevices(), ping, null, blackBox)
     {
     }
 

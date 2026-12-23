@@ -1,11 +1,13 @@
 using System.ComponentModel;
 using Avalonia.Threading;
 using Serilog.Events;
+using SpiritualPivot.Application.BlackBox;
 using SpiritualPivot.Application.Connections;
 using SpiritualPivot.Application.Devices;
 using SpiritualPivot.Application.Topology;
 using SpiritualPivot.Desktop.Logging;
 using SpiritualPivot.Drivers;
+using SpiritualPivot.Kernel.BlackBox;
 using SpiritualPivot.Kernel.Topology;
 
 namespace SpiritualPivot.Desktop.ViewModels;
@@ -36,6 +38,12 @@ public sealed class ConnectionPageViewModel : INotifyPropertyChanged, IAsyncDisp
     internal void UseDrivers(DriverLibrary drivers)
     {
         Drivers = drivers;
+        var (severity, summary) = drivers.Failures.Count > 0
+            ? (BlackBoxSeverity.Warning, $"已加载 {drivers.Models.Count} 个驱动，{drivers.Failures.Count} 个失败：{string.Join("；", drivers.Failures)}")
+            : drivers.Models.Count == 0
+                ? (BlackBoxSeverity.Warning, "未加载到任何设备驱动")
+                : (BlackBoxSeverity.Info, $"已加载 {drivers.Models.Count} 个驱动：{string.Join("、", drivers.Models.Select(m => m.Name))}");
+        AppBlackBox.Recorder.Record(BlackBoxCategory.System, severity, "System.DriversLoaded", summary);
         OnSaved();
     }
 
@@ -110,9 +118,9 @@ public sealed class ConnectionPageViewModel : INotifyPropertyChanged, IAsyncDisp
     {
         var buses = project.GetBuses();
         var service = _service = new BusCommunicationService(_factory, buses, Drivers.Supported(project.GetDevices()),
-            (pipe, device, token) => Drivers.PingAsync(pipe, device, token));
+            (pipe, device, token) => Drivers.PingAsync(pipe, device, token), blackBox: AppBlackBox.Recorder);
         var manager = service.Connections;
-        var logger = _stateLogger = new BusStateLogger(AppLog.For("连接"), buses);
+        var logger = _stateLogger = new BusStateLogger(AppLog.For("连接"), buses, AppBlackBox.Recorder);
         _onState = snapshot =>
         {
             logger.OnStateChanged(snapshot);
@@ -226,6 +234,11 @@ public sealed class ConnectionPageViewModel : INotifyPropertyChanged, IAsyncDisp
                     item.Name, item.Station, area.Name + start, count, result.Error?.TrimEnd('。') ?? string.Join(" ", result.Values),
                     Convert.ToHexString(result.Sent), result.Received.Length == 0 ? "无" : Convert.ToHexString(result.Received),
                     result.Elapsed.TotalMilliseconds);
+            var probeSeverity = result.Error is null ? BlackBoxSeverity.Info : BlackBoxSeverity.Warning;
+            var probeSummary = result.Error is null
+                ? $"读取模块“{item.Name}”从站 {item.Station} {area.Name}{start} 起 {count} 个成功（{Math.Max(1, result.Elapsed.TotalMilliseconds):F0} ms）"
+                : $"读取模块“{item.Name}”从站 {item.Station} {area.Name}{start} 起 {count} 个失败：{result.Error.TrimEnd('。')}";
+            AppBlackBox.Recorder.Record(BlackBoxCategory.Bus, probeSeverity, "Bus.RegisterProbe", probeSummary, item.Device.Id, item.Name);
             return result;
         }
         finally
@@ -241,16 +254,21 @@ public sealed class ConnectionPageViewModel : INotifyPropertyChanged, IAsyncDisp
         var drivers = Drivers;
         var found = new List<string>();
         var outcome = "未完成";
+        var failed = false;
         try
         {
             await service.RunExclusiveAsync(row.Bus.Id, pipe => pipe is null
                 ? service.Connections.UseAsync(row.Bus.Id, RunAsync, token) : RunAsync(pipe), token);
             outcome = "完成";
         }
+        catch (OperationCanceledException) { outcome = "已停止"; throw; }
+        catch { outcome = "失败"; failed = true; throw; }
         finally
         {
             AppLog.For("连接").Information("扫描总线“{Bus}”从站 {From} 至 {To}，{Outcome}，应答 {Count} 个：{Found}",
                 row.Name, from, to, outcome, found.Count, found.Count == 0 ? "无" : string.Join("；", found));
+            AppBlackBox.Recorder.Record(BlackBoxCategory.Bus, failed ? BlackBoxSeverity.Warning : BlackBoxSeverity.Info,
+                "Bus.DeviceScan", $"扫描总线“{row.Name}”从站 {from}–{to} {outcome}，应答 {found.Count} 个", row.Bus.Id, row.Name);
             if (service == _service && !IsBusy) Reload();
         }
 
@@ -284,6 +302,9 @@ public sealed class ConnectionPageViewModel : INotifyPropertyChanged, IAsyncDisp
             count++;
         }
 
+        if (count > 0)
+            AppBlackBox.Recorder.Record(BlackBoxCategory.Project, BlackBoxSeverity.Info, "Project.DevicesAdded",
+                $"从总线扫描向草稿添加 {count} 台设备", busId);
         _topology.NotifyEdited();
         Reload(busId, last?.Id);
         return count;

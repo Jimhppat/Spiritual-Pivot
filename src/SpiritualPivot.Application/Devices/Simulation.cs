@@ -14,7 +14,7 @@ public static class Simulation
         new Dictionary<Quantity, double> { [Quantity.Voltage] = 12 };
 
     /// <summary>开始一次仿真，所有输出从关闭开始。</summary>
-    public static ChannelRuntime Start(IEnumerable<Guid> channels)
+    public static ChannelRuntime Start(IEnumerable<Guid> channels, BlackBox.IBlackBoxRecorder? blackBox = null)
     {
         var ids = channels.ToArray();
         var driver = new Driver(ids.Length);
@@ -23,7 +23,7 @@ public static class Simulation
         return new ChannelRuntime(ids,
             publish => new BusWorker(new IdlePipe(), [device], bindings, [driver], publish,
                 interval: TimeSpan.FromMilliseconds(200), quiet: TimeSpan.Zero),
-            staleAfter: TimeSpan.FromSeconds(2), settleWithin: TimeSpan.FromSeconds(2));
+            staleAfter: TimeSpan.FromSeconds(2), settleWithin: TimeSpan.FromSeconds(2), blackBox);
     }
 
     private sealed class Driver(int lineCount) : IDeviceDriver
