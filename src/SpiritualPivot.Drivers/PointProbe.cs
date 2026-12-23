@@ -5,9 +5,6 @@ using SpiritualPivot.Application.Devices;
 
 namespace SpiritualPivot.Drivers;
 
-/// <summary>PLC 的一个点位区，如 D、M，编号从 0 开始。</summary>
-public sealed record PointArea(string Name, bool IsBit, int Count);
-
 /// <summary>单次读取测试的结果与原始报文，位点位为 0 或 1。</summary>
 public sealed record ProbeResult(IReadOnlyList<ushort> Values, string? Error, byte[] Sent, byte[] Received, TimeSpan Elapsed);
 

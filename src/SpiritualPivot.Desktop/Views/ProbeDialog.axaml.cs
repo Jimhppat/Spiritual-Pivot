@@ -1,5 +1,6 @@
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using SpiritualPivot.Application.Devices;
 using SpiritualPivot.Desktop.ViewModels;
 using SpiritualPivot.Drivers;
 

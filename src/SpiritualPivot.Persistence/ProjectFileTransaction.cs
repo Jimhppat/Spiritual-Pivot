@@ -27,7 +27,8 @@ internal static class ProjectFileTransaction
         IReadOnlyList<ControlGroup>? Groups = null,
         IReadOnlyList<ChannelTwin>? Channels = null,
         IReadOnlyList<BusDefinition>? Buses = null,
-        IReadOnlyList<DeviceDefinition>? Devices = null);
+        IReadOnlyList<DeviceDefinition>? Devices = null,
+        IReadOnlyList<PlcPoint>? Points = null);
 
     public static void ValidateProjectDirectory(string projectDirectory)
     {
@@ -74,6 +75,8 @@ internal static class ProjectFileTransaction
         BusDefinition.Validate(candidateBuses);
         var candidateDevices = overrides?.Devices ?? current.Devices;
         DeviceDefinition.Validate(candidateDevices, candidateBuses);
+        var candidatePoints = overrides?.Points ?? current.Points;
+        PlcPoint.Validate(candidatePoints, candidateDevices);
 
         var ctx = new WriteContext(databaseFilePath, positionsFilePath, updateJson);
         TResult result;
@@ -88,12 +91,13 @@ internal static class ProjectFileTransaction
             result = changeResult;
 
             var (groups, channels) = ResolveDependentCollections(current, candidate, overrides);
-            ApplyDatabaseAndJsonChanges(ctx, current, candidate, applyDb, channels, candidateBuses, candidateDevices, baselineJson);
+            ApplyDatabaseAndJsonChanges(ctx, current, candidate, applyDb, channels,
+                candidateBuses, candidateDevices, candidatePoints, baselineJson);
 
             ctx.Transaction.Commit();
             ctx.DbCommitted = true;
             commitState(new ProjectState(candidate, candidateDefaults, groups, channels,
-                candidateBuses, candidateDevices, current.Version + 1));
+                candidateBuses, candidateDevices, candidatePoints, current.Version + 1));
         }
         catch (Exception primaryEx) when (!ctx.DbCommitted)
         {
@@ -164,7 +168,7 @@ internal static class ProjectFileTransaction
         WriteContext ctx, ProjectState current, TopologyTree candidate,
         Action<SqliteConnection, SqliteTransaction> applyDb,
         IReadOnlyList<ChannelTwin> channels, IReadOnlyList<BusDefinition> buses,
-        IReadOnlyList<DeviceDefinition> devices, byte[] baselineJson)
+        IReadOnlyList<DeviceDefinition> devices, IReadOnlyList<PlcPoint> points, byte[] baselineJson)
     {
         if (ctx.UpdateJson)
         {
@@ -180,6 +184,8 @@ internal static class ProjectFileTransaction
             SqliteBusDeviceStore.ReplaceBuses(ctx.Connection!, ctx.Transaction!, buses);
         if (!devices.SequenceEqual(current.Devices))
             SqliteBusDeviceStore.ReplaceDevices(ctx.Connection!, ctx.Transaction!, devices);
+        if (!points.SequenceEqual(current.Points))
+            SqlitePointStore.Replace(ctx.Connection!, ctx.Transaction!, points);
 
         if (!ctx.UpdateJson)
         {

@@ -15,6 +15,7 @@ internal sealed record ProjectState(
     IReadOnlyList<ChannelTwin> Channels,
     IReadOnlyList<BusDefinition> Buses,
     IReadOnlyList<DeviceDefinition> Devices,
+    IReadOnlyList<PlcPoint> Points,
     long Version);
 
 /// <summary>项目快照、基线一致性与配置校验。</summary>
@@ -90,7 +91,8 @@ internal static class ProjectSnapshotValidator
     }
 
     public static (BarcodeDefaultProfile Defaults, IReadOnlyList<ControlGroup> ControlGroups,
-        IReadOnlyList<ChannelTwin> Channels, IReadOnlyList<BusDefinition> Buses, IReadOnlyList<DeviceDefinition> Devices)
+        IReadOnlyList<ChannelTwin> Channels, IReadOnlyList<BusDefinition> Buses, IReadOnlyList<DeviceDefinition> Devices,
+        IReadOnlyList<PlcPoint> Points)
         LoadSettings(string databaseFilePath, TopologyTree tree)
     {
         using var connection = SqliteDatabase.OpenConnection(databaseFilePath, SqliteOpenMode.ReadOnly);
@@ -99,15 +101,17 @@ internal static class ProjectSnapshotValidator
         var channels = SqliteGroupChannelStore.LoadChannels(connection, null);
         var buses = SqliteBusDeviceStore.LoadBuses(connection, null);
         var devices = SqliteBusDeviceStore.LoadDevices(connection, null);
+        var points = SqlitePointStore.Load(connection, null);
         try
         {
             ControlGroup.Validate(tree, controlGroups);
             ChannelTwin.Validate(tree, channels);
             DeviceDefinition.Validate(devices, buses);
+            PlcPoint.Validate(points, devices);
         }
         catch (InvalidOperationException ex) { throw new InvalidDataException($"项目配置非法：{ex.Message}", ex); }
 
-        return (defaults, controlGroups, channels, buses, devices);
+        return (defaults, controlGroups, channels, buses, devices, points);
     }
 
     private static void VerifyPersistedExtras(SqliteConnection connection, SqliteTransaction transaction, ProjectState expected)
@@ -124,6 +128,8 @@ internal static class ProjectSnapshotValidator
             throw new InvalidOperationException("当前项目实例状态已过期，磁盘上的总线已发生修改，请重新加载项目后再保存。");
         if (!SqliteBusDeviceStore.LoadDevices(connection, transaction).SequenceEqual(expected.Devices))
             throw new InvalidOperationException("当前项目实例状态已过期，磁盘上的总线模块已发生修改，请重新加载项目后再保存。");
+        if (!SqlitePointStore.Load(connection, transaction).SequenceEqual(expected.Points))
+            throw new InvalidOperationException("当前项目实例状态已过期，磁盘上的点位表已发生修改，请重新加载项目后再保存。");
     }
 
     private static bool HaveSameNodes(TopologyTree expected, TopologyTree actual)

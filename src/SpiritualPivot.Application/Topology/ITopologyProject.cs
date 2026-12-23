@@ -22,6 +22,8 @@ public interface ITopologyProject
 
     IReadOnlyList<DeviceDefinition> GetDevices();
 
+    IReadOnlyList<PlcPoint> GetPoints();
+
     void Save(TopologyTree tree);
 
     /// <summary>
@@ -34,5 +36,5 @@ public interface ITopologyProject
 
     void Save(TopologyTree tree, BarcodeDefaultProfile barcodeDefaults,
         IReadOnlyList<ControlGroup> controlGroups, IReadOnlyList<ChannelTwin> channels, IReadOnlyList<BusDefinition> buses,
-        IReadOnlyList<DeviceDefinition> devices);
+        IReadOnlyList<DeviceDefinition> devices, IReadOnlyList<PlcPoint> points);
 }

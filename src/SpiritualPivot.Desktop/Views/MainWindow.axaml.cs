@@ -19,6 +19,7 @@ public partial class MainWindow : Window
     private readonly ControlGroupPageViewModel _controlGroups;
     private readonly ChannelBindingPageViewModel _channels;
     private readonly ConnectionPageViewModel _connections;
+    private readonly PointTablePageViewModel _points;
     private readonly BusPowerViewModel _power = new();
     private readonly RunModeSwitch _run;
     private readonly ScanPageViewModel _scan = new();
@@ -30,6 +31,7 @@ public partial class MainWindow : Window
     private ControlGroupPage? _controlGroupPage;
     private ChannelBindingPage? _channelPage;
     private ConnectionPage? _connectionPage;
+    private PointTablePage? _pointPage;
     private ScanPage? _scanPage;
     private ConsolePage? _consolePage;
     private LogPage? _logPage;
@@ -45,6 +47,7 @@ public partial class MainWindow : Window
         _controlGroups = new ControlGroupPageViewModel(_topology);
         _channels = new ChannelBindingPageViewModel(_topology);
         _connections = new ConnectionPageViewModel(_topology, new TransportFactory());
+        _points = new PointTablePageViewModel(_topology, () => _connections.Drivers);
         _connections.ServiceChanged += _power.Attach;
         PowerPanel.DataContext = _power;
         _run = new RunModeSwitch(_topology, _connections);
@@ -182,7 +185,9 @@ public partial class MainWindow : Window
         SwitchPage(_channelPage, "通道绑定", ChannelButton, showTopologyStatus: true);
     }
 
-    private void OnConnectionClick(object? sender, RoutedEventArgs e)
+    private void OnConnectionClick(object? sender, RoutedEventArgs e) => ShowConnections();
+
+    private void ShowConnections()
     {
         if (_connectionPage is null)
         {
@@ -193,6 +198,19 @@ public partial class MainWindow : Window
 
         _connections.Reload();
         SwitchPage(_connectionPage, "连接管理", ConnectionButton, showTopologyStatus: true);
+    }
+
+    private void OnPointTableClick(object? sender, RoutedEventArgs e)
+    {
+        if (_pointPage is null)
+        {
+            _pointPage = new PointTablePage { DataContext = _points };
+            _pointPage.NavigateRequested += (_, _) => { if (_points.HasProject) ShowConnections(); else ShowTopology(); };
+            _pointPage.SaveRequested += async (_, _) => { await Topology.TrySaveAsync(this); _points.Reload(); };
+        }
+
+        _points.Reload();
+        SwitchPage(_pointPage, "点位表", PointTableButton, showTopologyStatus: true);
     }
 
     private void OnControlGroupClick(object? sender, RoutedEventArgs e) => ShowControlGroups();
@@ -247,7 +265,7 @@ public partial class MainWindow : Window
         CurrentPageTitle.Text = title;
         TopologyStatusText.IsVisible = showTopologyStatus;
         Button[] navButtons = [MonitorButton, TopologyButton, ChannelButton, ConnectionButton,
-            ControlGroupButton, ScanButton, ConsoleButton, LogButton, BlackBoxButton];
+            PointTableButton, ControlGroupButton, ScanButton, ConsoleButton, LogButton, BlackBoxButton];
         foreach (var button in navButtons) button.Classes.Set("current", ReferenceEquals(button, activeButton));
     }
 
@@ -275,6 +293,7 @@ public partial class MainWindow : Window
             var library = await Task.Run(() => DriverLibrary.Load(_settings.DriverDirectory));
             _connections.UseDrivers(library);
             _connections.Reload();
+            _points.Reload();
             if (library.Failures.Count > 0)
                 ProjectError.ShowLogged("部分驱动没有加载", string.Join('\n', library.Failures));
             else if (library.Models.Count == 0) ProjectError.Show("没有加载到驱动", _settings.DriverDirectory);

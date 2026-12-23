@@ -30,7 +30,7 @@ public sealed class TopologyEditor
         _barcodeDefaults.Validate();
         _controlGroups = new ControlGroupDraft(_snapshot, project.GetControlGroups());
         _channels = new ChannelDraft(_snapshot, project.GetChannels());
-        _busDevices = new BusDeviceDraft(project.GetBuses(), project.GetDevices());
+        _busDevices = new BusDeviceDraft(project.GetBuses(), project.GetDevices(), project.GetPoints());
     }
 
     public TopologyNode Root => _snapshot.Root;
@@ -197,13 +197,22 @@ public sealed class TopologyEditor
     public void UpdateDevice(DeviceDefinition device) => EditIfChanged(() => _busDevices.UpdateDevice(device));
     public void DeleteDevice(Guid id) => Edit(() => _busDevices.DeleteDevice(id));
 
+    public IReadOnlyList<PlcPoint> GetPoints(Guid deviceId) => _busDevices.GetPoints(deviceId);
+    public void AddPoint(PlcPoint point, PlcPoint? before = null) => EditIfChanged(() => _busDevices.AddPoint(point, before));
+    public void UpdatePoint(PlcPoint current, PlcPoint next) => EditIfChanged(() => _busDevices.UpdatePoint(current, next));
+    public void DeletePoints(Guid deviceId, IReadOnlyCollection<PlcPoint> points) =>
+        EditIfChanged(() => _busDevices.DeletePoints(deviceId, points));
+    /// <summary>整表替换一台 PLC 的点表。</summary>
+    public void ReplacePoints(Guid deviceId, IReadOnlyList<PlcPoint> points) =>
+        EditIfChanged(() => _busDevices.ReplacePoints(deviceId, points));
+
     public void Save()
     {
         EnsureSessionEditable();
         if (_hasChanges)
         {
             _project.Save(_snapshot, _barcodeDefaults, _controlGroups.Groups,
-                _channels.GetAll(), _busDevices.Buses, _busDevices.Devices);
+                _channels.GetAll(), _busDevices.Buses, _busDevices.Devices, _busDevices.Points);
         }
 
         _isCommitted = true;

@@ -75,6 +75,7 @@ flowchart LR
 | `RunModeSwitch` | `System.ModeSwitched` | `Info` |
 | `ConnectionPageViewModel` / `MainWindow` | `System.DriversLoaded`、`System.DriversLoadFailed` | `Info` / `Warning` / `Fault` |
 | `MainWindow` / `ConnectionPageViewModel` | `Project.Opened`、`Project.Saved`、`Project.DevicesAdded` | `Info` |
+| `PointTablePageViewModel` | `Project.PointsImported` | `Info` / `Warning` |
 | `BusPowerViewModel` | `Power.On`、`Power.Off` | `Info` / `Warning` / `Fault` |
 | `BusStateLogger` | `Bus.Connected`、`Bus.Disconnected`、`Bus.Faulted` | `Info` / `Warning` / `Fault` |
 | `BusLatencyMonitor`（边缘触发） | `Device.PingFailed`、`Device.PingRecovered`、`Bus.LatencyMonitorStopped` | `Info` / `Warning` / `Fault` |

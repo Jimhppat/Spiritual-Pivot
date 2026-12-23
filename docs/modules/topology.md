@@ -120,7 +120,7 @@ public interface ITopologyProject
 - `ProjectSettings`：可选表，保存五类非根节点的默认条码数量
 - `ControlGroups` / `ControlGroupMembers`：可选表，保存控制组与成员
 - `ChannelTwins`：可选表，保存物理节点上的逻辑通道
-- `ConnectionBuses` / `ConnectionDevices`：可选表，保存总线与模块配置（详见 [connectivity.md](connectivity.md)）
+- `ConnectionBuses` / `ConnectionDevices` / `ConnectionPoints`：可选表，保存总线、模块与 PLC 点位表（详见 [connectivity.md](connectivity.md)）
 
 ### 5.2 兼容与安全防线
 - **旧版兼容**：`user_version = 0` 且无 `ProjectTopology` 表的旧项目按完整六层读取，打开、编辑与保存均不强制升级拓扑格式。当前不提供跨层级组合迁移或格式降级。

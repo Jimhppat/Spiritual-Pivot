@@ -247,6 +247,14 @@
                 <TextBlock Text="连接管理" VerticalAlignment="Center" />
               </StackPanel>
             </Button>
+            <Button x:Name="PointTableButton" Classes="drawerItem"
+                    AutomationProperties.Name="点位表" Click="OnPointTableClick">
+              <StackPanel Orientation="Horizontal" Spacing="12">
+                <mi:MaterialIcon Kind="TableLarge" Width="20" Height="20"
+                                 Foreground="{Binding $parent[Button].Foreground}" />
+                <TextBlock Text="点位表" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
             <Button x:Name="ControlGroupButton" Classes="drawerItem"
                     AutomationProperties.Name="控制分组" Click="OnControlGroupClick">
               <StackPanel Orientation="Horizontal" Spacing="12">

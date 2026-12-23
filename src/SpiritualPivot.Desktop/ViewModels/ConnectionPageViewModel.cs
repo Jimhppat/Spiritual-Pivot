@@ -204,6 +204,12 @@ public sealed class ConnectionPageViewModel : INotifyPropertyChanged, IAsyncDisp
     internal void UpdateDevice(DeviceDefinition device)
     {
         if (IsBusy || _topology.Editor is not { } editor) return;
+        if (editor.GetDevices().Single(item => item.Id == device.Id).Model != device.Model)
+        {
+            var areas = Drivers.AreasOf(device);
+            if (editor.GetPoints(device.Id).Select(point => PointTable.Misfit(point, areas)).FirstOrDefault(text => text is not null) is { } reason)
+                throw new InvalidOperationException($"点位表不适用于新型号：{reason}请先在“点位表”页删除或替换。");
+        }
         editor.UpdateDevice(device);
         _topology.NotifyEdited();
         Reload(device.BusId, device.Id);
