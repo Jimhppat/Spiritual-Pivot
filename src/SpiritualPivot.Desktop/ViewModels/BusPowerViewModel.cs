@@ -11,12 +11,17 @@ public sealed class BusPowerViewModel : INotifyPropertyChanged
     private IBusCommunicationService? _service;
     private CommunicationSnapshot? _snapshot;
     private bool _isOn;
+    private Task<CommunicationBatchResult>? _opening;
 
     // 开机只看是否按下，与总线是否打开无关。
     public bool CanPowerOn => _snapshot is { State: not CommunicationState.Disconnecting } && !_isOn;
     public bool CanPowerOff => _snapshot is { State: not CommunicationState.Disconnecting } snapshot && (_isOn || snapshot.CanDisconnect);
-    public string PowerOnText => _isOn ? _snapshot?.State == CommunicationState.Connecting ? "开机中" : "已开机" : "开机";
-    public string PowerOffText => !_isOn && _snapshot?.State == CommunicationState.Disconnecting ? "关机中" : "关机";
+    public bool IsOn => _isOn;
+    public string PowerStatus => _isOn ? "已开机" : "已关机";
+
+    // 两者都为假时灯熄灭：没有开机，或第一轮结果还没出来。
+    public bool IsBusUp => _isOn && HasLink(BusLink.Online);
+    public bool IsBusDown => _isOn && _opening is null && !HasLink(BusLink.Online, BusLink.Connecting, BusLink.Measuring);
 
     public bool IsAvailable => _snapshot is not null;
     public string Summary => $"总线 {_snapshot?.ConnectedCount ?? 0}/{_snapshot?.TotalCount ?? 0}";
@@ -33,6 +38,7 @@ public sealed class BusPowerViewModel : INotifyPropertyChanged
         if (_service is not null) _service.StateChanged -= OnStateChanged;
         _service = service;
         _isOn = false;
+        _opening = null;
         if (service is not null) service.StateChanged += OnStateChanged;
         Refresh();
     }
@@ -42,8 +48,16 @@ public sealed class BusPowerViewModel : INotifyPropertyChanged
     {
         if (_service is not { } service || !CanPowerOn) return;
         _isOn = true;
+        var opening = _opening = service.ConnectAllAsync(unsaved.Keys.ToHashSet());
         Refresh();
-        var result = await service.ConnectAllAsync(unsaved.Keys.ToHashSet());
+        CommunicationBatchResult result;
+        try { result = await opening; }
+        finally
+        {
+            if (_opening == opening) _opening = null;
+            Refresh();
+        }
+
         if (service != _service || !_isOn) return;
 
         var closed = result.Outcomes.Where(item => !item.Succeeded)
@@ -69,6 +83,13 @@ public sealed class BusPowerViewModel : INotifyPropertyChanged
         }
 
         return string.Join('\n', result.Outcomes.Where(item => !item.Succeeded).Select(item => $"{item.BusName}：{item.ErrorMessage}"));
+    }
+
+    private bool HasLink(params ReadOnlySpan<BusLink> links)
+    {
+        foreach (var bus in _snapshot?.Buses ?? [])
+            if (links.Contains(bus.Link)) return true;
+        return false;
     }
 
     private void OnStateChanged(CommunicationSnapshot _) => Dispatcher.UIThread.Post(Refresh);

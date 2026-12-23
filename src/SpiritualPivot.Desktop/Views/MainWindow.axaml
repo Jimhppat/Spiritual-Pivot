@@ -3,6 +3,7 @@
         xmlns:views="using:SpiritualPivot.Desktop.Views"
         xmlns:controls="using:SpiritualPivot.Desktop.Controls"
         xmlns:vm="using:SpiritualPivot.Desktop.ViewModels"
+        xmlns:mi="using:Material.Icons.Avalonia"
         x:Class="SpiritualPivot.Desktop.Views.MainWindow"
         x:DataType="vm:TopologyPageViewModel"
         Classes="mainShell"
@@ -107,14 +108,19 @@
         </StackPanel>
         <StackPanel x:Name="PowerPanel" Grid.Column="1" x:DataType="vm:BusPowerViewModel"
                     Orientation="Horizontal" VerticalAlignment="Center" Spacing="10">
-          <Border x:Name="BusStatus" Height="36" Padding="10,0" IsVisible="{Binding IsAvailable}"
-                  Background="{StaticResource WorkspaceBrush}" BorderBrush="{StaticResource InkBrush}" BorderThickness="2"
-                  AutomationProperties.Name="{Binding Summary}"
-                  ToolTip.ShowDelay="100" ToolTip.Placement="Bottom" ToolTip.VerticalOffset="6">
+          <Border x:Name="PowerLamp" Classes="lamp" Classes.good="{Binding IsOn}" Classes.bad="{Binding !IsOn}"
+                  IsVisible="{Binding IsAvailable}" AutomationProperties.Name="{Binding PowerStatus}">
             <ToolTip.Tip>
-              <ToolTip Padding="14,10" MaxWidth="480" CornerRadius="0" BorderThickness="2"
-                       Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource InkBrush}"
-                       Foreground="{StaticResource InkBrush}">
+              <ToolTip Classes="lampTip">
+                <TextBlock Text="{Binding PowerStatus}" FontSize="13" FontWeight="Bold" />
+              </ToolTip>
+            </ToolTip.Tip>
+            <mi:MaterialIcon Kind="Power" />
+          </Border>
+          <Border x:Name="BusStatus" Classes="lamp" Classes.good="{Binding IsBusUp}" Classes.bad="{Binding IsBusDown}"
+                  IsVisible="{Binding IsAvailable}" AutomationProperties.Name="{Binding Summary}">
+            <ToolTip.Tip>
+              <ToolTip Classes="lampTip">
                 <ItemsControl x:Name="BusLines" ItemsSource="{Binding Buses}" Grid.IsSharedSizeScope="True">
                   <ItemsControl.ItemTemplate>
                     <DataTemplate x:DataType="vm:BusLine">
@@ -137,14 +143,12 @@
                 </ItemsControl>
               </ToolTip>
             </ToolTip.Tip>
-            <TextBlock Text="{Binding Summary}" FontSize="13" FontWeight="Bold" VerticalAlignment="Center" />
+            <mi:MaterialIcon Kind="Lan" />
           </Border>
-          <Button x:Name="PowerOnButton" Classes="projectAction accent" Width="84" Height="36" Padding="0"
-                  Content="{Binding PowerOnText}" IsEnabled="{Binding CanPowerOn}"
-                  AutomationProperties.Name="开机" Click="OnPowerOnClick" />
-          <Button x:Name="PowerOffButton" Classes="projectAction" Width="84" Height="36" Padding="0"
-                  Content="{Binding PowerOffText}" IsEnabled="{Binding CanPowerOff}"
-                  AutomationProperties.Name="关机" Click="OnPowerOffClick" />
+          <Button x:Name="PowerOnButton" Classes="projectAction accent powerOn" Width="84" Height="36" Padding="0"
+                  Content="开机" IsEnabled="{Binding CanPowerOn}" Click="OnPowerOnClick" />
+          <Button x:Name="PowerOffButton" Classes="projectAction accent powerOff" Width="84" Height="36" Padding="0"
+                  Content="关机" IsEnabled="{Binding CanPowerOff}" Click="OnPowerOffClick" />
         </StackPanel>
       </Grid>
     </Border>
