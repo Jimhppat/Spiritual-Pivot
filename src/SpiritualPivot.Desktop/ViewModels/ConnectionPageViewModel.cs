@@ -49,6 +49,13 @@ public sealed class ConnectionPageViewModel : INotifyPropertyChanged, IAsyncDisp
 
     internal IConnectionManager? Manager => _service?.Connections;
 
+    /// <summary>实机通讯服务，仿真时为空。</summary>
+    internal IBusCommunicationService? Service => _service;
+
+    /// <summary>模块的地址和型号与已保存的一致，才能收发。</summary>
+    internal bool IsSaved(DeviceDefinition device) =>
+        _topology.Project?.GetDevices().Any(item => item with { Name = device.Name } == device) == true;
+
     /// <summary>实机通讯服务更换时触发，停用时为 null。</summary>
     internal event Action<IBusCommunicationService?>? ServiceChanged;
 

@@ -2,6 +2,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
+using Avalonia.VisualTree;
 using SpiritualPivot.Application.Devices;
 using SpiritualPivot.Desktop.ViewModels;
 
@@ -14,7 +15,12 @@ public partial class PointTablePage : ContentPage
     public event EventHandler? SaveRequested;
     public event EventHandler? NavigateRequested;
 
-    public PointTablePage() => InitializeComponent();
+    public PointTablePage()
+    {
+        InitializeComponent();
+        // 离开页面后不再占用总线。
+        Unloaded += (_, _) => ViewModel.StopReading();
+    }
 
     private PointTablePageViewModel ViewModel => (PointTablePageViewModel)DataContext!;
     private MainWindow Owner => (MainWindow)TopLevel.GetTopLevel(this)!;
@@ -37,7 +43,43 @@ public partial class PointTablePage : ContentPage
     }
 
     private void OnSelectionChanged(object? sender, SelectionChangedEventArgs e) =>
-        ViewModel.Selection = [.. PointList.SelectedItems!.OfType<PointItem>().Select(item => item.Point)];
+        ViewModel.Select([.. PointList.SelectedItems!.OfType<PointItem>()]);
+
+    // 填倍数时同时选中该行，避免“编辑”“插入”作用到别的行。
+    private void OnScaleGotFocus(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not TextBox { DataContext: PointItem item } box) return;
+        ViewModel.SelectedItem = item;
+        box.SelectAll();
+    }
+
+    private void OnScaleTextChanged(object? sender, TextChangedEventArgs e)
+    {
+        if (sender is TextBox { IsFocused: true, DataContext: PointItem item } box) ViewModel.SetScale(item, box.Text);
+    }
+
+    private void OnScaleLostFocus(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not TextBox { DataContext: PointItem item } box) return;
+        ViewModel.FinishScale(item, box.Text);
+        box.SetCurrentValue(TextBox.TextProperty, item.Scale);
+    }
+
+    // 回车跳到下一个倍数，方便连续填写。
+    private void OnScaleKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter || sender is not TextBox { DataContext: PointItem item }) return;
+        e.Handled = true;
+        if (ViewModel.Items.SkipWhile(other => other != item).Skip(1).FirstOrDefault(other => other.CanScale) is not { } next)
+        {
+            PointList.Focus();
+            return;
+        }
+
+        PointList.ScrollIntoView(next);
+        PointList.UpdateLayout();
+        PointList.ContainerFromItem(next)?.GetVisualDescendants().OfType<TextBox>().FirstOrDefault()?.Focus();
+    }
 
     private async void OnCreateClick(object? sender, RoutedEventArgs e)
     {
@@ -57,8 +99,9 @@ public partial class PointTablePage : ContentPage
 
     private async void OnPointDoubleTapped(object? sender, TappedEventArgs e)
     {
-        // 双击滚动条或空白处不打开编辑。
-        if (e.Source is Control { DataContext: PointItem }) await EditAsync();
+        // 双击滚动条、空白处或倍数输入框不打开编辑。
+        if (e.Source is Control { DataContext: PointItem } source && source.FindAncestorOfType<TextBox>(includeSelf: true) is null)
+            await EditAsync();
     }
 
     private async Task EditAsync()
@@ -75,6 +118,9 @@ public partial class PointTablePage : ContentPage
             : $"确认删除选中的 {vm.Selection.Count} 个点位？";
         if (await ProjectDialog.ConfirmAsync(owner, "删除点位", message, "删除")) vm.DeleteSelected();
     });
+
+    private async void OnReadClick(object? sender, RoutedEventArgs e) =>
+        await RunAsync("读取点位失败", _ => ViewModel.ToggleReadingAsync());
 
     private async void OnImportClick(object? sender, RoutedEventArgs e) => await RunAsync("导入点位表失败", async owner =>
     {

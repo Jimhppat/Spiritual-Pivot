@@ -3,7 +3,7 @@ using SpiritualPivot.Application.Connections;
 namespace SpiritualPivot.Application.Devices;
 
 /// <summary>收发失败后丢弃迟到数据，等总线静默。</summary>
-internal static class BusSilence
+public static class BusSilence
 {
     public static async Task WaitAsync(IBytePipe pipe, TimeSpan quiet, TimeSpan limit, TimeProvider time, CancellationToken token)
     {

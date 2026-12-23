@@ -4,7 +4,7 @@ namespace SpiritualPivot.Application.Devices;
 
 /// <summary>表格中未经校验的一行。</summary>
 /// <param name="Number">表格行号，用于报错。</param>
-public sealed record PointRow(int Number, string Address, string Name, string Type, string Access, string Note);
+public sealed record PointRow(int Number, string Address, string Name, string Type, string Access, string Note, string Scale = "");
 
 /// <summary>解析结果，有错误时不应使用点位。</summary>
 public sealed record PointTableResult(IReadOnlyList<PlcPoint> Points, IReadOnlyList<string> Errors);
@@ -25,7 +25,20 @@ public static class PointTable
     public static string TextOf(PointType type) => Types.First(item => item.Type == type).Text;
     public static string AccessOf(PlcPoint point) => point.CanWrite ? ReadWrite : ReadOnly;
 
-    public static PointRow RowOf(PlcPoint point) => new(0, point.Address, point.Name, TextOf(point.Type), AccessOf(point), point.Note);
+    public static PointRow RowOf(PlcPoint point) =>
+        new(0, point.Address, point.Name, TextOf(point.Type), AccessOf(point), point.Note, ScaleOf(point));
+
+    /// <summary>倍数的文字，开关量没有倍数。</summary>
+    public static string ScaleOf(PlcPoint point) => point.Type == PointType.Bit ? ""
+        : point.Scale.ToString("0.############################", CultureInfo.InvariantCulture);
+
+    /// <summary>解析倍数，不填为 1。</summary>
+    public static bool TryParseScale(string? text, out decimal scale)
+    {
+        scale = 1;
+        return string.IsNullOrWhiteSpace(text) ||
+            decimal.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out scale) && scale > 0;
+    }
 
     /// <summary>逐行校验并收集全部错误。</summary>
     public static PointTableResult Parse(Guid deviceId, IEnumerable<PointRow> rows, IReadOnlyList<PointArea> areas)
@@ -116,11 +129,14 @@ public static class PointTable
         var type = Types.FirstOrDefault(item => item.Text == typeText);
         if (type.Text is null) reasons.Add(Unknown("数据类型", typeText, Types.Select(item => item.Text)));
 
+        if (!TryParseScale(row.Scale, out var scale)) reasons.Add($"倍数“{row.Scale.Trim()}”不对，应为大于 0 的数字。");
+        else if (scale != 1 && type is { Text: not null, Type: PointType.Bit }) reasons.Add("开关量不用填倍数。");
+
         var access = row.Access.Trim();
         if (access is not (ReadOnly or ReadWrite)) reasons.Add(Unknown("读写", access, [ReadOnly, ReadWrite]));
 
         return reasons.Count > 0 ? null
-            : new PlcPoint(deviceId, area, number, name, type.Type, access == ReadWrite, row.Note.Trim());
+            : new PlcPoint(deviceId, area, number, name, type.Type, access == ReadWrite, row.Note.Trim(), scale);
     }
 
     private static string Unknown(string column, string text, IEnumerable<string> allowed) =>

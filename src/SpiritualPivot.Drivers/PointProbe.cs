@@ -6,7 +6,9 @@ using SpiritualPivot.Application.Devices;
 namespace SpiritualPivot.Drivers;
 
 /// <summary>单次读取测试的结果与原始报文，位点位为 0 或 1。</summary>
-public sealed record ProbeResult(IReadOnlyList<ushort> Values, string? Error, byte[] Sent, byte[] Received, TimeSpan Elapsed);
+/// <param name="IsRejected">模块在线，但拒绝读取。</param>
+public sealed record ProbeResult(
+    IReadOnlyList<ushort> Values, string? Error, byte[] Sent, byte[] Received, TimeSpan Elapsed, bool IsRejected = false);
 
 /// <summary>通过驱动只读 PLC 点位，用来核对线路。</summary>
 public static class PointProbe
@@ -53,7 +55,10 @@ public static class PointProbe
         {
             // 关闭刚开始时管道先失效，Closed 稍后才触发。
             var closed = ex is ObjectDisposedException || shared.Closed.IsCancellationRequested;
-            return Result([], Describe(ex, device.Address, closed, channel.Received.Count > 0));
+            return Result([], Describe(ex, device.Address, closed, channel.Received.Count > 0)) with
+            {
+                IsRejected = !closed && ex is DeviceLibrary.DeviceRejectedException
+            };
         }
     }
 

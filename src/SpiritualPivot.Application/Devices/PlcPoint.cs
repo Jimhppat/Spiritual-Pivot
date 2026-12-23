@@ -9,7 +9,9 @@ public sealed record PointArea(string Name, bool IsBit, int Count);
 public enum PointType { Bit, Int16, UInt16, Int32, Float }
 
 /// <summary>点表中的一个点位，属于一台 PLC。</summary>
-public sealed record PlcPoint(Guid DeviceId, string Area, int Number, string Name, PointType Type, bool CanWrite, string Note)
+/// <param name="Scale">倍数，实际值等于 PLC 中的值乘以它。</param>
+public sealed record PlcPoint(
+    Guid DeviceId, string Area, int Number, string Name, PointType Type, bool CanWrite, string Note, decimal Scale = 1)
 {
     public string Address => $"{Area}{Number}";
 
@@ -28,6 +30,8 @@ public sealed record PlcPoint(Guid DeviceId, string Area, int Number, string Nam
                 throw new InvalidOperationException($"模块“{table.Name}”的点位 {point.Address} 无效。");
             if (string.IsNullOrWhiteSpace(point.Name))
                 throw new InvalidOperationException($"模块“{table.Name}”的点位 {point.Address} 没有名称。");
+            if (point.Scale <= 0 || point is { Type: PointType.Bit, Scale: not 1 })
+                throw new InvalidOperationException($"模块“{table.Name}”的点位 {point.Address} 倍数无效。");
             if (table.Used.Add(point) is { } conflict)
                 throw new InvalidOperationException($"模块“{table.Name}”的{conflict}");
         }

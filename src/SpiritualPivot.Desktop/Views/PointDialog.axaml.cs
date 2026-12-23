@@ -21,17 +21,18 @@ public partial class PointDialog : Window
         Type.SelectedItem = row.Type;
         Access.SelectedItem = row.Access;
         Note.Text = row.Note;
+        PointScale.Text = row.Scale;
         Address.TextChanged += (_, _) => MatchType();
         MatchType();
         Opened += (_, _) => (row.Address.Length == 0 ? Address : PointName).Focus();
     }
 
-    // 开关量只有一种类型，直接选好并锁定。
+    // 开关量只有一种类型且没有倍数，直接选好并锁定。
     private void MatchType()
     {
         if (PointTable.AreaOf(Address.Text, _areas) is not { } area) return;
         var bit = PointTable.TextOf(PointType.Bit);
-        Type.IsEnabled = !area.IsBit;
+        Type.IsEnabled = ScaleField.IsVisible = !area.IsBit;
         if (area.IsBit) Type.SelectedItem = bit;
         else if (Equals(Type.SelectedItem, bit)) Type.SelectedItem = PointTable.TextOf(PointType.Int16);
     }
@@ -41,7 +42,7 @@ public partial class PointDialog : Window
         try
         {
             _apply(new PointRow(0, Address.Text ?? "", PointName.Text ?? "", Type.SelectedItem as string ?? "",
-                Access.SelectedItem as string ?? "", Note.Text ?? ""));
+                Access.SelectedItem as string ?? "", Note.Text ?? "", ScaleField.IsVisible ? PointScale.Text ?? "" : ""));
             Close();
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or KeyNotFoundException)

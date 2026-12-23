@@ -1,3 +1,4 @@
+using System.Globalization;
 using ClosedXML.Excel;
 using SpiritualPivot.Application.Devices;
 
@@ -11,8 +12,11 @@ public static class PointTableFile
     private const int LastInputRow = 5000;
     private const int SharingViolation = 32;
     private const int LockViolation = 33;
+    private const int TypeColumn = 3;
+    private const int ScaleColumn = 4;
+    private const int AccessColumn = 5;
     private static readonly (string Name, double Width)[] Columns =
-        [("点位", 12), ("名称", 32), ("数据类型", 18), ("读写", 10), ("说明", 44)];
+        [("点位", 12), ("名称", 32), ("数据类型", 18), ("倍数", 10), ("读写", 10), ("说明", 44)];
 
     public static void Write(string path, IReadOnlyList<PlcPoint> points, IReadOnlyList<PointArea> areas)
     {
@@ -20,8 +24,11 @@ public static class PointTableFile
         var table = AddSheet(book, TableSheet);
         FillRows(table, points);
         var lastRow = Math.Max(LastInputRow, points.Count + 1);
-        AddChoices(table.Range(2, 3, lastRow, 3), PointTable.Types.Select(item => item.Text));
-        AddChoices(table.Range(2, 4, lastRow, 4), [PointTable.ReadOnly, PointTable.ReadWrite]);
+        AddChoices(table.Range(2, TypeColumn, lastRow, TypeColumn), PointTable.Types.Select(item => item.Text));
+        AddChoices(table.Range(2, AccessColumn, lastRow, AccessColumn), [PointTable.ReadOnly, PointTable.ReadWrite]);
+        var scale = table.Range(2, ScaleColumn, lastRow, ScaleColumn).CreateDataValidation();
+        scale.Decimal.GreaterThan(0);
+        SetError(scale, "倍数应为大于 0 的数字，不填为 1。");
         FillRows(AddSheet(book, GuideSheet), Examples(areas));
 
         // 先在内存生成，失败时不破坏原文件。
@@ -39,17 +46,18 @@ public static class PointTableFile
         using var book = Open(file);
         var sheet = book.Worksheets.FirstOrDefault(item => item.Name.Trim() == TableSheet) ?? book.Worksheets.First();
         var headers = sheet.Row(1).CellsUsed().ToLookup(cell => Text(cell), cell => cell.Address.ColumnNumber);
-        var missing = Columns.Where(column => !headers.Contains(column.Name)).Select(column => column.Name).ToArray();
+        var missing = Columns.Where((column, i) => i != ScaleColumn - 1 && !headers.Contains(column.Name)).Select(column => column.Name).ToArray();
         if (missing.Length > 0)
             throw new InvalidDataException($"工作表“{sheet.Name}”第 1 行缺少列：{string.Join("、", missing)}。请使用导出的模板填写。");
 
-        var columns = Columns.Select(column => headers[column.Name].First()).ToArray();
+        // 早期的表格没有倍数列，按不填处理。
+        var columns = Columns.Select(column => headers[column.Name].FirstOrDefault()).ToArray();
         var rows = new List<PointRow>();
         foreach (var row in sheet.RowsUsed(XLCellsUsedOptions.Contents).Where(row => row.RowNumber() > 1))
         {
-            var cells = columns.Select(column => Text(row.Cell(column))).ToArray();
+            var cells = columns.Select(column => column == 0 ? "" : Text(row.Cell(column))).ToArray();
             if (cells.All(text => text.Length == 0)) continue;
-            rows.Add(new PointRow(row.RowNumber(), cells[0], cells[1], cells[2], cells[3], cells[4]));
+            rows.Add(new PointRow(row.RowNumber(), cells[0], cells[1], cells[2], cells[4], cells[5], cells[3]));
         }
 
         return rows;
@@ -74,7 +82,7 @@ public static class PointTableFile
     }
 
     // 公式取 Excel 保存的结果，不重新计算。
-    private static string Text(IXLCell cell) => (cell.HasFormula ? cell.CachedValue : cell.Value).ToString().Trim();
+    private static string Text(IXLCell cell) => (cell.HasFormula ? cell.CachedValue : cell.Value).ToString(CultureInfo.InvariantCulture).Trim();
 
     private static IXLWorksheet AddSheet(XLWorkbook book, string name)
     {
@@ -83,7 +91,7 @@ public static class PointTableFile
         {
             var column = sheet.Column(i + 1);
             column.Width = Columns[i].Width;
-            column.Style.NumberFormat.Format = "@";
+            if (i != ScaleColumn - 1) column.Style.NumberFormat.Format = "@";
             sheet.Cell(1, i + 1).Value = Columns[i].Name;
         }
 
@@ -100,7 +108,9 @@ public static class PointTableFile
         for (var i = 0; i < points.Count; i++)
         {
             var point = points[i];
-            string[] cells = [point.Address, point.Name, PointTable.TextOf(point.Type), PointTable.AccessOf(point), point.Note];
+            XLCellValue scale = point.Type == PointType.Bit ? Blank.Value : point.Scale;
+            XLCellValue[] cells =
+                [point.Address, point.Name, PointTable.TextOf(point.Type), scale, PointTable.AccessOf(point), point.Note];
             for (var column = 0; column < cells.Length; column++) sheet.Cell(i + 2, column + 1).Value = cells[column];
         }
     }
@@ -109,9 +119,10 @@ public static class PointTableFile
     {
         var rule = range.CreateDataValidation();
         rule.List($"\"{string.Join(",", choices)}\"", true);
-        rule.ErrorTitle = "内容不对";
-        rule.ErrorMessage = "请从下拉列表中选择。";
+        SetError(rule, "请从下拉列表中选择。");
     }
+
+    private static void SetError(IXLDataValidation rule, string message) => (rule.ErrorTitle, rule.ErrorMessage) = ("内容不对", message);
 
     private static PlcPoint[] Examples(IReadOnlyList<PointArea> areas) => [.. areas.SelectMany(area =>
     {
@@ -120,11 +131,11 @@ public static class PointTableFile
             ? new[] { Example(area, 10, "启动", PointType.Bit, true, $"{range}，1 为启动") }
             :
             [
-                Example(area, 100, "输出电压", PointType.UInt16, false, $"{range}，单位 0.1 V"),
+                Example(area, 100, "输出电压", PointType.UInt16, false, $"{range}，单位 V，PLC 中的 300 表示 30 V", 0.1m),
                 Example(area, 102, "设定电流", PointType.Float, true, $"单位 A，占用 {area.Name}102 和 {area.Name}103")
             ];
     })];
 
-    private static PlcPoint Example(PointArea area, int number, string name, PointType type, bool canWrite, string note) =>
-        new(Guid.Empty, area.Name, number, name, type, canWrite, note);
+    private static PlcPoint Example(PointArea area, int number, string name, PointType type, bool canWrite, string note, decimal scale = 1) =>
+        new(Guid.Empty, area.Name, number, name, type, canWrite, note, scale);
 }

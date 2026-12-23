@@ -35,7 +35,7 @@ public sealed class PointTableTests : IDisposable
         Assert.Empty(PointTableFile.Read(FilePath));
         using var book = new XLWorkbook(FilePath);
         Assert.Equal(["点表", "填写示例"], book.Worksheets.Select(sheet => sheet.Name));
-        Assert.Equal(["\"位,16位整数,16位无符号整数,32位整数,浮点\"", "\"只读,读写\""],
+        Assert.Equal(["\"位,16位整数,16位无符号整数,32位整数,浮点\"", "\"只读,读写\"", "0"],
             book.Worksheet("点表").DataValidations.Select(rule => rule.Value));
 
         // 示例必须能通过自己的校验。
@@ -43,7 +43,7 @@ public sealed class PointTableTests : IDisposable
         book.Save();
         var examples = Import();
         Assert.Empty(examples.Errors);
-        Assert.Equal(["D100", "D102", "M10"], examples.Points.Select(point => point.Address));
+        Assert.Equal([("D100", 0.1m), ("D102", 1), ("M10", 1)], examples.Points.Select(point => (point.Address, point.Scale)));
     }
 
     [Fact]
@@ -94,6 +94,67 @@ public sealed class PointTableTests : IDisposable
         var error = Assert.Single(result.Errors);
         Assert.StartsWith("第 8 行：", error);
         Assert.Contains(reason, error);
+    }
+
+    [Theory]
+    [InlineData("浮点", "", 1d)]
+    [InlineData("16位整数", " 0.10 ", 0.1)]
+    [InlineData("16位整数", "1E-05", 0.00001)]
+    [InlineData("位", "1", 1d)]
+    [InlineData("16位整数", "0", null)]
+    [InlineData("16位整数", "-0.1", null)]
+    [InlineData("16位整数", "0,1", null)]
+    [InlineData("16位整数", "十", null)]
+    [InlineData("位", "0.1", null)]
+    public void Scale_DefaultsToOne_AndMustBePositive(string type, string text, double? expected)
+    {
+        var result = PointTable.Parse(Plc, [new(3, type == "位" ? "M1" : "D1", "名", type, "只读", "", text)], Areas);
+        if (expected is { } scale) Assert.Equal((decimal)scale, Assert.Single(result.Points).Scale);
+        else Assert.Contains("倍数", Assert.Single(result.Errors));
+    }
+
+    [Fact]
+    public void Scale_InExcelMayBeANumberOrText_AndOldFilesHaveNoColumn()
+    {
+        Edit(sheet =>
+        {
+            string[] headers = ["点位", "名称", "数据类型", "倍数", "读写", "说明"];
+            for (var i = 0; i < headers.Length; i++) sheet.Cell(1, i + 1).Value = headers[i];
+            for (var row = 2; row <= 4; row++)
+            {
+                sheet.Cell(row, 1).Value = $"D{row}";
+                sheet.Cell(row, 2).Value = $"温度{row}";
+                sheet.Cell(row, 3).Value = "16位整数";
+                sheet.Cell(row, 5).Value = "只读";
+            }
+            sheet.Cell(2, 4).Value = 0.1;
+            sheet.Cell(3, 4).Value = "0.01";
+        });
+        Assert.Equal([0.1m, 0.01m, 1m], Import().Points.Select(point => point.Scale));
+
+        using (var book = new XLWorkbook(FilePath))
+        {
+            book.Worksheet(1).Column(4).Delete();
+            book.Save();
+        }
+        Assert.Equal([1m, 1m, 1m], Import().Points.Select(point => point.Scale));
+    }
+
+    [Fact]
+    public void TablesSavedBeforeScales_StillOpen_AndGainTheColumnWhenSaved()
+    {
+        var (project, _, first, _) = CreateProject();
+        var editor = new TopologyEditor(project);
+        editor.ReplacePoints(first.Id, Sample(first.Id));
+        editor.Save();
+        using (var db = Connect(project)) db.Execute("ALTER TABLE ConnectionPoints DROP COLUMN Scale");
+
+        var old = TopologyProject.Open(project.DatabaseFilePath);
+        Assert.All(old.GetPoints(), point => Assert.Equal(1, point.Scale));
+        editor = new TopologyEditor(old);
+        editor.UpdatePoint(old.GetPoints()[0], old.GetPoints()[0] with { Scale = 0.1m });
+        editor.Save();
+        Assert.Equal([0.1m, 1, 1, 1, 1], TopologyProject.Open(project.DatabaseFilePath).GetPoints().Select(point => point.Scale));
     }
 
     [Fact]
@@ -251,6 +312,8 @@ public sealed class PointTableTests : IDisposable
     [InlineData("UPDATE ConnectionPoints SET Type='Double' WHERE Position=0", "数据类型“Double”无法识别")]
     [InlineData("UPDATE ConnectionPoints SET Number=101 WHERE Position=0", "重叠")]
     [InlineData("DELETE FROM ConnectionDevices", "所属的模块不存在")]
+    [InlineData("UPDATE ConnectionPoints SET Scale='x' WHERE Position=0", "倍数“x”无法识别")]
+    [InlineData("UPDATE ConnectionPoints SET Scale='0' WHERE Position=0", "倍数无效")]
     [InlineData("ALTER TABLE ConnectionPoints RENAME COLUMN Note TO Old", "点位表无效")]
     public void DamagedTables_AreRejectedOnOpen(string damage, string reason)
     {
@@ -265,8 +328,8 @@ public sealed class PointTableTests : IDisposable
 
     private static PlcPoint[] Sample(Guid device) =>
     [
-        new(device, "D", 200, "计数", PointType.Int16, false, ""), new(device, "D", 100, "电压", PointType.Float, false, "单位 V"),
-        new(device, "D", 102, "累计", PointType.Int32, true, "=1+1"), new(device, "D", 104, "状态字", PointType.UInt16, false, "多行\n说明"),
+        new(device, "D", 200, "计数", PointType.Int16, false, ""), new(device, "D", 100, "电压", PointType.Float, false, "单位 V", 0.001m),
+        new(device, "D", 102, "累计", PointType.Int32, true, "=1+1"), new(device, "D", 104, "状态字", PointType.UInt16, false, "多行\n说明", 12.5m),
         new(device, "M", 100, "启动", PointType.Bit, true, "1 为启动")
     ];
 

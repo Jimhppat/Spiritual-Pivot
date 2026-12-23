@@ -9,43 +9,19 @@ using SpiritualPivot.Persistence;
 
 namespace SpiritualPivot.Desktop.ViewModels;
 
-/// <summary>点位表页左侧的一台 PLC。</summary>
-public sealed class PointDeviceItem(DeviceDefinition device, string busName, string modelName, IReadOnlyList<PlcPoint> points, IReadOnlyList<PointArea> areas)
-{
-    public DeviceDefinition Device => device;
-    public string Name => device.Name;
-    public string Place => $"{busName}  ·  {(device.IsExclusive ? "独占" : $"从站 {device.Address}")}  ·  {modelName}";
-    public int Count => points.Count;
-    internal IReadOnlyList<PlcPoint> Points => points;
-
-    /// <summary>可用的点位区，缺少驱动时为空。</summary>
-    internal IReadOnlyList<PointArea> Areas => areas;
-}
-
-/// <summary>点位列表中的一行。</summary>
-public sealed class PointItem(PlcPoint point)
-{
-    internal PlcPoint Point => point;
-    public string Address => point.Address;
-    public string Name => point.Name;
-    public string Type => PointTable.TextOf(point.Type);
-    public string Note => point.Note;
-    internal bool Contains(string text) =>
-        new[] { Address, Name, Note }.Any(value => value.Contains(text, StringComparison.OrdinalIgnoreCase));
-}
-
 /// <summary>点位表页，维护每台 PLC 的点位。</summary>
 public sealed class PointTablePageViewModel : INotifyPropertyChanged
 {
     private readonly TopologyPageViewModel _topology;
     private readonly Func<DriverLibrary> _drivers;
-    private IReadOnlyList<PlcPoint> _selection = [];
+    private readonly PointMonitor _monitor;
+    private IReadOnlyList<PointItem> _selection = [];
     private Guid _deviceId;
     private bool _readOnly;
 
-    internal PointTablePageViewModel(TopologyPageViewModel topology, Func<DriverLibrary> drivers)
+    internal PointTablePageViewModel(TopologyPageViewModel topology, ConnectionPageViewModel connections)
     {
-        (_topology, _drivers) = (topology, drivers);
+        (_topology, _drivers, _monitor) = (topology, () => connections.Drivers, new PointMonitor(connections));
         topology.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName is nameof(TopologyPageViewModel.IsBusy) or nameof(TopologyPageViewModel.CanSave)) Notify(e.PropertyName);
@@ -70,6 +46,8 @@ public sealed class PointTablePageViewModel : INotifyPropertyChanged
     public bool CanFill => SelectedDevice is { Areas.Count: > 0 };
     public bool CanEdit => CanFill && _selection.Count == 1;
     public bool CanDelete => _selection.Count > 0;
+    public bool CanRead => CanFill || _monitor.IsRunning;
+    public string ReadText => _monitor.IsRunning ? "停止读取" : "读取";
     public bool CanExport => SelectedDevice is not null;
     public string ExportText => SelectedDevice is { Count: > 0 } ? "导出" : "导出模板";
     public string SuggestedFileName => $"{SelectedDevice?.Name}-{(SelectedDevice is { Count: > 0 } ? "点位表" : "点位表模板")}";
@@ -127,19 +105,17 @@ public sealed class PointTablePageViewModel : INotifyPropertyChanged
             if (field == value) return;
             field = value;
             Notify(nameof(Filter));
-            ShowPoints(_selection.FirstOrDefault());
+            ShowPoints(Selection.FirstOrDefault());
         }
     } = "";
 
     /// <summary>当前选中的点位，可以有多个。</summary>
-    internal IReadOnlyList<PlcPoint> Selection
+    internal IReadOnlyList<PlcPoint> Selection => [.. _selection.Select(item => item.Point)];
+
+    internal void Select(IReadOnlyList<PointItem> items)
     {
-        get => _selection;
-        set
-        {
-            _selection = value;
-            Notify(nameof(CanEdit), nameof(CanDelete));
-        }
+        _selection = items;
+        Notify(nameof(CanEdit), nameof(CanDelete));
     }
 
     internal void Reload() => Reload(null);
@@ -164,16 +140,67 @@ public sealed class PointTablePageViewModel : INotifyPropertyChanged
         var address = before is null ? PointTable.NextAddress(device.Points, near, device.Areas)
             : PointTable.AddressBefore(device.Points, before, device.Areas);
         var type = near?.Type ?? (PointTable.AreaOf(address, device.Areas) is { IsBit: true } ? PointType.Bit : PointType.Int16);
-        return new(0, address, "", PointTable.TextOf(type), _readOnly ? PointTable.ReadOnly : PointTable.ReadWrite, "");
+        return new(0, address, "", PointTable.TextOf(type), _readOnly ? PointTable.ReadOnly : PointTable.ReadWrite, "",
+            type == PointType.Bit ? "" : "1");
     }
 
     internal void DeleteSelected()
     {
         var (editor, device) = Context();
-        var next = Items.Select(item => item.Point).SkipWhile(point => !_selection.Contains(point))
-            .FirstOrDefault(point => !_selection.Contains(point));
-        editor.DeletePoints(device.Device.Id, _selection);
-        Edited(next, null);
+        var removed = _selection.ToHashSet();
+        var next = Items.SkipWhile(item => !removed.Contains(item)).FirstOrDefault(item => !removed.Contains(item));
+        editor.DeletePoints(device.Device.Id, Selection);
+        Edited(next?.Point, null);
+    }
+
+    /// <summary>在列表中边填边生效，不刷新列表；内容不对时不改动。</summary>
+    internal void SetScale(PointItem item, string? text)
+    {
+        if (IsBusy || !item.CanScale || !PointTable.TryParseScale(text, out var scale) || scale == item.Point.Scale) return;
+        var (editor, device) = Context();
+        var point = item.Point with { Scale = scale };
+        editor.UpdatePoint(item.Point, point);
+        item.Point = point;
+        device.Points = editor.GetPoints(device.Device.Id);
+        _topology.NotifyEdited();
+    }
+
+    /// <summary>倍数填写结束，内容不对时恢复并提示。</summary>
+    internal void FinishScale(PointItem item, string? text)
+    {
+        if (!PointTable.TryParseScale(text, out _))
+            Report($"{item.Address} 的倍数“{text}”不对，应为大于 0 的数字，已恢复为 {item.Scale}", []);
+        item.RefreshScale();
+    }
+
+    internal void StopReading() => _monitor.Stop();
+
+    /// <summary>开始或停止读取当前显示的点位，停止后不保留旧值。</summary>
+    internal async Task ToggleReadingAsync()
+    {
+        if (_monitor.IsRunning)
+        {
+            _monitor.Stop();
+            return;
+        }
+
+        string? reason = null;
+        try
+        {
+            await _monitor.RunAsync(() => SelectedDevice is { } device ? (device.Device, Items) : null, error =>
+            {
+                Report(error ?? "正在读取", []);
+                Notify(nameof(CanRead), nameof(ReadText));
+            });
+        }
+        // 总线断开、切换项目或仿真都会走到这里。
+        catch (InvalidOperationException ex) { reason = ex is ObjectDisposedException ? "总线已断开，读取已停止" : ex.Message; }
+        finally
+        {
+            foreach (var item in Items) item.Value = null;
+            Report(reason, []);
+            Notify(nameof(CanRead), nameof(ReadText));
+        }
     }
 
     /// <summary>整表导入，有任何错误都不改动现有点位。</summary>
@@ -223,14 +250,14 @@ public sealed class PointTablePageViewModel : INotifyPropertyChanged
         Report(status, []);
         // 改动的点位要留在眼前，不能被分表或筛选藏起来。
         if (select is not null && !InTable(select)) TableIndex = 1 - TableIndex;
-        if (select is not null && !Matches(new PointItem(select))) Filter = "";
+        if (select is not null && !Matches(new PointItem(select, CanFill))) Filter = "";
         _topology.NotifyEdited();
         Reload(select);
     }
 
     private void Reload(PlcPoint? select)
     {
-        select ??= _selection.FirstOrDefault();
+        select ??= Selection.FirstOrDefault();
         Devices = _topology.Editor is { } editor ? ReadDevices(editor, _drivers()) : [];
         Notify(nameof(HasProject), nameof(CanSave), nameof(Devices), nameof(HasDevices), nameof(EmptyMessage), nameof(EmptyAction));
         SelectedDevice = Devices.FirstOrDefault(item => item.Device.Id == _deviceId) ?? Devices.FirstOrDefault();
@@ -249,7 +276,7 @@ public sealed class PointTablePageViewModel : INotifyPropertyChanged
 
     private void ShowPoints(PlcPoint? select)
     {
-        PointItem[] found = [.. SelectedDevice?.Points.Select(point => new PointItem(point)).Where(Matches) ?? []];
+        PointItem[] found = [.. SelectedDevice?.Points.Select(point => new PointItem(point, CanFill)).Where(Matches) ?? []];
         Items = [.. found.Where(item => InTable(item.Point))];
         var writable = found.Count(item => item.Point.CanWrite);
         string[] tables = [$"{PointTable.ReadWrite} {writable}", $"{PointTable.ReadOnly} {found.Length - writable}"];
@@ -258,9 +285,10 @@ public sealed class PointTablePageViewModel : INotifyPropertyChanged
             Tables = tables;
             Notify(nameof(Tables));
         }
-        Notify(nameof(Items), nameof(HasItems), nameof(EmptyPoints), nameof(CanFill), nameof(CanExport), nameof(ExportText));
+        _monitor.Restart();
+        Notify(nameof(Items), nameof(HasItems), nameof(EmptyPoints), nameof(CanFill), nameof(CanRead), nameof(CanExport), nameof(ExportText));
         SelectedItem = Items.FirstOrDefault(item => item.Point == select);
-        Selection = SelectedItem is { } selected ? [selected.Point] : [];
+        Select(SelectedItem is { } selected ? [selected] : []);
     }
 
     private bool InTable(PlcPoint point) => point.CanWrite != _readOnly;

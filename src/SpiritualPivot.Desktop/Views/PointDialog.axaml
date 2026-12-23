@@ -31,6 +31,10 @@
           <TextBlock Classes="field" Text="数据类型" />
           <ComboBox Grid.Column="1" x:Name="Type" AutomationProperties.Name="数据类型" />
         </Grid>
+        <Grid x:Name="ScaleField" ColumnDefinitions="96,*">
+          <TextBlock Classes="field" Text="倍数" />
+          <TextBox Grid.Column="1" x:Name="PointScale" AutomationProperties.Name="倍数" />
+        </Grid>
         <Grid ColumnDefinitions="96,*">
           <TextBlock Classes="field" Text="读写" />
           <ComboBox Grid.Column="1" x:Name="Access" AutomationProperties.Name="读写" />

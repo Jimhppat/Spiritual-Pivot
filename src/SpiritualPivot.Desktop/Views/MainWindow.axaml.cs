@@ -47,7 +47,7 @@ public partial class MainWindow : Window
         _controlGroups = new ControlGroupPageViewModel(_topology);
         _channels = new ChannelBindingPageViewModel(_topology);
         _connections = new ConnectionPageViewModel(_topology, new TransportFactory());
-        _points = new PointTablePageViewModel(_topology, () => _connections.Drivers);
+        _points = new PointTablePageViewModel(_topology, _connections);
         _connections.ServiceChanged += _power.Attach;
         PowerPanel.DataContext = _power;
         _run = new RunModeSwitch(_topology, _connections);
