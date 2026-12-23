@@ -1,0 +1,36 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <ApplicationIcon>Assets\SpiritualPivot.ico</ApplicationIcon>
+    <TargetFramework>net10.0</TargetFramework>
+    <LangVersion>14.0</LangVersion>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <ProgramOutputRoot>$(MSBuildProjectDirectory)\..\..\Program</ProgramOutputRoot>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <OutputPath>$(ProgramOutputRoot)\$(Configuration)\</OutputPath>
+    <PublishDir>$(ProgramOutputRoot)\$(Configuration)\publish\</PublishDir>
+    <PublishDir Condition="'$(RuntimeIdentifier)' != ''">$(ProgramOutputRoot)\$(Configuration)\$(RuntimeIdentifier)\</PublishDir>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <AvaloniaResource Include="$(ApplicationIcon)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\SpiritualPivot.Application\SpiritualPivot.Application.csproj" />
+    <ProjectReference Include="..\SpiritualPivot.Communication\SpiritualPivot.Communication.csproj" />
+    <ProjectReference Include="..\SpiritualPivot.Drivers\SpiritualPivot.Drivers.csproj" />
+    <ProjectReference Include="..\SpiritualPivot.Persistence\SpiritualPivot.Persistence.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Desktop" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.2" />
+    <PackageReference Include="Serilog" Version="4.4.2" />
+    <PackageReference Include="Serilog.Sinks.File" Version="8.0.0" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <LangVersion>14.0</LangVersion>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />
+    <PackageReference Include="Serilog" Version="4.4.2" />
+    <PackageReference Include="Serilog.Sinks.File" Version="8.0.0" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="4.0.2" />
+  </ItemGroup>
+
+  <!-- 日志核心不依赖界面，直接编译源文件，避免测试引用桌面程序并占用其输出目录。 -->
+  <ItemGroup>
+    <Compile Include="..\..\src\SpiritualPivot.Desktop\Logging\*.cs" LinkBase="Logging" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\SpiritualPivot.Kernel\SpiritualPivot.Kernel.csproj" />
+    <ProjectReference Include="..\..\src\SpiritualPivot.Persistence\SpiritualPivot.Persistence.csproj" />
+    <ProjectReference Include="..\..\src\SpiritualPivot.Application\SpiritualPivot.Application.csproj" />
+    <ProjectReference Include="..\..\src\SpiritualPivot.Communication\SpiritualPivot.Communication.csproj" />
+    <ProjectReference Include="..\..\src\SpiritualPivot.Drivers\SpiritualPivot.Drivers.csproj" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,127 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:SpiritualPivot.Desktop.ViewModels"
+        xmlns:controls="using:SpiritualPivot.Desktop.Controls"
+        x:Class="SpiritualPivot.Desktop.Views.SettingsWindow"
+        x:DataType="vm:SettingsViewModel" x:CompileBindings="True"
+        Title="设置" Width="968" Height="624" MinWidth="520" MinHeight="300"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+        FontFamily="Microsoft YaHei UI" Foreground="{StaticResource PrimaryTextBrush}"
+        Background="{StaticResource WorkspaceBrush}">
+  <Grid x:Name="SettingsLayout">
+    <Grid.Styles>
+      <Style Selector="Border.projectPath">
+        <Setter Property="BorderThickness" Value="2.5" />
+        <Setter Property="BorderBrush" Value="{StaticResource InkBrush}" />
+        <Setter Property="Background" Value="{StaticResource SurfaceBrush}" />
+        <Setter Property="BoxShadow" Value="4 4 0 0 #0D0D0D" />
+        <Setter Property="MinHeight" Value="60" />
+      </Style>
+      <Style Selector="Border.pathLabel">
+        <Setter Property="Background" Value="{StaticResource InkBrush}" />
+        <Setter Property="Padding" Value="12,15,14,15" />
+      </Style>
+      <Style Selector="Border.pathLabel TextBlock">
+        <Setter Property="Foreground" Value="{StaticResource SurfaceBrush}" />
+        <Setter Property="FontWeight" Value="Bold" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+      </Style>
+      <Style Selector="TextBlock.pathValue">
+        <Setter Property="Margin" Value="16,12" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="TextWrapping" Value="Wrap" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+      </Style>
+    </Grid.Styles>
+    <Grid.ColumnDefinitions>
+      <ColumnDefinition Width="1*" MinWidth="148" MaxWidth="220" />
+      <ColumnDefinition Width="3.5*" />
+    </Grid.ColumnDefinitions>
+
+    <Border Background="{StaticResource InkBrush}" BorderBrush="{StaticResource InkBrush}" BorderThickness="0,0,2.5,0" Padding="14,24">
+      <StackPanel Spacing="18">
+        <StackPanel Spacing="6" Margin="6,0">
+          <TextBlock Text="设置" FontSize="22" FontWeight="ExtraBold" Foreground="#FFFFFF" />
+          <Rectangle Width="28" Height="3" HorizontalAlignment="Left" Fill="{StaticResource AcidBrush}" />
+        </StackPanel>
+        <Button x:Name="ProjectGroup" Click="OnProjectGroupClick" AutomationProperties.Name="项目"
+                Height="44" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                VerticalContentAlignment="Center" Padding="12,0" CornerRadius="0"
+                BorderThickness="2" BorderBrush="{StaticResource AcidBrush}"
+                Background="{StaticResource AcidBrush}" Foreground="{StaticResource InkBrush}" Cursor="Hand">
+          <Button.Styles>
+            <Style Selector="Button#ProjectGroup:pointerover /template/ ContentPresenter#PART_ContentPresenter,
+                             Button#ProjectGroup:pressed /template/ ContentPresenter#PART_ContentPresenter">
+              <Setter Property="Background" Value="{StaticResource AcidBrush}" />
+              <Setter Property="BorderBrush" Value="{StaticResource AcidBrush}" />
+              <Setter Property="Foreground" Value="{StaticResource InkBrush}" />
+            </Style>
+          </Button.Styles>
+          <StackPanel Orientation="Horizontal" Spacing="10">
+            <Path Width="18" Height="18" Stroke="{StaticResource InkBrush}" StrokeThickness="1.8"
+                  Data="M1,15 V3 H7 L9,5 H17 V15 Z M1,8 H17" />
+            <TextBlock Text="项目" FontWeight="ExtraBold" VerticalAlignment="Center" />
+          </StackPanel>
+        </Button>
+      </StackPanel>
+    </Border>
+
+    <Grid Grid.Column="1" RowDefinitions="*,Auto" Background="{StaticResource WorkspaceBrush}">
+      <ScrollViewer x:Name="SettingsScroll" HorizontalScrollBarVisibility="Disabled"
+                    VerticalScrollBarVisibility="Auto" IsScrollInertiaEnabled="True" VerticalSnapPointsType="None">
+        <StackPanel Margin="32,32,32,28" Spacing="24">
+          <StackPanel Spacing="16">
+            <Border Classes="projectPath">
+              <Grid ColumnDefinitions="Auto,*">
+                <Border Classes="pathLabel">
+                  <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Top">
+                    <Path Width="24" Height="24" Stroke="{StaticResource AcidBrush}" StrokeThickness="1.8"
+                          Data="M2,20 V4 H10 L13,7 H21 V10 M2,20 L5,10 H23 L20,20 Z" />
+                    <TextBlock Text="项目存储路径" />
+                  </StackPanel>
+                </Border>
+                <TextBlock x:Name="DirectoryPath" Grid.Column="1" Classes="pathValue" Text="{Binding ProjectDirectory}" />
+              </Grid>
+            </Border>
+            <WrapPanel ItemSpacing="10" LineSpacing="10" HorizontalAlignment="Right">
+              <Button x:Name="ChooseDirectory" Classes="projectAction" Content="选择文件夹…" Click="OnChooseDirectoryClick" />
+              <Button x:Name="ResetDirectory" Classes="projectAction" Content="恢复默认" Click="OnResetDirectoryClick"
+                      IsEnabled="{Binding CanResetDirectory}" AutomationProperties.Name="恢复默认项目存储路径" />
+            </WrapPanel>
+          </StackPanel>
+          <Border Height="1.5" Background="{StaticResource SubtleDividerBrush}" />
+          <StackPanel Spacing="16">
+            <Border Classes="projectPath">
+              <Grid ColumnDefinitions="Auto,*">
+                <Border Classes="pathLabel">
+                  <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Top">
+                    <Path Width="24" Height="24" Stroke="{StaticResource AcidBrush}" StrokeThickness="1.8"
+                          Data="M5,2 H14 L20,8 V22 H5 Z M14,2 V8 H20 M8,13 H17 M8,17 H14" />
+                    <TextBlock Text="默认打开项目" />
+                  </StackPanel>
+                </Border>
+                <TextBlock Grid.Column="1" Classes="pathValue" Text="{Binding SelectedPath, TargetNullValue=未设置}" />
+              </Grid>
+            </Border>
+            <WrapPanel ItemSpacing="10" LineSpacing="10" HorizontalAlignment="Right">
+              <Button x:Name="ChooseProject" Classes="projectAction" Content="选择项目…" Click="OnChooseProjectClick" />
+              <Button x:Name="UseCurrent" Classes="projectAction" Content="使用当前项目" IsEnabled="{Binding CanUseCurrent}"
+                      ToolTip.Tip="{Binding CurrentProjectPath}" Click="OnUseCurrentClick" />
+              <Button x:Name="ClearProject" Classes="projectAction" Content="清除" IsEnabled="{Binding HasSelection}"
+                      Click="OnClearProjectClick" AutomationProperties.Name="清除默认打开项目" />
+            </WrapPanel>
+          </StackPanel>
+        </StackPanel>
+      </ScrollViewer>
+      <Border Grid.Row="1" Padding="32,16" Background="{StaticResource DeckBrush}"
+              BorderBrush="{StaticResource InkBrush}" BorderThickness="0,2.5,0,0">
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="12">
+          <Button x:Name="Cancel" Classes="projectAction" Content="取消" IsCancel="True" Click="OnCancelClick" MinWidth="88" />
+          <Button x:Name="SaveSettings" Content="保存设置" Classes="projectAction accent" IsDefault="True"
+                  Click="OnSaveSettingsClick" MinWidth="104" />
+        </StackPanel>
+      </Border>
+    </Grid>
+    <controls:ProjectErrorToast x:Name="ProjectError" Grid.ColumnSpan="2" />
+  </Grid>
+</Window>

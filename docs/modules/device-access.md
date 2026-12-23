@@ -1,0 +1,121 @@
+# 硬件接入、运行层与仿真设计
+
+| 项 | 内容 |
+|---|---|
+| 状态 | 内核通道契约、驱动接口、`BusWorker`、`ChannelRuntime`、虚拟仿真与控制台启停已实现；通道↔模块绑定、多总线装配与真实驱动待实现 |
+| 日期 | 2026-12-22 |
+| 技术栈 | .NET 10 / C# 14 |
+| 涉及工程 | `Kernel`、`Application`、`Drivers`、`Communication`、`Desktop` |
+
+---
+
+## 1. 模块定位与分层红线
+
+内核只收通道报告（`ChannelReport`）、发通道目标（`ChannelTarget`），不认识串口、地址、型号和报文。接入新设备只需新增一个驱动，内核和调度代码都不改。
+
+| 层 | 负责 | 严禁出现 |
+|---|---|---|
+| `Kernel` | 收报告、算阶段、出目标 | 串口、网络、文件、设备地址、型号、异步调用 |
+| `Application` | 驱动接口、通道与设备绑定、总线调度、运行层、仿真 | 寄存器、报文格式 |
+| `Drivers` | 报文与物理量换算 | `ChannelId`、合格判断、重连 |
+| `Communication` | 字节收发 | 设备型号 |
+
+驱动只认“第几路（`Line`）”，内核只认 `ChannelId`，两者仅通过 `ChannelBinding(ChannelId, DeviceId, Line)` 关联。界面里的“模块”即代码里的设备。
+
+```mermaid
+flowchart LR
+    Kernel["Kernel (ChannelState)"]
+    Runtime["Application (ChannelRuntime 单队列)"]
+    Worker["Application (BusWorker 串行轮询)"]
+    Driver["Drivers (IDevice / ModbusRtu)"]
+    Pipe["Communication (IBytePipe)"]
+
+    Kernel -->|ChannelTarget| Runtime
+    Runtime --> Worker
+    Worker -->|LineTarget| Driver
+    Driver -->|字节| Pipe
+    Pipe -->|字节| Driver
+    Driver -->|LineSample| Worker
+    Worker -->|ChannelReport| Runtime
+    Runtime --> Kernel
+```
+
+---
+
+## 2. 内核契约与通道阶段
+
+- **物理量（`Quantity`）**：`Voltage`（V）、`Current`（A）、`Temperature`（℃），单位固定并在驱动内换算。新增物理量只能追加在枚举末尾，不改已有数值。
+- **目标与报告**：
+  - `ChannelTarget`：通道期望的完整状态（输出开关 + 设定值），新目标直接取代旧目标。
+  - `ChannelSample`：成功读到值（无开关量时 `OutputOn` 为 `null`，读不到的物理量不出现）。
+  - `ChannelLost`：收发失败或数据过期，实际状态未知。
+  - `ChannelRejected`：目标被明确拒绝，未执行。
+- **通道阶段（`ChannelPhase`）**：由 `ChannelState.GetPhase(now, staleAfter, settleWithin)` 纯内存推导：
+  - `Unknown`（未收到过数据） / `Idle`（关闭或无开关） / `Pending`（已下达等待回读证实） / `Running`（回读证实输出打开） / `Mismatch`（超时未一致） / `Rejected`（目标被拒） / `Lost`（失败或过期）。
+  - 规则：设备应答不算生效，**必须以目标下达之后开始的回读为准**；数据过期一律按 `Lost` 处理，不沿用旧值。
+
+---
+
+## 3. 总线调度与运行层规则
+
+### 3.1 驱动约束（`IDeviceDriver` / `IDevice`）
+- 只使用传入的 `IBytePipe`，不自开串口、不起线程、不重连、不释放管道。
+- 核对每帧应答来源与校验（站号、功能码、CRC），不符即抛异常。
+- 打开输出前校验设定值，先写设定值再开输出；关闭输出不受设定值限制。
+- 明确拒绝抛 `DeviceRejectedException`；超时、校验错等结果未知异常直接抛出，不私自重发。
+
+### 3.2 总线调度（`BusWorker`）与运行层（`ChannelRuntime`）
+- 每次连接创建一个 `BusWorker` 独占管道，逐台串行收发；未绑定通道的设备不轮询。
+- **关闭输出优先于其他目标**；每通道只保留最新目标。
+- 单台设备异常转为 `ChannelLost`，不进内核、不拖垮同总线其他设备；失败与恢复各记一条日志，失败后等待总线静默（`quiet`）并重新核对设备身份。
+- 断线后未送达目标作废，重连不自动恢复输出；断线、取消或总线持续杂乱数据时 `RunAsync` 返回，由上层释放管道。
+- `ChannelRuntime` 通过单队列串行消费目标与报告，内核无需加锁；时间戳统一取自单调时钟 `SteadyClock`，不受修改系统时间影响。
+
+| 时间参数 | 设定要求 |
+|---|---|
+| 总线读取超时 | 略大于最慢设备正常应答时间（默认 3000 ms 偏长，不应答设备每轮都会占满） |
+| `quiet` | 与读取超时之和须大于设备及网关最慢应答时间（挡住 Modbus RTU 迟到应答） |
+| `interval` | 两轮读取之间的停顿 |
+| `staleAfter` | 大于含设备不应答时的最慢一轮时长，避免单台离线连累同总线通道误报失联 |
+| `settleWithin` | 大于一轮时长加上设备输出建立时间 |
+
+---
+
+## 4. 接入一种新设备的步骤
+
+1. 实现 `IDeviceDriver` 和 `IDevice`（可参照测试里的虚构两路电源 `DemoPsuDriver`）。
+2. 参照 `DeviceContractTests` 编写虚拟设备测试，至少覆盖碎片应答、不应答、迟到应答、设备拒绝和断线重连。
+3. 在 `DeviceModel.All` 登记型号（`Id` 与驱动 `Model` 一致，标明 `MaxStation`，独占总线填 `null`）。
+4. 把驱动加入装配列表。
+5. 真机核对单位与量程、最慢应答时间，以及拔线、断电、重新上电后的输出状态。
+
+---
+
+## 5. 实机与仿真切换
+
+内核、驱动接口和总线调度不感知当前是实机还是仿真，切换由 `RunModeSwitch` 替换 `ChannelRuntime` 完成，`Simulation` 用一台虚拟设备带动项目全部已保存通道：
+
+- 每次启动默认进入**实机**，不记住上次选择；底部信息栏实机为黑底，仿真整条变为荧光黄。
+- 切仿真前先释放全部硬件连接（释放失败则留在实机）；仿真期间不创建 `ConnectionManager`。
+- 切回实机不自动连接、不恢复输出，仿真目标与读数不带入实机。
+- 保存项目时若通道有增减，仿真自动重启且全部输出归零关闭。
+- 虚拟设备每路带 `10 Ω` 负载，接受 `0..60 V` 电压设定；当前控制台未提供设定值输入，仿真统一按 `12 V` 下发。
+- 控制台按控制组下达开始/停止，状态由组内全部通道回读聚合得出；仿真扫码目录见 [scanning.md](scanning.md)。
+
+---
+
+## 6. 安全边界与当前范围
+
+- **安全边界**：断线、死机或程序退出后的输出状态由设备自身决定，软件不保证关断；涉及人身或产品安全的关断必须依赖硬件急停或设备通信超时保护。
+- **断线关断确认**：`ChannelState.LastSample` 保留最近有效采样，`IsShutdownConfirmed` 在通道进入 `Lost` 后仍可区分“断线前是否已由回读证实输出关闭”。
+- **当前未完成**：
+  - 尚无“逻辑通道 ↔ 总线模块”的持久化绑定、多总线并发装配及真实设备驱动，实机下控制台显示“未接入设备”，不会向硬件下发。
+  - 产品监控页尚未显示实时运行阶段与读数（见 [monitoring.md](monitoring.md)）。
+
+---
+
+## 7. 验证
+
+```powershell
+dotnet test tests/SpiritualPivot.Kernel.Tests/SpiritualPivot.Kernel.Tests.csproj --filter "FullyQualifiedName~KernelBoundaryTests|FullyQualifiedName~ChannelStateTests|FullyQualifiedName~BusWorkerTests|FullyQualifiedName~ChannelRuntimeTests|FullyQualifiedName~DeviceContractTests"
+```

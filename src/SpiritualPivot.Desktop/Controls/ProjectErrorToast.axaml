@@ -1,0 +1,23 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="SpiritualPivot.Desktop.Controls.ProjectErrorToast"
+             HorizontalAlignment="Center" VerticalAlignment="Top" Margin="16,8,16,0"
+             MaxWidth="640" IsHitTestVisible="False" Focusable="False" ClipToBounds="False">
+  <Border x:Name="Capsule" Opacity="0" CornerRadius="36" Padding="11,6,20,6" Margin="0,0,4,4"
+          Background="{StaticResource InkBrush}" BoxShadow="3 3 0 0 #FF4D00">
+    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+      <Border Width="32" Height="32" CornerRadius="16" Background="{StaticResource SignalBrush}"
+              VerticalAlignment="Center">
+        <Path Width="4" Height="18" Stroke="{StaticResource InkBrush}" StrokeThickness="3.5"
+              Data="M2,0 V11 M2,14 V18" HorizontalAlignment="Center" VerticalAlignment="Center" />
+      </Border>
+      <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+        <TextBlock x:Name="Heading" Foreground="{StaticResource AcidBrush}" FontSize="14"
+                   FontWeight="Bold" TextTrimming="CharacterEllipsis" />
+        <TextBlock x:Name="Reason" Foreground="{StaticResource SurfaceBrush}" FontSize="14"
+                   LineHeight="18" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" MaxLines="4"
+                   AutomationProperties.LiveSetting="Assertive" />
+      </StackPanel>
+    </Grid>
+  </Border>
+</UserControl>

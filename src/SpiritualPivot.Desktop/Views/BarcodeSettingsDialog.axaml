@@ -1,0 +1,87 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:SpiritualPivot.Desktop.ViewModels"
+        x:Class="SpiritualPivot.Desktop.Views.BarcodeSettingsDialog"
+        x:DataType="vm:BarcodeSettingsViewModel" x:CompileBindings="True"
+        Title="条码设置" Width="560" SizeToContent="Height" CanResize="False"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False" FontFamily="Microsoft YaHei UI"
+        Background="{StaticResource SurfaceBrush}" Foreground="{StaticResource PrimaryTextBrush}">
+  <Border BorderBrush="{StaticResource InkBrush}" BorderThickness="2.5">
+    <Grid RowDefinitions="*,Auto">
+      <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+        <StackPanel Margin="24,20" Spacing="16">
+          <StackPanel Spacing="4">
+            <Grid ColumnDefinitions="*,144" Height="34" Background="{StaticResource InkBrush}">
+              <TextBlock Text="节点类型" Margin="10,0" VerticalAlignment="Center" FontWeight="Bold" Foreground="#FFFFFF" />
+              <TextBlock Grid.Column="1" Text="新增节点默认条码" HorizontalAlignment="Center" VerticalAlignment="Center"
+                         FontWeight="Bold" Foreground="#FFFFFF" />
+            </Grid>
+            <ItemsControl ItemsSource="{Binding Defaults}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:BarcodeSettingsViewModel+DefaultItem">
+                  <Grid ColumnDefinitions="*,144" Height="48">
+                    <TextBlock Text="{Binding Label}" Margin="10,0" FontWeight="Bold" VerticalAlignment="Center" />
+                    <TextBox Grid.Column="1" Text="{Binding Input, Mode=TwoWay}"
+                             Height="36" VerticalContentAlignment="Center" TextAlignment="Center"
+                             FontWeight="Bold" AutomationProperties.Name="{Binding Label}" />
+                  </Grid>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <TextBlock Text="{Binding DefaultsSummary}" FontWeight="Bold" TextWrapping="Wrap" />
+          </StackPanel>
+
+          <Border Height="2" Background="{StaticResource InkBrush}" />
+
+          <StackPanel Spacing="10">
+            <WrapPanel ItemSpacing="12" LineSpacing="8">
+              <TextBlock Text="范围" FontWeight="Bold" MinWidth="76" VerticalAlignment="Center" />
+              <ComboBox ItemsSource="{Binding Scopes}" SelectedItem="{Binding SelectedScope, Mode=TwoWay}"
+                        Width="360" Height="38" AutomationProperties.Name="条码批量设置范围">
+                <ComboBox.ItemTemplate>
+                  <DataTemplate x:DataType="vm:BarcodeSettingsViewModel+ScopeItem">
+                    <TextBlock Text="{Binding Label}" />
+                  </DataTemplate>
+                </ComboBox.ItemTemplate>
+              </ComboBox>
+            </WrapPanel>
+            <WrapPanel ItemSpacing="12" LineSpacing="8">
+              <TextBlock Text="节点类型" FontWeight="Bold" MinWidth="76" VerticalAlignment="Center" />
+              <ComboBox ItemsSource="{Binding Types}" SelectedItem="{Binding SelectedType, Mode=TwoWay}"
+                        Width="176" Height="38" AutomationProperties.Name="条码批量设置节点类型">
+                <ComboBox.ItemTemplate>
+                  <DataTemplate x:DataType="vm:BarcodeSettingsViewModel+TypeItem">
+                    <TextBlock Text="{Binding Label}" />
+                  </DataTemplate>
+                </ComboBox.ItemTemplate>
+              </ComboBox>
+              <TextBlock Text="数量" FontWeight="Bold" VerticalAlignment="Center" />
+              <TextBox Text="{Binding BatchCountText, Mode=TwoWay}" Width="100" Height="38"
+                       VerticalContentAlignment="Center" TextAlignment="Center" FontWeight="Bold"
+                       AutomationProperties.Name="批量条码数量" />
+            </WrapPanel>
+            <Border Background="{StaticResource WorkspaceBrush}" BorderBrush="{StaticResource InkBrush}"
+                    BorderThickness="2">
+              <Grid ColumnDefinitions="4,*">
+                <Rectangle Fill="{StaticResource SignalBrush}" />
+                <TextBlock Grid.Column="1" Margin="14,12" Text="{Binding BatchSummary}"
+                           TextWrapping="Wrap" FontWeight="ExtraBold" />
+              </Grid>
+            </Border>
+          </StackPanel>
+        </StackPanel>
+      </ScrollViewer>
+      <Border Grid.Row="1" Background="{StaticResource DeckBrush}" BorderBrush="{StaticResource InkBrush}"
+              BorderThickness="0,2.5,0,0" Padding="24,16">
+        <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="10">
+          <Button Grid.Column="1" x:Name="Cancel" Classes="projectAction" Content="取消"
+                  IsCancel="True" Click="OnCancelClick" MinWidth="76" />
+          <Button Grid.Column="2" x:Name="SaveDefaults" Classes="projectAction" Content="保存默认值"
+                  IsEnabled="{Binding CanSaveDefaults}" Click="OnSaveDefaultsClick" MinWidth="112" />
+          <Button Grid.Column="3" x:Name="ApplyBatch" Classes="projectAction accent" Content="应用批量设置"
+                  IsEnabled="{Binding CanApplyBatch}" Click="OnApplyBatchClick" MinWidth="116" />
+        </Grid>
+      </Border>
+    </Grid>
+  </Border>
+</Window>
