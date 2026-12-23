@@ -62,4 +62,26 @@ public sealed class ChannelStateTests
         Assert.Throws<ArgumentException>(() => state.Apply(new ChannelLost(Guid.CreateVersion7(), At(3), "其他通道")));
         Assert.Throws<ArgumentException>(() => state.Request(new ChannelTarget(Guid.CreateVersion7(), true, None), At(3)));
     }
+
+    [Fact]
+    public void IsShutdownConfirmed_DistinguishesConfirmedOffFromUnconfirmedDisconnect()
+    {
+        var state = new ChannelState(_id);
+        Assert.False(state.IsShutdownConfirmed);
+
+        // 下发关闭但未回读前断线，关断未确认。
+        var unconfirmed = state.Apply(Sample(0, true)).Request(Target(false), At(1))
+            .Apply(new ChannelLost(_id, At(2), "断线"));
+        Assert.Equal(ChannelPhase.Lost, Phase(unconfirmed, 2));
+        Assert.False(unconfirmed.IsShutdownConfirmed);
+
+        // 回读证实关闭后再断线或过期，关断仍保持已确认。
+        var confirmed = state.Apply(Sample(0, true)).Request(Target(false), At(1))
+            .Apply(Sample(1.5, false)).Apply(new ChannelLost(_id, At(3), "断线"));
+        Assert.Equal(ChannelPhase.Lost, Phase(confirmed, 3));
+        Assert.True(confirmed.IsShutdownConfirmed);
+
+        // 重新请求打开后，关断确认失效。
+        Assert.False(confirmed.Request(Target(true), At(4)).IsShutdownConfirmed);
+    }
 }

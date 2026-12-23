@@ -2,35 +2,44 @@ namespace SpiritualPivot.Kernel.Channels;
 
 public enum ChannelPhase
 {
-    /// <summary>还没有收到过数据。</summary>
+    /// <summary>尚未收到过数据。</summary>
     Unknown,
 
-    /// <summary>输出关闭，或设备没有输出开关。</summary>
+    /// <summary>输出关闭，或设备无输出开关。</summary>
     Idle,
 
     /// <summary>目标已下达，等待回读证实。</summary>
     Pending,
 
-    /// <summary>回读证实输出已打开。设定值是否到位由业务规则另行判断。</summary>
+    /// <summary>回读证实输出已打开。</summary>
     Running,
 
-    /// <summary>超过等待时间，回读仍与目标不一致。</summary>
+    /// <summary>超时后回读仍与目标不一致。</summary>
     Mismatch,
 
     /// <summary>当前目标被拒绝。</summary>
     Rejected,
 
-    /// <summary>收发失败或数据过期，实际状态未知。</summary>
+    /// <summary>收发失败或数据过期，状态未知。</summary>
     Lost
 }
 
-/// <summary>一个通道的目标与回读。纯内存，不读时钟，不涉及 IO。</summary>
+/// <summary>单通道目标与回读状态。</summary>
 public sealed record ChannelState(Guid ChannelId)
 {
     public ChannelTarget? Target { get; private init; }
     public DateTimeOffset TargetAt { get; private init; }
     public ChannelReport? Last { get; private init; }
+    public ChannelSample? LastSample { get; private init; }
     public ChannelRejected? Rejection { get; private init; }
+
+    /// <summary>断线前是否已由回读证实输出关闭。</summary>
+    public bool IsShutdownConfirmed => Target switch
+    {
+        { OutputOn: true } => false,
+        { OutputOn: false } => LastSample is { OutputOn: false } s && s.At > TargetAt,
+        null => LastSample is { OutputOn: false or null }
+    };
 
     public ChannelState Request(ChannelTarget target, DateTimeOffset now)
     {
@@ -43,10 +52,13 @@ public sealed record ChannelState(Guid ChannelId)
         if (report.ChannelId != ChannelId) throw new ArgumentException("报告不属于该通道。", nameof(report));
         if (report is ChannelRejected rejection)
             return rejection.At < TargetAt ? this : this with { Rejection = rejection };
-        return Last is { } last && report.At < last.At ? this : this with { Last = report };
+        if (Last is { } last && report.At < last.At) return this;
+        return report is ChannelSample sample
+            ? this with { Last = sample, LastSample = sample }
+            : this with { Last = report };
     }
 
-    /// <summary>只有目标下达之后的回读才能证明目标已生效。过期即失联，不沿用旧值。</summary>
+    /// <summary>按目标下达后的最新有效回读推导阶段。</summary>
     public ChannelPhase GetPhase(DateTimeOffset now, TimeSpan staleAfter, TimeSpan settleWithin)
     {
         if (Last is null) return ChannelPhase.Unknown;
