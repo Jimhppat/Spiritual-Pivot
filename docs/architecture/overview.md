@@ -1,0 +1,58 @@
+# Spiritual Pivot 架构
+
+## 1. 核心是什么
+
+核心（`SpiritualPivot.Kernel`）相当于电脑的 CPU。
+
+CPU 不管外面插的是哪种电源、PLC、串口还是数据库，只规定数据结构和业务规则，谁按接口接进来，就能和它协作。Spiritual Pivot 的核心也一样：**不碰文件、网络、线程、硬件地址和界面，只管领域模型和状态计算。**
+
+## 2. 分层与依赖方向
+
+```mermaid
+flowchart LR
+    Desktop["Desktop (Avalonia 桌面界面 / 日志 / 组装)"]
+    Persistence["Persistence (SQLite + JSON 持久化)"]
+    Communication["Communication (串口 / TCP 字节管道)"]
+    Drivers["Drivers (Modbus RTU / 寄存器探测 / 驱动)"]
+    Application["Application (编辑 / 扫码 / 监控 / 连接 / 总线调度 / 仿真)"]
+    Kernel["Kernel (纯领域内核：拓扑 / 控制组 / 通道 / 扫码)"]
+
+    Desktop --> Application
+    Desktop --> Persistence
+    Desktop --> Communication
+    Desktop --> Drivers
+    Persistence --> Application
+    Persistence --> Kernel
+    Communication --> Application
+    Drivers --> Application
+    Application --> Kernel
+```
+
+三条铁律：
+1. **`Kernel` 零外部依赖**：只用基础库数据类型，不碰 `System.IO`、`System.Net`、`System.Threading` 和原生 DLL（由 `KernelBoundaryTests` 自动检查）。
+2. **适配器互不依赖**：`Persistence`、`Communication`、`Drivers` 各自向 `Application` 靠拢，彼此不引用，统一在 `Desktop` 组装。
+3. **换硬件或换界面不改内核**：新增设备只需加驱动，不改 `Kernel` 和 `BusWorker`。
+
+## 3. 当前模块与进度
+
+| 模块 | 文档 | 当前进度 |
+|---|---|---|
+| 物理拓扑、控制组与逻辑通道 | [docs/modules/topology.md](../modules/topology.md) | 最高六层可配拓扑（8 种组合）、控制组、逻辑通道、编辑器、SQLite/JSON 持久化与桌面端页面均已实现 |
+| 条码配置与深度优先扫码 | [docs/modules/scanning.md](../modules/scanning.md) | 0–64 条码配置、前序 DFS 扫码会话、按控制组扫码、实机/仿真分目录独立 SQLite 持久化与扫码页均已实现 |
+| 项目总线、模块与连接管理 | [docs/modules/connectivity.md](../modules/connectivity.md) | 串口/TCP 总线与模块（Easy302）持久化、单会话独占管道、`RegisterProbe` 读取测试与连接管理页已实现；待真机联调 |
+| 硬件接入、运行层与仿真 | [docs/modules/device-access.md](../modules/device-access.md) | 内核通道契约、驱动接口、`BusWorker`、`ChannelRuntime`、12V/10Ω 虚拟仿真与控制台启停已实现；**通道↔模块绑定、多总线装配与真实驱动待实现** |
+| 产品监控与自适应看板 | [docs/modules/monitoring.md](../modules/monitoring.md) | 柜体胶囊滑块、按物理顺序展平的自适应看板已实现；产品格当前为“空闲”占位，**实时工况显示待接入** |
+| 日志与故障诊断 | [docs/modules/logging.md](../modules/logging.md) | Serilog 按天滚动落盘、内存最近 1000 条缓冲、`TraceBridge`、`BusStateLogger` 与日志页均已实现 |
+| 桌面端 UI 视觉规范 | [docs/ui/visual-style.md](../ui/visual-style.md) | 工业新野兽派 v2.1 已定档，全项目主窗体、页面与对话框统一遵循 |
+
+## 4. 工程划分与技术栈
+
+- **技术栈**：`.NET 10`、`C# 14`、`Avalonia 12`、`Microsoft.Data.Sqlite` + `Dapper`、`System.IO.Ports`、`Serilog`、`xUnit`。
+- **代码目录**：
+  - `src/SpiritualPivot.Kernel`：纯领域内核
+  - `src/SpiritualPivot.Application`：应用编排、端口定义、连接管理、监控投影、总线调度与仿真
+  - `src/SpiritualPivot.Persistence`：项目 SQLite + `.positions.json`、扫码会话 SQLite、跨进程访问锁
+  - `src/SpiritualPivot.Communication`：串口与 TCP 传输适配
+  - `src/SpiritualPivot.Drivers`：Modbus RTU 帧编解码与 `RegisterProbe`
+  - `src/SpiritualPivot.Desktop`：Avalonia 桌面端与日志基础设施
+  - `tests/SpiritualPivot.Kernel.Tests`：全层单元测试与契约回归测试

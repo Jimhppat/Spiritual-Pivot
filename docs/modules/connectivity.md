@@ -1,0 +1,120 @@
+# 项目总线、模块与连接管理设计
+
+| 项 | 内容 |
+|---|---|
+| 状态 | 串口/TCP 总线与模块配置、持久化、单会话独占管道、`RegisterProbe` 读取测试与连接管理页已实现；待真机实测 |
+| 日期 | 2026-12-22 |
+| 技术栈 | .NET 10 / C# 14 / `System.IO.Ports` / TCP / SQLite |
+| 涉及工程 | `Application`、`Communication`、`Drivers`、`Persistence`、`Desktop` |
+
+---
+
+## 1. 模块定位与边界
+
+这个模块管理项目里的**物理总线（串口 / TCP）**、**挂在总线上的硬件模块**以及**连接生命周期与字节读写管道**。
+
+- **管什么**：总线参数配置与保存、手动连接/断开、打开前串口存在性检查、单连接独占读写管道（`IBytePipe`）、总线上的模块列表管理、只读 Modbus RTU 寄存器探测。
+- **不管什么**：后台自动重连、后台心跳探测、设备业务轮询和输出控制（业务轮询归 [硬件接入、运行层与仿真](device-access.md)）。
+
+```mermaid
+flowchart LR
+    UI["Desktop (连接管理页 / 读取测试弹窗)"]
+    Probe["Drivers (RegisterProbe / ModbusRtu)"]
+    Mgr["Application (ConnectionManager / BusDefinition / DeviceDefinition)"]
+    Transport["Communication (TransportFactory: 串口 / TCP)"]
+    Store["Persistence (ConnectionBuses / ConnectionDevices)"]
+
+    UI --> Mgr
+    UI --> Probe
+    Probe -->|IBytePipe| Mgr
+    Mgr -->|ITransportFactory| Transport
+    UI -->|经 TopologyEditor 保存| Store
+```
+
+---
+
+## 2. 总线配置与状态
+
+一条总线（`BusDefinition`）在项目中独立保存，不绑定特定物理节点或 `ChannelTwin`。
+
+| 传输方式 | 默认参数 | 说明 |
+|---|---|---|
+| 串口 | `9600`、`8N1`、无流控 | 端口手动填写；数据位 5–8；校验无/奇/偶；停止位 1/2；流控支持 XON/XOFF、RTS/CTS |
+| TCP | 无默认地址或端口 | 软件主动连接远端 IP，端口 `1..65535` |
+| 超时 | 连接 5000 / 读取 3000 / 写入 3000 ms | 按总线配置，作用于单次底层操作 |
+
+- 配置通过 `TopologyEditor` 编辑，与拓扑、通道、控制组共用保存与放弃流程；**草稿有未保存参数改动时禁止连接**。
+- 在线时允许改名；修改端点、超时或删除总线前必须先断开。
+- 仿真模式下停用 `ConnectionManager`，界面显示“仿真时停用”（详见 [device-access.md](device-access.md)）。
+
+---
+
+## 3. 总线上的模块（`DeviceDefinition`）
+
+在“连接管理”页左侧选中总线，右侧管理挂在该总线上的模块。能否共用总线由型号（`DeviceModel.All`）决定：
+
+| 型号类型 | 从站号 | 单总线数量限制 |
+|---|---|---|
+| 有从站号（`MaxStation != null`） | 必填，`1..MaxStation`，同总线不可重复 | 多个；支持一次批量新增连续从站号 |
+| 无从站号（`MaxStation == null`） | 不填 | 仅 1 个，独占总线 |
+
+- 目前已登记型号：**汇川 Easy302**（从站号 `1..247`）。
+- 批量新增时在名称后自动拼接从站号（如“电源-02”）；任一从站号或名称冲突则整批拒绝。
+- 模块名称在同一总线内唯一；删除总线时连同挂在上面的模块一并删除。
+- “串口已打开”或“TCP 已连接”不代表模块在线有应答，程序当前不会自动轮询模块，需通过下方读取测试确认。
+
+---
+
+## 4. 读取测试（`RegisterProbe`）
+
+选中模块后点“读取测试”，可向指定从站发送一次只读 Modbus RTU 功能码 3 请求，用来核对接线、串口参数与从站号（不写任何寄存器，不要求 PLC 运行专用程序）：
+
+- 范围：单次最多 `125` 个寄存器，`D0..D7999` 对应保持寄存器 `0..7999`。
+- 行为：总线参数须先保存；未连接时临时打开读完关闭，已连接时读完恢复连接；总线正被占用或处于仿真时不可测试；关闭窗口立即取消等待。
+- 结果：显示有符号 16 位值与十六进制原值，原始收发字节自动记入“连接”日志。
+
+| 结果提示 | 排查方向 |
+|---|---|
+| 已应答 | 线路已通，与 PLC 编程软件核对数值确认寄存器地址 |
+| 没有应答 | 未收到任何字节：检查接线、从站号、PLC 是否处于 RUN、串口是否设为 Modbus-RTU 从站 |
+| 收到了数据，但不是有效的应答 | 有信号但帧不对：检查波特率、数据位、校验和停止位 |
+| 有应答，但拒绝读取这个地址 | 线路已通，更换寄存器地址重试 |
+
+---
+
+## 5. 管道契约、故障与日志
+
+```csharp
+await using var manager = new ConnectionManager(new TransportFactory(), project.GetBuses());
+var result = await manager.TryConnectAsync(busId, cancellationToken);
+if (!result.Success) return;
+await using var pipe = manager.Acquire(busId);
+int received = await pipe.ReadAsync(buffer, cancellationToken);
+```
+
+- **打开前预检查**：Windows 串口适配器先查询系统现有 COM 口；目标串口不存在时直接返回 `PortNotFound` 并列出可用串口，不调用 `SerialPort.Open()`。
+- **单会话独占**：一次连接只授予一个 `IBytePipe`；允许同时进行 1 次读和 1 次写，多个写请求串行排队，重复获取管道或并发读会被拒绝。
+- **读写边界**：
+  - 读返回本次实际收到的字节数，半帧/粘包/CRC 校验归协议层；空闲读超时抛 `TimeoutException`（不据此判设备离线）；TCP 对端有序关闭返回 `EndOfStreamException`。
+  - 写入排队时取消不发送；已进入底层后失败或超时抛 `BusWriteException`（数据可能已发出），管理器回收连接且不自动重发。
+- **释放与隔离**：释放管道即断开本次连接；切换项目、切仿真或退出时先撤销管道并等释放完成，失败或超时将阻止切换；重连后旧管道无法操作新连接。
+- **日志分级**：`BusStateLogger` 将打开失败记为**警告**，已连接后的意外断线或释放失败记为**错误**并保留原始堆栈（详见 [logging.md](logging.md)）。
+
+---
+
+## 6. 持久化
+
+- 项目 SQLite 中的可选表 `ConnectionBuses` 在首次提交非空总线列表时创建，`ConnectionDevices` 在首次保存模块时创建，两者在同一个事务内提交。
+- 无这两张表的旧项目分别按空列表读取；整树重写和删除物理节点均保留总线与模块。
+- 型号不受支持或从站号无效的项目禁止打开；所有在线状态、占用与在途字节均只存在于内存。
+
+---
+
+## 7. 当前限制与验证
+
+- Easy302 的 D 寄存器与 Modbus 地址映射依据厂商手册 6.5 节，尚未在真实 PLC 上实测。
+- 串口拔插、真实线路参数与硬件响应需在真机上补充验证。
+
+```powershell
+dotnet test tests/SpiritualPivot.Kernel.Tests/SpiritualPivot.Kernel.Tests.csproj --filter "FullyQualifiedName~BusProjectTests|FullyQualifiedName~BusDeviceTests|FullyQualifiedName~RegisterProbeTests|FullyQualifiedName~ConnectionManagerTests"
+```
