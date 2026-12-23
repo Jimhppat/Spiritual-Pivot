@@ -3,12 +3,8 @@ using SpiritualPivot.Application.Devices;
 
 namespace SpiritualPivot.Drivers;
 
-/// <summary>一次下发的结果与原始报文。</summary>
-/// <param name="IsConfirmed">读回的值与下发的一致。</param>
-public sealed record PointWriteResult(bool IsConfirmed, string Message, byte[] Sent, byte[] Received);
-
 /// <summary>按点位表写入 PLC 并读回核对，不自动重发。</summary>
-public static class PointWriter
+internal static class PointWriter
 {
     private static readonly TimeSpan Quiet = TimeSpan.FromMilliseconds(100);
     private static readonly TimeSpan RecoveryLimit = TimeSpan.FromSeconds(2);
@@ -16,8 +12,6 @@ public static class PointWriter
     // 排队太久的命令不再执行，避免设备过一会儿突然动作。
     private static readonly TimeSpan TurnLimit = TimeSpan.FromSeconds(5);
 
-    /// <summary>开始发送后不能取消，否则不知道有没有执行。</summary>
-    /// <exception cref="InvalidOperationException">没有下发，如总线没有打开。</exception>
     public static async Task<PointWriteResult> WriteAsync(
         IBusCommunicationService service, DriverLibrary drivers, DeviceDefinition device, PlcPoint point, PointPreset command)
     {

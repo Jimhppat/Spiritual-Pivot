@@ -2,7 +2,6 @@ using Serilog.Events;
 using SpiritualPivot.Application.BlackBox;
 using SpiritualPivot.Application.Devices;
 using SpiritualPivot.Desktop.Logging;
-using SpiritualPivot.Drivers;
 using SpiritualPivot.Kernel.BlackBox;
 
 namespace SpiritualPivot.Desktop.ViewModels;
@@ -15,7 +14,7 @@ internal sealed class PointSender(ConnectionPageViewModel connections)
     {
         var target = $"{point.Address}“{point.Name}”下发“{command.Name}”（{command.Value}）";
         PointWriteResult result;
-        try { result = await PointWriter.WriteAsync(connections.ServiceFor(device), connections.Drivers, device, point, command); }
+        try { result = await connections.PointsFor(device).WriteAsync(device, point, command); }
         catch (InvalidOperationException ex)
         {
             result = new(false, ex is ObjectDisposedException ? "没有下发，总线已断开。" : ex.Message, [], []);

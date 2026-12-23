@@ -1,7 +1,6 @@
 using Avalonia.Threading;
 using SpiritualPivot.Application.Devices;
 using SpiritualPivot.Desktop.Logging;
-using SpiritualPivot.Drivers;
 
 namespace SpiritualPivot.Desktop.ViewModels;
 
@@ -51,15 +50,15 @@ internal sealed class PointMonitor(ConnectionPageViewModel connections)
 
     private Task<string?> ReadAsync(DeviceDefinition device, IReadOnlyList<PointItem> items, CancellationToken cancellationToken)
     {
-        var service = connections.ServiceFor(device);
+        var access = connections.PointsFor(device);
         var rows = items.ToDictionary(item => item.Point);
         _items = items;
-        return PointReader.ReadAsync(service, connections.Drivers, device, [.. rows.Keys], texts =>
+        return access.ReadAsync(device, [.. rows.Keys], samples =>
         {
             Dispatcher.UIThread.Post(() =>
             {
                 if (cancellationToken.IsCancellationRequested) return;
-                foreach (var (point, text) in texts) rows[point].Value = text;
+                foreach (var sample in samples) rows[sample.Point].Value = sample.Text;
             });
             return ReferenceEquals(_items, items);
         }, cancellationToken);
