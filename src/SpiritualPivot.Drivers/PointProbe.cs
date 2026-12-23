@@ -80,7 +80,8 @@ public static class PointProbe
             throw new ArgumentException($"点位应在 {area.Name}0 至 {area.Name}{area.Count - 1} 之间，一次最多读 {MaxCount} 个。");
     }
 
-    private sealed class Recorder(IBytePipe pipe) : IByteChannel
+    /// <summary>记下原始收发字节，供日志排查。</summary>
+    internal sealed class Recorder(IBytePipe pipe) : IByteChannel
     {
         public readonly List<byte> Sent = [];
         public readonly List<byte> Received = [];

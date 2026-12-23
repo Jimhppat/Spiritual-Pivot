@@ -43,11 +43,14 @@ internal static class TestDevices
         public async ValueTask<bool[]> ReadBitsAsync(string area, int start, int count, CancellationToken cancellationToken) =>
             [.. (await ReadWordsAsync(area, start, count, cancellationToken)).Select(value => value != 0)];
 
-        public ValueTask WriteWordsAsync(string area, int start, IReadOnlyList<ushort> values, CancellationToken cancellationToken) =>
-            throw new NotSupportedException();
+        public async ValueTask WriteWordsAsync(string area, int start, IReadOnlyList<ushort> values, CancellationToken cancellationToken)
+        {
+            try { await modbus.WriteAsync((ushort)start, values.Single(), cancellationToken); }
+            catch (Application.Devices.DeviceRejectedException ex) { throw new DeviceLibrary.DeviceRejectedException(ex.Message); }
+        }
 
         public ValueTask WriteBitsAsync(string area, int start, IReadOnlyList<bool> values, CancellationToken cancellationToken) =>
-            throw new NotSupportedException();
+            WriteWordsAsync(area, start, [(ushort)(values.Single() ? 1 : 0)], cancellationToken);
     }
 
     private sealed class Pipe(IByteChannel channel) : IBytePipe

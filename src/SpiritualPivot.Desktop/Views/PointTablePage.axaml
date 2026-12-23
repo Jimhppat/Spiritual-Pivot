@@ -17,6 +17,16 @@
       <Setter Property="Background" Value="{StaticResource SignalBrush}" />
       <Setter Property="BorderBrush" Value="{StaticResource InkBrush}" />
     </Style>
+    <Style Selector="MenuFlyoutPresenter, FlyoutPresenter">
+      <Setter Property="CornerRadius" Value="0" />
+      <Setter Property="Background" Value="{StaticResource SurfaceBrush}" />
+      <Setter Property="BorderBrush" Value="{StaticResource InkBrush}" />
+      <Setter Property="BorderThickness" Value="2" />
+      <Setter Property="Padding" Value="0" />
+    </Style>
+    <Style Selector="MenuItem:selected /template/ Border#PART_LayoutRoot">
+      <Setter Property="Background" Value="{StaticResource AcidBrush}" />
+    </Style>
   </ContentPage.Styles>
   <Grid RowDefinitions="Auto,*">
     <Border IsVisible="{Binding HasProject}" Background="{StaticResource DeckBrush}"
@@ -104,60 +114,73 @@
           </ScrollViewer>
         </Border>
 
-        <Border Grid.Row="2" IsVisible="{Binding HasItems}" Background="{StaticResource InkBrush}" Padding="14,7">
-          <Grid ColumnDefinitions="74,2*,108,68,96,3*" ColumnSpacing="12">
-            <Grid.Styles>
-              <Style Selector="TextBlock">
-                <Setter Property="Foreground" Value="{StaticResource SurfaceBrush}" />
-                <Setter Property="FontWeight" Value="Bold" />
-              </Style>
-            </Grid.Styles>
-            <TextBlock Text="点位" />
-            <TextBlock Grid.Column="1" Text="名称" />
-            <TextBlock Grid.Column="2" Text="数据类型" />
-            <TextBlock Grid.Column="3" Text="倍数" />
-            <TextBlock Grid.Column="4" Text="实际值" />
-            <TextBlock Grid.Column="5" Text="说明" />
-          </Grid>
-        </Border>
-
-        <ListBox x:Name="PointList" Grid.Row="3" ItemsSource="{Binding Items}" IsVisible="{Binding HasItems}"
-                 SelectedItem="{Binding SelectedItem, Mode=TwoWay}" SelectionMode="Multiple"
-                 SelectionChanged="OnSelectionChanged" DoubleTapped="OnPointDoubleTapped"
-                 Background="Transparent" Padding="0" AutomationProperties.Name="点位"
-                 ScrollViewer.HorizontalScrollBarVisibility="Disabled">
-          <ListBox.Styles>
-            <Style Selector="ListBoxItem">
-              <Setter Property="Padding" Value="14,7" />
-              <Setter Property="BorderThickness" Value="0,0,0,1" />
-              <Setter Property="BorderBrush" Value="{StaticResource SubtleDividerBrush}" />
-            </Style>
-          </ListBox.Styles>
-          <ListBox.ItemTemplate>
-            <DataTemplate x:DataType="vm:PointItem">
-              <Grid ColumnDefinitions="74,2*,108,68,96,3*" ColumnSpacing="12" Background="Transparent">
+        <!-- 窗口较窄时横向滚动，各列不会挤在一起。 -->
+        <ScrollViewer Grid.Row="2" Grid.RowSpan="2" IsVisible="{Binding HasItems}"
+                      HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled"
+                      SizeChanged="OnTableSizeChanged">
+          <Grid x:Name="Table" RowDefinitions="Auto,*">
+            <Border Background="{StaticResource InkBrush}" Padding="14,7">
+              <Grid ColumnDefinitions="74,3*,108,68,96,64,4*,3*" ColumnSpacing="12">
                 <Grid.Styles>
                   <Style Selector="TextBlock">
-                    <Setter Property="Foreground" Value="{StaticResource InkBrush}" />
-                    <Setter Property="TextTrimming" Value="CharacterEllipsis" />
-                    <Setter Property="MaxLines" Value="1" />
+                    <Setter Property="Foreground" Value="{StaticResource SurfaceBrush}" />
+                    <Setter Property="FontWeight" Value="Bold" />
                   </Style>
                 </Grid.Styles>
-                <TextBlock Text="{Binding Address}" FontFamily="Consolas" FontWeight="Bold" />
-                <TextBlock Grid.Column="1" Text="{Binding Name}" FontWeight="Bold" ToolTip.Tip="{Binding Name}" />
-                <TextBlock Grid.Column="2" Text="{Binding Type}" />
-                <TextBlock Grid.Column="3" Text="{Binding Scale}" IsVisible="{Binding !CanScale}" />
-                <TextBox Grid.Column="3" Text="{Binding Scale, Mode=OneWay}" IsVisible="{Binding CanScale}"
-                         MinHeight="0" Height="26" Margin="0,-4" Padding="6,0" VerticalContentAlignment="Center"
-                         GotFocus="OnScaleGotFocus" LostFocus="OnScaleLostFocus" TextChanged="OnScaleTextChanged"
-                         KeyDown="OnScaleKeyDown" AutomationProperties.Name="倍数" />
-                <TextBlock Grid.Column="4" Text="{Binding Value}" FontFamily="Consolas" FontWeight="Bold"
-                           ToolTip.Tip="{Binding ValueTip}" />
-                <TextBlock Grid.Column="5" Text="{Binding Note}" ToolTip.Tip="{Binding Note}" />
+                <TextBlock Text="点位" />
+                <TextBlock Grid.Column="1" Text="名称" />
+                <TextBlock Grid.Column="2" Text="数据类型" />
+                <TextBlock Grid.Column="3" Text="倍数" />
+                <TextBlock Grid.Column="4" Text="实际值" />
+                <TextBlock Grid.Column="5" Text="下发" IsVisible="{Binding IsWritable}" />
+                <TextBlock Grid.Column="6" Text="点表" />
+                <TextBlock Grid.Column="7" Text="说明" />
               </Grid>
-            </DataTemplate>
-          </ListBox.ItemTemplate>
-        </ListBox>
+            </Border>
+
+            <ListBox x:Name="PointList" Grid.Row="1" ItemsSource="{Binding Items}"
+                     SelectedItem="{Binding SelectedItem, Mode=TwoWay}" SelectionMode="Multiple"
+                     SelectionChanged="OnSelectionChanged" DoubleTapped="OnPointDoubleTapped"
+                     Background="Transparent" Padding="0" AutomationProperties.Name="点位"
+                     ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+              <ListBox.Styles>
+                <Style Selector="ListBoxItem">
+                  <Setter Property="Padding" Value="14,7" />
+                  <Setter Property="BorderThickness" Value="0,0,0,1" />
+                  <Setter Property="BorderBrush" Value="{StaticResource SubtleDividerBrush}" />
+                </Style>
+              </ListBox.Styles>
+              <ListBox.ItemTemplate>
+                <DataTemplate x:DataType="vm:PointItem">
+                  <Grid ColumnDefinitions="74,3*,108,68,96,64,4*,3*" ColumnSpacing="12" Background="Transparent">
+                    <Grid.Styles>
+                      <Style Selector="TextBlock">
+                        <Setter Property="Foreground" Value="{StaticResource InkBrush}" />
+                        <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+                        <Setter Property="MaxLines" Value="1" />
+                      </Style>
+                    </Grid.Styles>
+                    <TextBlock Text="{Binding Address}" FontFamily="Consolas" FontWeight="Bold" />
+                    <TextBlock Grid.Column="1" Text="{Binding Name}" FontWeight="Bold" ToolTip.Tip="{Binding Name}" />
+                    <TextBlock Grid.Column="2" Text="{Binding Type}" />
+                    <TextBlock Grid.Column="3" Text="{Binding Scale}" IsVisible="{Binding !CanScale}" />
+                    <TextBox Grid.Column="3" Text="{Binding Scale, Mode=OneWay}" IsVisible="{Binding CanScale}"
+                             MinHeight="0" Height="26" Margin="0,-4" Padding="6,0" VerticalContentAlignment="Center"
+                             GotFocus="OnScaleGotFocus" LostFocus="OnScaleLostFocus" TextChanged="OnScaleTextChanged"
+                             KeyDown="OnScaleKeyDown" AutomationProperties.Name="倍数" />
+                    <TextBlock Grid.Column="4" Text="{Binding Value}" FontWeight="Bold"
+                               ToolTip.Tip="{Binding ValueTip}" />
+                    <Button Grid.Column="5" Classes="projectAction" Content="下发" IsVisible="{Binding CanSend}" IsEnabled="{Binding IsIdle}"
+                            MinWidth="0" MinHeight="0" Height="26" Margin="0,-4" Padding="10,0" HorizontalAlignment="Left"
+                            Click="OnSendClick" />
+                    <TextBlock Grid.Column="6" Text="{Binding Presets}" ToolTip.Tip="{Binding Presets}" />
+                    <TextBlock Grid.Column="7" Text="{Binding Note}" ToolTip.Tip="{Binding Note}" />
+                  </Grid>
+                </DataTemplate>
+              </ListBox.ItemTemplate>
+            </ListBox>
+          </Grid>
+        </ScrollViewer>
         <TextBlock Grid.Row="3" Text="{Binding EmptyPoints}" IsVisible="{Binding !HasItems}" FontWeight="Bold"
                    HorizontalAlignment="Center" VerticalAlignment="Center" />
       </Grid>

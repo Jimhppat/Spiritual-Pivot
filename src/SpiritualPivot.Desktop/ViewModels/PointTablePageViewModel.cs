@@ -15,13 +15,15 @@ public sealed class PointTablePageViewModel : INotifyPropertyChanged
     private readonly TopologyPageViewModel _topology;
     private readonly Func<DriverLibrary> _drivers;
     private readonly PointMonitor _monitor;
+    private readonly PointSender _sender;
     private IReadOnlyList<PointItem> _selection = [];
     private Guid _deviceId;
     private bool _readOnly;
 
     internal PointTablePageViewModel(TopologyPageViewModel topology, ConnectionPageViewModel connections)
     {
-        (_topology, _drivers, _monitor) = (topology, () => connections.Drivers, new PointMonitor(connections));
+        (_topology, _drivers) = (topology, () => connections.Drivers);
+        (_monitor, _sender) = (new PointMonitor(connections), new PointSender(connections));
         topology.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName is nameof(TopologyPageViewModel.IsBusy) or nameof(TopologyPageViewModel.CanSave)) Notify(e.PropertyName);
@@ -63,10 +65,12 @@ public sealed class PointTablePageViewModel : INotifyPropertyChanged
         {
             if (value == TableIndex || value is not (0 or 1)) return;
             _readOnly = value == 1;
-            Notify(nameof(TableIndex));
+            Notify(nameof(TableIndex), nameof(IsWritable));
             ShowPoints(null);
         }
     }
+
+    public bool IsWritable => !_readOnly;
 
     public PointDeviceItem? SelectedDevice
     {
@@ -171,6 +175,22 @@ public sealed class PointTablePageViewModel : INotifyPropertyChanged
         if (!PointTable.TryParseScale(text, out _))
             Report($"{item.Address} 的倍数“{text}”不对，应为大于 0 的数字，已恢复为 {item.Scale}", []);
         item.RefreshScale();
+    }
+
+    /// <summary>立即下发，不再确认。</summary>
+    /// <returns>没有成功的原因，成功时为空。</returns>
+    internal async Task<string?> SendAsync(PointItem item, PointPreset command)
+    {
+        if (IsBusy || !item.CanSend || !item.IsIdle) return null;
+        var (_, device) = Context();
+        item.IsIdle = false;
+        try
+        {
+            var (confirmed, text) = await _sender.SendAsync(device.Device, item.Point, command);
+            Report(text, []);
+            return confirmed ? null : text;
+        }
+        finally { item.IsIdle = true; }
     }
 
     internal void StopReading() => _monitor.Stop();

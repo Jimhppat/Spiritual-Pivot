@@ -71,6 +71,16 @@ public sealed class PointReaderTests : IAsyncDisposable
         Assert.Equal(expected, PointReading.TextOf(point, [.. raw.Select(value => (ushort)value)]));
     }
 
+    [Theory]
+    [InlineData(PointType.UInt16, "0=关闭;1=110V;3=380V", 3, "380V")]
+    [InlineData(PointType.UInt16, "0=关闭;1=110V", 3, "3（未定义）")]
+    [InlineData(PointType.Int16, "-1=故障", 0xFFFF, "故障")]
+    [InlineData(PointType.UInt16, "65535=全开", 0xFFFF, "全开")]
+    [InlineData(PointType.Bit, "0=停止;1=启动", 1, "启动")]
+    [InlineData(PointType.Bit, "1=启动", 0, "0（未定义）")]
+    public void PresetName_ReplacesTheNumber(PointType type, string presets, int raw, string expected) =>
+        Assert.Equal(expected, PointReading.TextOf(Point("D", 0, type) with { Presets = presets }, [(ushort)raw]));
+
     [Fact]
     public async Task OpenBus_ReadsEachPointFromItsOwnNumber()
     {

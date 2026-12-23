@@ -1,0 +1,212 @@
+using System.Collections.Concurrent;
+using System.Net;
+using System.Net.Sockets;
+using SpiritualPivot.Application.Connections;
+using SpiritualPivot.Application.Devices;
+using SpiritualPivot.Communication;
+using SpiritualPivot.Drivers;
+using Xunit;
+
+namespace SpiritualPivot.Kernel.Tests;
+
+/// <summary>下发经本机 TCP 走真实连接，对端是会记住写入值的虚拟从站。</summary>
+public sealed class PointWriterTests : IAsyncDisposable
+{
+    private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
+    private readonly ConcurrentDictionary<int, ushort> _memory = new();
+    private readonly ConcurrentQueue<byte[]> _requests = new();
+    private readonly BusDefinition _bus;
+    private readonly DeviceDefinition _plc;
+    private readonly PlcPoint _voltage;
+    private readonly BusCommunicationService _service;
+    // 返回应答，为空表示不应答；默认写入并回显。
+    private volatile Func<byte[], byte[]?>? _onWrite;
+    private volatile bool _muteReads;
+
+    public PointWriterTests()
+    {
+        _listener.Start();
+        _ = ServeAsync();
+        _bus = new BusDefinition(Guid.CreateVersion7(), "485",
+            new TcpClientEndpoint("127.0.0.1", ((IPEndPoint)_listener.LocalEndpoint).Port), new BusTimeouts(1000, 250, 1000));
+        _plc = DeviceDefinition.CreateMany(_bus.Id, TestDevices.Easy302, "PLC", station: 7, count: 1)[0];
+        _voltage = new(_plc.Id, "D", 500, "输入电压", PointType.UInt16, true, "", 1, "0=关闭;1=110V;2=220V;3=380V");
+        _service = new BusCommunicationService(new TransportFactory(), [_bus], [], TestDevices.PingAsync, TimeSpan.FromMilliseconds(30));
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await _service.DisposeAsync();
+        _listener.Stop();
+    }
+
+    [Fact]
+    public async Task Preset_IsWrittenOnce_AndReadBack()
+    {
+        await _service.ConnectAllAsync();
+        var result = await SendAsync(_voltage, "380V");
+        Assert.True(result.IsConfirmed, result.Message);
+        Assert.Equal(3, _memory[500]);
+        Assert.Equal([ModbusRtu.Seal([7, 6, 1, 244, 0, 3]), ModbusRtu.Seal([7, 3, 1, 244, 0, 1])], _requests);
+        Assert.Equal(_requests.First(), result.Sent);
+    }
+
+    [Theory]
+    [InlineData("D", PointType.Int16, "-1=反转;0=停", "反转", 0xFFFF)]
+    [InlineData("D", PointType.UInt16, "65535=全开", "全开", 0xFFFF)]
+    [InlineData("M", PointType.Bit, "0=停止;1=启动", "启动", 1)]
+    [InlineData("M", PointType.Bit, "0=停止;1=启动", "停止", 0)]
+    public async Task EachType_WritesTheRawValue(string area, PointType type, string presets, string choice, int expected)
+    {
+        await _service.ConnectAllAsync();
+        _memory[20] = 9;
+        var result = await SendAsync(new(_plc.Id, area, 20, "名", type, true, "", 1, presets), choice);
+        Assert.True(result.IsConfirmed, result.Message);
+        Assert.Equal(expected, _memory[20]);
+    }
+
+    [Theory]
+    [InlineData(PointType.Int16, "0.1", "25", 250, "25.0")]
+    [InlineData(PointType.Int16, "0.1", " -5.5 ", -55, "-5.5")]
+    [InlineData(PointType.Int16, "0.1", "3276.7", 32767, "3276.7")]
+    [InlineData(PointType.UInt16, "1", "65535", 65535, "65535")]
+    [InlineData(PointType.UInt16, "2.5", "7.5", 3, "7.5")]
+    [InlineData(PointType.Int16, "0.1", "25.04", 250, "25.0")]
+    [InlineData(PointType.Int16, "0.1", "25.05", 251, "25.1")]
+    [InlineData(PointType.Int16, "0.1", "3276.8", null, "-3276.8 至 3276.7")]
+    [InlineData(PointType.UInt16, "1", "-1", null, "0 至 65535")]
+    [InlineData(PointType.Int16, "1", "", null, "应为")]
+    [InlineData(PointType.Int16, "1", "二十", null, "应为")]
+    [InlineData(PointType.Int16, "0.1", "79228162514264337593543950335", null, "应为")]
+    public void Number_IsDividedByTheScale_AndCheckedAgainstTheType(PointType type, string scale, string text, int? raw, string expected)
+    {
+        PlcPoint point = new(_plc.Id, "D", 1, "设定", type, true, "", decimal.Parse(scale, System.Globalization.CultureInfo.InvariantCulture));
+        Assert.Empty(PointControl.OptionsOf(point));
+        if (raw is { } value)
+        {
+            var command = PointControl.FromNumber(point, text);
+            Assert.Equal(new PointPreset(value, expected), command);
+            Assert.True(PointControl.Allows(point, command));
+        }
+        else Assert.Contains(expected, Assert.Throws<ArgumentException>(() => PointControl.FromNumber(point, text)).Message);
+    }
+
+    [Fact]
+    public async Task PointsWithoutPresets_SendNumbersAndSwitches_But32BitCannotSend()
+    {
+        await _service.ConnectAllAsync();
+        PlcPoint temperature = new(_plc.Id, "D", 502, "设定温度", PointType.Int16, true, "", 0.1m);
+        var result = await PointWriter.WriteAsync(_service, TestDevices.Drivers, _plc, temperature, PointControl.FromNumber(temperature, "-12.5"));
+        Assert.True(result.IsConfirmed, result.Message);
+        Assert.Equal(unchecked((ushort)-125), _memory[502]);
+
+        PlcPoint start = new(_plc.Id, "M", 10, "启动", PointType.Bit, true, "");
+        Assert.Equal(["ON", "OFF"], PointControl.OptionsOf(start).Select(option => option.Name));
+        result = await PointWriter.WriteAsync(_service, TestDevices.Drivers, _plc, start, PointControl.OptionsOf(start)[0]);
+        Assert.True(result.IsConfirmed, result.Message);
+        Assert.Equal(1, _memory[10]);
+
+        Assert.False(PointControl.Supports(temperature with { Type = PointType.Float }));
+        Assert.False(PointControl.Supports(temperature with { CanWrite = false }));
+        // 名称与数值对不上，说明不是按这份点位表换算的。
+        Assert.False(PointControl.Allows(temperature, new(250, "250")));
+    }
+
+    [Fact]
+    public async Task Failures_SayWhetherItTookEffect_AndNeverResend()
+    {
+        await _service.ConnectAllAsync();
+        _memory[500] = 1;
+        await Expect("拒绝了，没有执行", request => ModbusRtu.Seal([request[0], 0x86, 3]));
+        await Expect("已应答，但读回的是“110V”", request => request);
+        await Expect("没有正常应答，读回的是“110V”，没有生效", _ => null);
+        // 执行了但应答丢失，读回一致就算成功。
+        _onWrite = request => { Store(request); return null; };
+        var late = await SendAsync(_voltage, "220V");
+        Assert.True(late.IsConfirmed, late.Message);
+        Assert.Equal(4, _requests.Count(request => request[1] == 6));
+
+        _muteReads = true;
+        await Expect("不确定有没有执行", _ => null);
+        _onWrite = null;
+        Assert.Contains("已应答，但没有读回来", (await SendAsync(_voltage, "380V")).Message);
+        Assert.Equal(6, _requests.Count(request => request[1] == 6));
+
+        async Task Expect(string reason, Func<byte[], byte[]?> onWrite)
+        {
+            _onWrite = onWrite;
+            var result = await SendAsync(_voltage, "380V");
+            Assert.False(result.IsConfirmed);
+            Assert.Contains(reason, result.Message);
+        }
+    }
+
+    [Fact]
+    public async Task NothingIsSent_WhenTheBusIsClosedOrThePresetIsNotInTheTable()
+    {
+        Assert.Contains("总线没有打开", (await Assert.ThrowsAsync<InvalidOperationException>(() => SendAsync(_voltage, "380V"))).Message);
+        await _service.ConnectAllAsync();
+        await Refuse(_voltage, new(9, "未知"));
+        await Refuse(_voltage, new(3, "改名前"));
+        await Refuse(_voltage with { CanWrite = false }, new(3, "380V"));
+        await Refuse(_voltage with { Number = 8000 }, new(3, "380V"));
+        Assert.Empty(_requests);
+
+        Task Refuse(PlcPoint point, PointPreset preset) => Assert.ThrowsAsync<InvalidOperationException>(() =>
+            PointWriter.WriteAsync(_service, TestDevices.Drivers, _plc, point, preset));
+    }
+
+    [Fact]
+    public async Task BusyBus_GivesUp_InsteadOfActingLater()
+    {
+        await _service.ConnectAllAsync();
+        var release = new TaskCompletionSource<bool>();
+        var other = _service.RunExclusiveAsync(_bus.Id, _ => release.Task);
+        Assert.Contains("总线正忙，没有下发", (await Assert.ThrowsAsync<InvalidOperationException>(() => SendAsync(_voltage, "380V"))).Message);
+        release.SetResult(true);
+        await other;
+        await Task.Delay(100);
+        Assert.Empty(_requests);
+    }
+
+    private Task<PointWriteResult> SendAsync(PlcPoint point, string name) => PointWriter.WriteAsync(
+        _service, TestDevices.Drivers, _plc, point, PointPresets.Of(point).Single(preset => preset.Name == name));
+
+    private void Store(byte[] request) => _memory[request[2] << 8 | request[3]] = (ushort)(request[4] << 8 | request[5]);
+
+    private byte[]? Answer(byte[] request)
+    {
+        if (request[1] == 6)
+        {
+            if (_onWrite is { } custom) return custom(request);
+            Store(request);
+            return request;
+        }
+
+        if (_muteReads) return null;
+        var value = _memory.GetValueOrDefault(request[2] << 8 | request[3]);
+        return ModbusRtu.Seal([request[0], 3, 2, (byte)(value >> 8), (byte)value]);
+    }
+
+    private async Task ServeAsync()
+    {
+        TcpClient client;
+        try { client = await _listener.AcceptTcpClientAsync(); }
+        catch (Exception ex) when (ex is SocketException or ObjectDisposedException) { return; }
+        using (client)
+        {
+            client.NoDelay = true;
+            try
+            {
+                while (true)
+                {
+                    var request = new byte[8];
+                    await client.GetStream().ReadExactlyAsync(request);
+                    _requests.Enqueue(request);
+                    if (Answer(request) is { } reply) await client.GetStream().WriteAsync(reply);
+                }
+            }
+            catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
+        }
+    }
+}

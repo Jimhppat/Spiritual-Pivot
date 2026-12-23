@@ -15,8 +15,9 @@ public static class PointTableFile
     private const int TypeColumn = 3;
     private const int ScaleColumn = 4;
     private const int AccessColumn = 5;
+    private const int PresetColumn = 6;
     private static readonly (string Name, double Width)[] Columns =
-        [("点位", 12), ("名称", 32), ("数据类型", 18), ("倍数", 10), ("读写", 10), ("说明", 44)];
+        [("点位", 12), ("名称", 32), ("数据类型", 18), ("倍数", 10), ("读写", 10), ("点表", 36), ("说明", 44)];
 
     public static void Write(string path, IReadOnlyList<PlcPoint> points, IReadOnlyList<PointArea> areas)
     {
@@ -46,18 +47,18 @@ public static class PointTableFile
         using var book = Open(file);
         var sheet = book.Worksheets.FirstOrDefault(item => item.Name.Trim() == TableSheet) ?? book.Worksheets.First();
         var headers = sheet.Row(1).CellsUsed().ToLookup(cell => Text(cell), cell => cell.Address.ColumnNumber);
-        var missing = Columns.Where((column, i) => i != ScaleColumn - 1 && !headers.Contains(column.Name)).Select(column => column.Name).ToArray();
+        var missing = Columns.Where((column, i) => i is not (ScaleColumn - 1 or PresetColumn - 1) && !headers.Contains(column.Name)).Select(column => column.Name).ToArray();
         if (missing.Length > 0)
             throw new InvalidDataException($"工作表“{sheet.Name}”第 1 行缺少列：{string.Join("、", missing)}。请使用导出的模板填写。");
 
-        // 早期的表格没有倍数列，按不填处理。
+        // 早期的表格没有倍数和点表列，按不填处理。
         var columns = Columns.Select(column => headers[column.Name].FirstOrDefault()).ToArray();
         var rows = new List<PointRow>();
         foreach (var row in sheet.RowsUsed(XLCellsUsedOptions.Contents).Where(row => row.RowNumber() > 1))
         {
             var cells = columns.Select(column => column == 0 ? "" : Text(row.Cell(column))).ToArray();
             if (cells.All(text => text.Length == 0)) continue;
-            rows.Add(new PointRow(row.RowNumber(), cells[0], cells[1], cells[2], cells[4], cells[5], cells[3]));
+            rows.Add(new PointRow(row.RowNumber(), cells[0], cells[1], cells[2], cells[4], cells[6], cells[3], cells[5]));
         }
 
         return rows;
@@ -108,9 +109,9 @@ public static class PointTableFile
         for (var i = 0; i < points.Count; i++)
         {
             var point = points[i];
-            XLCellValue scale = point.Type == PointType.Bit ? Blank.Value : point.Scale;
+            XLCellValue scale = point.HasScale ? point.Scale : Blank.Value;
             XLCellValue[] cells =
-                [point.Address, point.Name, PointTable.TextOf(point.Type), scale, PointTable.AccessOf(point), point.Note];
+                [point.Address, point.Name, PointTable.TextOf(point.Type), scale, PointTable.AccessOf(point), point.Presets, point.Note];
             for (var column = 0; column < cells.Length; column++) sheet.Cell(i + 2, column + 1).Value = cells[column];
         }
     }
@@ -128,14 +129,16 @@ public static class PointTableFile
     {
         var range = $"可用 {area.Name}0 至 {area.Name}{area.Count - 1}";
         return area.IsBit
-            ? new[] { Example(area, 10, "启动", PointType.Bit, true, $"{range}，1 为启动") }
+            ? new[] { Example(area, 10, "启动", PointType.Bit, true, range, presets: "0=停止;1=启动") }
             :
             [
                 Example(area, 100, "输出电压", PointType.UInt16, false, $"{range}，单位 V，PLC 中的 300 表示 30 V", 0.1m),
-                Example(area, 102, "设定电流", PointType.Float, true, $"单位 A，占用 {area.Name}102 和 {area.Name}103")
+                Example(area, 102, "设定电流", PointType.Float, true, $"单位 A，占用 {area.Name}102 和 {area.Name}103"),
+                Example(area, 104, "输入电压", PointType.UInt16, true, "点表写 PLC 中的参数和名称，个数不限", presets: "0=关闭;1=110V;2=220V")
             ];
     })];
 
-    private static PlcPoint Example(PointArea area, int number, string name, PointType type, bool canWrite, string note, decimal scale = 1) =>
-        new(Guid.Empty, area.Name, number, name, type, canWrite, note, scale);
+    private static PlcPoint Example(PointArea area, int number, string name, PointType type, bool canWrite, string note, decimal scale = 1,
+        string presets = "") =>
+        new(Guid.Empty, area.Name, number, name, type, canWrite, note, scale, presets);
 }

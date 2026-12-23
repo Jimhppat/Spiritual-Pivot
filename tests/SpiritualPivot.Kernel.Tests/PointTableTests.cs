@@ -43,7 +43,8 @@ public sealed class PointTableTests : IDisposable
         book.Save();
         var examples = Import();
         Assert.Empty(examples.Errors);
-        Assert.Equal([("D100", 0.1m), ("D102", 1), ("M10", 1)], examples.Points.Select(point => (point.Address, point.Scale)));
+        Assert.Equal([("D100", 0.1m, ""), ("D102", 1, ""), ("D104", 1, "0=关闭;1=110V;2=220V"), ("M10", 1, "0=停止;1=启动")],
+            examples.Points.Select(point => (point.Address, point.Scale, point.Presets)));
     }
 
     [Fact]
@@ -113,6 +114,54 @@ public sealed class PointTableTests : IDisposable
         else Assert.Contains("倍数", Assert.Single(result.Errors));
     }
 
+    [Theory]
+    [InlineData("16位整数", " 0 = 关闭 ；1＝110V\n\n 2=220V; ", "0=关闭;1=110V;2=220V")]
+    [InlineData("16位整数", "10=低速;-25=反转;80=高速", "10=低速;-25=反转;80=高速")]
+    [InlineData("16位无符号整数", "65535=全开", "65535=全开")]
+    [InlineData("位", "1=启动;0=停止", "1=启动;0=停止")]
+    [InlineData("浮点", " ; ", "")]
+    [InlineData("16位整数", "关闭", null, "格式不对")]
+    [InlineData("16位整数", "1=", null, "格式不对")]
+    [InlineData("16位整数", "一=110V", null, "格式不对")]
+    [InlineData("16位整数", "0=关闭 1=110V", null, "格式不对")]
+    [InlineData("16位整数", "1=110V;1=220V", null, "参数 1 重复")]
+    [InlineData("16位整数", "1=110V;2=110V", null, "名称“110V”重复")]
+    [InlineData("16位整数", "40000=高", null, "-32768 至 32767")]
+    [InlineData("16位无符号整数", "-1=反转", null, "0 至 65535")]
+    [InlineData("位", "2=启动", null, "0 至 1")]
+    [InlineData("浮点", "1=开", null, "暂不支持点表")]
+    public void Presets_AcceptAnyValuesAndNames(string type, string text, string? expected, string? reason = null)
+    {
+        var result = PointTable.Parse(Plc, [new(3, type == "位" ? "M1" : "D1", "名", type, "读写", "", "", text)], Areas);
+        if (expected is not null) Assert.Equal(expected, Assert.Single(result.Points).Presets);
+        else Assert.Contains(reason!, Assert.Single(result.Errors));
+    }
+
+    [Fact]
+    public void PresetRows_BecomeOneText_AndIncompleteRowsAreNamed()
+    {
+        Assert.Equal("0=关闭;-3=反转", PointPresets.FromRows([(" 0 ", "关闭 "), (null, " "), ("-3", "反转")]));
+        Assert.Equal([("0", "关闭"), ("-3", "反转")], PointPresets.ToRows("0=关闭;-3=反转"));
+        Assert.Empty(PointPresets.ToRows(""));
+        Reject("第 2 行缺少参数名称", ("0", "关闭"), ("1", ""));
+        Reject("第 1 行缺少预设参数", ("", "关闭"));
+        Reject("第 1 行不能包含等号和分号", ("0", "关=闭"));
+        Reject("第 1 行不能包含等号和分号", ("0", "关；闭"));
+        Reject("至少填写一行", ("", null));
+        Reject("至少填写一行");
+
+        void Reject(string reason, params (string?, string?)[] rows) =>
+            Assert.Contains(reason, Assert.Throws<ArgumentException>(() => PointPresets.FromRows(rows)).Message);
+    }
+
+    [Fact]
+    public void Presets_AndScale_CannotBeCombined()
+    {
+        PointRow row = new(3, "D1", "名", "16位整数", "读写", "", "0.1", "0=关闭");
+        Assert.Contains("不用填倍数", Assert.Single(PointTable.Parse(Plc, [row], Areas).Errors));
+        Assert.Equal("", PointTable.ScaleOf(PointTable.ParseOne(Plc, row with { Scale = "1" }, Areas)));
+    }
+
     [Fact]
     public void Scale_InExcelMayBeANumberOrText_AndOldFilesHaveNoColumn()
     {
@@ -147,14 +196,17 @@ public sealed class PointTableTests : IDisposable
         var editor = new TopologyEditor(project);
         editor.ReplacePoints(first.Id, Sample(first.Id));
         editor.Save();
-        using (var db = Connect(project)) db.Execute("ALTER TABLE ConnectionPoints DROP COLUMN Scale");
+        using (var db = Connect(project))
+            db.Execute("ALTER TABLE ConnectionPoints DROP COLUMN Scale; ALTER TABLE ConnectionPoints DROP COLUMN Presets;");
 
         var old = TopologyProject.Open(project.DatabaseFilePath);
-        Assert.All(old.GetPoints(), point => Assert.Equal(1, point.Scale));
+        Assert.All(old.GetPoints(), point => Assert.Equal((1, ""), (point.Scale, point.Presets)));
         editor = new TopologyEditor(old);
         editor.UpdatePoint(old.GetPoints()[0], old.GetPoints()[0] with { Scale = 0.1m });
+        editor.UpdatePoint(old.GetPoints()[5], old.GetPoints()[5] with { Presets = "0=停" });
         editor.Save();
-        Assert.Equal([0.1m, 1, 1, 1, 1], TopologyProject.Open(project.DatabaseFilePath).GetPoints().Select(point => point.Scale));
+        Assert.Equal([(0.1m, ""), (1, ""), (1, ""), (1, ""), (1, ""), (1, "0=停")],
+            TopologyProject.Open(project.DatabaseFilePath).GetPoints().Select(point => (point.Scale, point.Presets)));
     }
 
     [Fact]
@@ -222,7 +274,7 @@ public sealed class PointTableTests : IDisposable
         // 改编号时可以占用自己原来的位置。
         var moved = table[1] with { Number = 99, Type = PointType.Int32, Name = "移动" };
         editor.UpdatePoint(table[1], moved);
-        editor.DeletePoints(first.Id, [table[0], table[4]]);
+        editor.DeletePoints(first.Id, [table[0], table[4], table[5]]);
         editor.Save();
 
         PlcPoint[] expected = [moved, inserted, table[2], table[3]];
@@ -269,7 +321,7 @@ public sealed class PointTableTests : IDisposable
         Assert.Equal("D98", Before(points[1]));
         // D102 前面是 D100 的浮点，没有空位。
         Assert.Equal("D105", Before(points[2]));
-        Assert.Equal("M99", Before(points[4]));
+        Assert.Equal("M99", Before(points[5]));
         PlcPoint first = new(Plc, "D", 0, "起点", PointType.Int16, false, "");
         Assert.Equal("D1", PointTable.AddressBefore([first], first, Areas));
 
@@ -314,6 +366,7 @@ public sealed class PointTableTests : IDisposable
     [InlineData("DELETE FROM ConnectionDevices", "所属的模块不存在")]
     [InlineData("UPDATE ConnectionPoints SET Scale='x' WHERE Position=0", "倍数“x”无法识别")]
     [InlineData("UPDATE ConnectionPoints SET Scale='0' WHERE Position=0", "倍数无效")]
+    [InlineData("UPDATE ConnectionPoints SET Presets='5=x' WHERE Position=5", "参数应为 0 至 1")]
     [InlineData("ALTER TABLE ConnectionPoints RENAME COLUMN Note TO Old", "点位表无效")]
     public void DamagedTables_AreRejectedOnOpen(string damage, string reason)
     {
@@ -330,7 +383,8 @@ public sealed class PointTableTests : IDisposable
     [
         new(device, "D", 200, "计数", PointType.Int16, false, ""), new(device, "D", 100, "电压", PointType.Float, false, "单位 V", 0.001m),
         new(device, "D", 102, "累计", PointType.Int32, true, "=1+1"), new(device, "D", 104, "状态字", PointType.UInt16, false, "多行\n说明", 12.5m),
-        new(device, "M", 100, "启动", PointType.Bit, true, "1 为启动")
+        new(device, "D", 110, "输入电压", PointType.Int16, true, "", 1, "-1=故障;0=关闭;80=220V"),
+        new(device, "M", 100, "启动", PointType.Bit, true, "1 为启动", 1, "1=启动")
     ];
 
     private PointTableResult Import() => PointTable.Parse(Plc, PointTableFile.Read(FilePath), Areas);

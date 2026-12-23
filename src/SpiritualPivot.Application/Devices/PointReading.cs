@@ -34,9 +34,16 @@ public static class PointReading
         return blocks;
     }
 
-    /// <summary>界面显示的实际值，已乘倍数。</summary>
+    /// <summary>界面显示的实际值，配置了点表时显示名称。</summary>
     /// <param name="raw">该点位的原始值，位点位为 0 或 1。</param>
-    public static string TextOf(PlcPoint point, ReadOnlySpan<ushort> raw) => point.Type switch
+    public static string TextOf(PlcPoint point, ReadOnlySpan<ushort> raw)
+    {
+        if (point.Presets.Length == 0) return NumberOf(point, raw);
+        int value = point.Type == PointType.Int16 ? (short)raw[0] : raw[0];
+        return PointPresets.Of(point).FirstOrDefault(preset => preset.Value == value)?.Name ?? $"{value}（未定义）";
+    }
+
+    private static string NumberOf(PlcPoint point, ReadOnlySpan<ushort> raw) => point.Type switch
     {
         PointType.Bit => raw[0] == 0 ? "OFF" : "ON",
         PointType.Int16 => ((short)raw[0] * point.Scale).ToString(CultureInfo.InvariantCulture),

@@ -4,7 +4,8 @@ namespace SpiritualPivot.Application.Devices;
 
 /// <summary>表格中未经校验的一行。</summary>
 /// <param name="Number">表格行号，用于报错。</param>
-public sealed record PointRow(int Number, string Address, string Name, string Type, string Access, string Note, string Scale = "");
+public sealed record PointRow(int Number, string Address, string Name, string Type, string Access, string Note,
+    string Scale = "", string Presets = "");
 
 /// <summary>解析结果，有错误时不应使用点位。</summary>
 public sealed record PointTableResult(IReadOnlyList<PlcPoint> Points, IReadOnlyList<string> Errors);
@@ -26,10 +27,10 @@ public static class PointTable
     public static string AccessOf(PlcPoint point) => point.CanWrite ? ReadWrite : ReadOnly;
 
     public static PointRow RowOf(PlcPoint point) =>
-        new(0, point.Address, point.Name, TextOf(point.Type), AccessOf(point), point.Note, ScaleOf(point));
+        new(0, point.Address, point.Name, TextOf(point.Type), AccessOf(point), point.Note, ScaleOf(point), point.Presets);
 
-    /// <summary>倍数的文字，开关量没有倍数。</summary>
-    public static string ScaleOf(PlcPoint point) => point.Type == PointType.Bit ? ""
+    /// <summary>倍数的文字，没有倍数时为空。</summary>
+    public static string ScaleOf(PlcPoint point) => !point.HasScale ? ""
         : point.Scale.ToString("0.############################", CultureInfo.InvariantCulture);
 
     /// <summary>解析倍数，不填为 1。</summary>
@@ -131,12 +132,16 @@ public static class PointTable
 
         if (!TryParseScale(row.Scale, out var scale)) reasons.Add($"倍数“{row.Scale.Trim()}”不对，应为大于 0 的数字。");
         else if (scale != 1 && type is { Text: not null, Type: PointType.Bit }) reasons.Add("开关量不用填倍数。");
+        else if (scale != 1 && !string.IsNullOrWhiteSpace(row.Presets)) reasons.Add("配置了点表的点位不用填倍数。");
+
+        IReadOnlyList<PointPreset> presets = [];
+        if (type.Text is not null && PointPresets.TryParse(row.Presets, type.Type, out presets) is { } wrong) reasons.Add(wrong);
 
         var access = row.Access.Trim();
         if (access is not (ReadOnly or ReadWrite)) reasons.Add(Unknown("读写", access, [ReadOnly, ReadWrite]));
 
         return reasons.Count > 0 ? null
-            : new PlcPoint(deviceId, area, number, name, type.Type, access == ReadWrite, row.Note.Trim(), scale);
+            : new PlcPoint(deviceId, area, number, name, type.Type, access == ReadWrite, row.Note.Trim(), scale, PointPresets.Format(presets));
     }
 
     private static string Unknown(string column, string text, IEnumerable<string> allowed) =>

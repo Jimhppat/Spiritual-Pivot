@@ -1,6 +1,7 @@
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Avalonia.VisualTree;
 using SpiritualPivot.Application.Devices;
@@ -42,8 +43,39 @@ public partial class PointTablePage : ContentPage
         Grid.SetRow(PointPane, stacked ? 2 : 0);
     }
 
+    // 宽度固定下来，表头和各行的列才能对齐。
+    private void OnTableSizeChanged(object? sender, SizeChangedEventArgs e) => Table.Width = Math.Max(840, e.NewSize.Width);
+
     private void OnSelectionChanged(object? sender, SelectionChangedEventArgs e) =>
         ViewModel.Select([.. PointList.SelectedItems!.OfType<PointItem>()]);
+
+    // 点开选项再选一次才下发，滚轮和方向键不会误触发。
+    private void OnSendClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { DataContext: PointItem { CanSend: true } item } button) return;
+        ViewModel.SelectedItem = item;
+        var options = PointControl.OptionsOf(item.Point);
+        if (options.Count == 0)
+        {
+            new PointValueFlyout(item.Point, command => Send(item, command)).ShowAt(button);
+            return;
+        }
+
+        var menu = new MenuFlyout { Placement = PlacementMode.BottomEdgeAlignedLeft };
+        foreach (var command in options)
+        {
+            var option = new MenuItem { Header = new TextBlock { Text = command.Name, FontWeight = FontWeight.Bold } };
+            option.Click += (_, _) => Send(item, command);
+            menu.Items.Add(option);
+        }
+
+        menu.ShowAt(button);
+    }
+
+    private async void Send(PointItem item, PointPreset command) => await RunAsync("下发失败", async owner =>
+    {
+        if (await ViewModel.SendAsync(item, command) is { } reason) owner.ProjectError.ShowLogged("下发没有成功", reason);
+    });
 
     // 填倍数时同时选中该行，避免“编辑”“插入”作用到别的行。
     private void OnScaleGotFocus(object? sender, RoutedEventArgs e)

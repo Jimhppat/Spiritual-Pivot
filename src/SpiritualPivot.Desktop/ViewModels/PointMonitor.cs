@@ -51,8 +51,7 @@ internal sealed class PointMonitor(ConnectionPageViewModel connections)
 
     private Task<string?> ReadAsync(DeviceDefinition device, IReadOnlyList<PointItem> items, CancellationToken cancellationToken)
     {
-        var service = connections.Service ?? throw new InvalidOperationException("仿真时不能读取 PLC，请先切换到实机。");
-        if (!connections.IsSaved(device)) throw new InvalidOperationException("模块有未保存的修改，请先保存项目。");
+        var service = connections.ServiceFor(device);
         var rows = items.ToDictionary(item => item.Point);
         _items = items;
         return PointReader.ReadAsync(service, connections.Drivers, device, [.. rows.Keys], texts =>

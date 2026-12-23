@@ -10,10 +10,15 @@ public enum PointType { Bit, Int16, UInt16, Int32, Float }
 
 /// <summary>点表中的一个点位，属于一台 PLC。</summary>
 /// <param name="Scale">倍数，实际值等于 PLC 中的值乘以它。</param>
+/// <param name="Presets">可选的数值与名称，写法见 PointPresets。</param>
 public sealed record PlcPoint(
-    Guid DeviceId, string Area, int Number, string Name, PointType Type, bool CanWrite, string Note, decimal Scale = 1)
+    Guid DeviceId, string Area, int Number, string Name, PointType Type, bool CanWrite, string Note, decimal Scale = 1,
+    string Presets = "")
 {
     public string Address => $"{Area}{Number}";
+
+    /// <summary>开关量和配置了点表的点位直接对应名称，没有倍数。</summary>
+    public bool HasScale => Type != PointType.Bit && Presets.Length == 0;
 
     /// <summary>占用几个连续编号。</summary>
     public int Length => Type is PointType.Int32 or PointType.Float ? 2 : 1;
@@ -30,8 +35,10 @@ public sealed record PlcPoint(
                 throw new InvalidOperationException($"模块“{table.Name}”的点位 {point.Address} 无效。");
             if (string.IsNullOrWhiteSpace(point.Name))
                 throw new InvalidOperationException($"模块“{table.Name}”的点位 {point.Address} 没有名称。");
-            if (point.Scale <= 0 || point is { Type: PointType.Bit, Scale: not 1 })
+            if (point.Scale <= 0 || point is { HasScale: false, Scale: not 1 })
                 throw new InvalidOperationException($"模块“{table.Name}”的点位 {point.Address} 倍数无效。");
+            if (PointPresets.TryParse(point.Presets, point.Type, out _) is { } error)
+                throw new InvalidOperationException($"模块“{table.Name}”的点位 {point.Address} {error}");
             if (table.Used.Add(point) is { } conflict)
                 throw new InvalidOperationException($"模块“{table.Name}”的{conflict}");
         }

@@ -49,12 +49,13 @@ public sealed class ConnectionPageViewModel : INotifyPropertyChanged, IAsyncDisp
 
     internal IConnectionManager? Manager => _service?.Connections;
 
-    /// <summary>实机通讯服务，仿真时为空。</summary>
-    internal IBusCommunicationService? Service => _service;
-
-    /// <summary>模块的地址和型号与已保存的一致，才能收发。</summary>
-    internal bool IsSaved(DeviceDefinition device) =>
-        _topology.Project?.GetDevices().Any(item => item with { Name = device.Name } == device) == true;
+    /// <summary>取得模块的通讯服务，不能收发时说明原因。</summary>
+    internal IBusCommunicationService ServiceFor(DeviceDefinition device)
+    {
+        if (_service is not { } service) throw new InvalidOperationException("仿真时不连接 PLC，请先切换到实机。");
+        return _topology.Project?.GetDevices().Any(item => item with { Name = device.Name } == device) == true ? service
+            : throw new InvalidOperationException("模块有未保存的修改，请先保存项目。");
+    }
 
     /// <summary>实机通讯服务更换时触发，停用时为 null。</summary>
     internal event Action<IBusCommunicationService?>? ServiceChanged;

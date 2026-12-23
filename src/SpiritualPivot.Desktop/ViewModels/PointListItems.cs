@@ -25,6 +25,7 @@ public sealed class PointItem(PlcPoint point, bool canFill) : INotifyPropertyCha
     public string Type => PointTable.TextOf(Point.Type);
     public string Scale => PointTable.ScaleOf(Point);
     public string Note => Point.Note;
+    public string Presets => Point.Presets.Replace(";", "  ");
 
     /// <summary>已乘倍数的实际值，没有读到时为空。</summary>
     public string? Value
@@ -40,8 +41,20 @@ public sealed class PointItem(PlcPoint point, bool canFill) : INotifyPropertyCha
 
     public string? ValueTip => Point.Length == 2 ? "高低字顺序未定，显示原始值" : null;
 
-    /// <summary>开关量没有倍数，缺少驱动时不能填写。</summary>
-    public bool CanScale => canFill && Point.Type != PointType.Bit;
+    /// <summary>有倍数的点位才能填写，缺少驱动时不能填写。</summary>
+    public bool CanScale => canFill && Point.HasScale;
+
+    /// <summary>读写点位才能下发，上一次完成前不能再发。</summary>
+    public bool CanSend => canFill && PointControl.Supports(Point);
+    public bool IsIdle
+    {
+        get;
+        internal set
+        {
+            field = value;
+            PropertyChanged?.Invoke(this, new(nameof(IsIdle)));
+        }
+    } = true;
 
     internal bool Contains(string text) =>
         new[] { Address, Name, Note }.Any(value => value.Contains(text, StringComparison.OrdinalIgnoreCase));
