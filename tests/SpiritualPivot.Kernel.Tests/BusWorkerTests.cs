@@ -101,7 +101,9 @@ public sealed class BusWorkerTests
         var stub = new StubDevice { Read = () => throw new TimeoutException("设备未应答。") };
         var device = Device("设备", stub.Model);
         using var log = new Log("无法重新同步");
-        var worker = Create([device], [new(_channel, device.Id, 1)], [stub], noisy: true);
+        var worker = new BusWorker(new StubPipe(noisy: true), [device], [new(_channel, device.Id, 1)], [stub],
+            _reports.Add, interval: TimeSpan.FromMilliseconds(5), quiet: TimeSpan.FromMilliseconds(500),
+            recoveryLimit: TimeSpan.FromMilliseconds(80));
         await worker.RunAsync(CancellationToken.None).WaitAsync(Limit);
         Assert.Equal(["设备未应答。", "总线持续有数据，无法重新同步。"], _reports.Select(report => Assert.IsType<ChannelLost>(report).Reason));
         Assert.Equal(TraceEventType.Error, Assert.Single(log.Entries).Type);

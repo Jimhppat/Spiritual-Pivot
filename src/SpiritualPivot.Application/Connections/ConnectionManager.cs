@@ -2,13 +2,13 @@ using System.Diagnostics;
 
 namespace SpiritualPivot.Application.Connections;
 
-/// <summary>一个实例管理一个项目。锁只保护目录和状态切换，任何外部 I/O 都在锁外运行。</summary>
-public sealed partial class ConnectionManager : IConnectionManager
+/// <summary>项目级总线连接与会话生命周期管理器。</summary>
+public sealed class ConnectionManager : IConnectionManager
 {
     private static readonly TimeSpan CloseTimeout = TimeSpan.FromSeconds(5);
     private readonly ITransportFactory _factory;
     private readonly Lock _gate = new();
-    private readonly Dictionary<Guid, Entry> _entries = [];
+    private readonly Dictionary<Guid, ConnectionEntry> _entries = [];
     private readonly Queue<BusSnapshot> _notifications = [];
     private bool _publishing;
     private Task _publisher = Task.CompletedTask;
@@ -24,28 +24,7 @@ public sealed partial class ConnectionManager : IConnectionManager
 
     public event Action<BusSnapshot>? StateChanged;
 
-    private sealed class Entry(BusDefinition definition)
-    {
-        public BusDefinition Definition = definition;
-        public Session? Active;
-        public BusSnapshot Snapshot = new(definition.Id, BusState.Disconnected, false, 0, null, null, false);
-    }
-
-    private sealed class Session(BusDefinition definition)
-    {
-        public BusDefinition Definition { get; } = definition;
-        public readonly CancellationTokenSource Lifetime = new();
-        public readonly SemaphoreSlim Writer = new(1, 1);
-        public readonly TaskCompletionSource Drained = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        public Task<TransportOpenResult> Opening = null!;
-        public Task<ConnectionResult> Ready = null!;
-        public IBytePipe Pipe => Opening.Result.Pipe!;
-        public Task? Closing;
-        public int InFlight;
-        public bool Reading;
-    }
-
-    /// <summary>仅同步已提交的配置。改名保留现有会话，其他在线变更整批拒绝。</summary>
+    /// <summary>同步已提交配置；在线只允许改名。</summary>
     public void ApplyDefinitions(IEnumerable<BusDefinition> definitions)
     {
         var buses = definitions.ToArray();
@@ -55,9 +34,11 @@ public sealed partial class ConnectionManager : IConnectionManager
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
             foreach (var entry in _entries.Values)
+            {
                 if (entry.Active is not null && (!next.TryGetValue(entry.Definition.Id, out var bus) ||
                     !entry.Definition.HasSameConnection(bus)))
                     throw new InvalidOperationException($"请先断开总线“{entry.Definition.Name}”。");
+            }
 
             foreach (var removed in _entries.Keys.Except(next.Keys).ToArray()) _entries.Remove(removed);
             foreach (var bus in buses)
@@ -65,13 +46,10 @@ public sealed partial class ConnectionManager : IConnectionManager
                 if (_entries.TryGetValue(bus.Id, out var entry) && entry.Definition.HasSameConnection(bus))
                     entry.Definition = bus;
                 else
-                    _entries[bus.Id] = new Entry(bus);
+                    _entries[bus.Id] = new ConnectionEntry(bus);
             }
         }
     }
-
-    private Entry Find(Guid id) => _entries.TryGetValue(id, out var entry) ? entry :
-        throw new KeyNotFoundException($"未找到已保存的总线：{id:D}。");
 
     public BusSnapshot GetSnapshot(Guid busId)
     {
@@ -97,7 +75,7 @@ public sealed partial class ConnectionManager : IConnectionManager
                 return current.Ready.WaitAsync(cancellationToken);
             }
 
-            var session = entry.Active = new Session(entry.Definition);
+            var session = entry.Active = new ConnectionSession(entry.Definition);
             var opening = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, session.Lifetime.Token);
             opening.CancelAfter(entry.Definition.Timeouts.OpenMs);
             session.Opening = Task.Run(async () =>
@@ -111,48 +89,6 @@ public sealed partial class ConnectionManager : IConnectionManager
         }
     }
 
-    private async Task<ConnectionResult> CompleteOpenAsync(Entry entry, Session session, CancellationTokenSource opening, CancellationToken caller)
-    {
-        var token = opening.Token;
-        try
-        {
-            ConnectionFailure? failure;
-            try
-            {
-                failure = (await session.Opening.WaitAsync(token).ConfigureAwait(false)).Failure;
-            }
-            catch (Exception ex)
-            {
-                failure = ConnectionFailure.FromOpen(session.Definition.Endpoint, ex);
-            }
-
-            bool canceled;
-            Task cleanup;
-            lock (_gate)
-            {
-                canceled = caller.IsCancellationRequested || session.Closing is not null;
-                if (!canceled && token.IsCancellationRequested)
-                    failure = ConnectionFailure.FromOpen(session.Definition.Endpoint,
-                        new TimeoutException("打开总线超时。", failure?.Cause));
-                if (!canceled && failure is null)
-                {
-                    SetState(entry, entry.Snapshot with { State = BusState.Connected });
-                    return new ConnectionResult(null);
-                }
-                cleanup = BeginClose(entry, session, canceled ? null : failure);
-            }
-            // 不可取消的系统打开调用可能迟到。保留占用，待其返回后再释放句柄。
-            if (session.Opening.IsCompleted) await cleanup.WaitAsync(CloseTimeout).ConfigureAwait(false);
-            if (canceled) throw new OperationCanceledException("连接已取消。", failure?.Cause, caller);
-            return new ConnectionResult(failure);
-        }
-        finally
-        {
-            if (session.Opening.IsCompleted) opening.Dispose();
-            else _ = session.Opening.ContinueWith(_ => opening.Dispose(), TaskScheduler.Default);
-        }
-    }
-
     public IBytePipe Acquire(Guid busId)
     {
         lock (_gate)
@@ -163,7 +99,7 @@ public sealed partial class ConnectionManager : IConnectionManager
                 throw new InvalidOperationException("总线尚未连接。");
             if (entry.Snapshot.IsAcquired) throw new InvalidOperationException("总线已有读写会话。");
             SetState(entry, entry.Snapshot with { IsAcquired = true });
-            return new Lease(this, entry, session);
+            return new BusPipeLease(_gate, entry, session, BeginClose, CloseTimeout);
         }
     }
 
@@ -178,12 +114,67 @@ public sealed partial class ConnectionManager : IConnectionManager
                     SetState(entry, entry.Snapshot with { State = BusState.Disconnected });
                 return Task.CompletedTask;
             }
+
             return BeginClose(entry, session).WaitAsync(CloseTimeout, cancellationToken);
         }
     }
 
-    // 只处理调用方持有的代次，旧管道迟到的 Dispose 不得关闭新连接。
-    private Task BeginClose(Entry entry, Session session, ConnectionFailure? failure = null)
+    public ValueTask DisposeAsync()
+    {
+        lock (_gate)
+        {
+            if (_disposed) return new ValueTask(_shutdown ?? Task.CompletedTask);
+            _disposed = true;
+            var tasks = _entries.Values.Where(entry => entry.Active is not null)
+                .Select(entry => BeginClose(entry, entry.Active!)).ToArray();
+            _shutdown = ShutdownAsync(tasks);
+            return new ValueTask(_shutdown);
+        }
+    }
+
+    private ConnectionEntry Find(Guid id) => _entries.TryGetValue(id, out var entry)
+        ? entry
+        : throw new KeyNotFoundException($"未找到已保存的总线：{id:D}。");
+
+    private async Task<ConnectionResult> CompleteOpenAsync(
+        ConnectionEntry entry, ConnectionSession session, CancellationTokenSource opening, CancellationToken caller)
+    {
+        var token = opening.Token;
+        try
+        {
+            ConnectionFailure? failure;
+            try { failure = (await session.Opening.WaitAsync(token).ConfigureAwait(false)).Failure; }
+            catch (Exception ex) { failure = ConnectionFailure.FromOpen(session.Definition.Endpoint, ex); }
+
+            bool canceled;
+            Task cleanup;
+            lock (_gate)
+            {
+                canceled = caller.IsCancellationRequested || session.Closing is not null;
+                if (!canceled && token.IsCancellationRequested)
+                    failure = ConnectionFailure.FromOpen(session.Definition.Endpoint,
+                        new TimeoutException("打开总线超时。", failure?.Cause));
+                if (!canceled && failure is null)
+                {
+                    SetState(entry, entry.Snapshot with { State = BusState.Connected });
+                    return new ConnectionResult(null);
+                }
+
+                cleanup = BeginClose(entry, session, canceled ? null : failure);
+            }
+
+            if (session.Opening.IsCompleted) await cleanup.WaitAsync(CloseTimeout).ConfigureAwait(false);
+            if (canceled) throw new OperationCanceledException("连接已取消。", failure?.Cause, caller);
+            return new ConnectionResult(failure);
+        }
+        finally
+        {
+            if (session.Opening.IsCompleted) opening.Dispose();
+            else _ = session.Opening.ContinueWith(_ => opening.Dispose(), TaskScheduler.Default);
+        }
+    }
+
+    private Task BeginClose(ConnectionEntry entry, ConnectionSession session, ConnectionFailure? failure = null)
     {
         if (entry.Active != session) return Task.CompletedTask;
         if (session.Closing is { IsFaulted: false, IsCanceled: false } pending) return pending;
@@ -198,40 +189,38 @@ public sealed partial class ConnectionManager : IConnectionManager
         return session.Closing;
     }
 
-    private async Task ObserveCloseAsync(Entry entry, Session session, Task closing)
+    private async Task ObserveCloseAsync(ConnectionEntry entry, ConnectionSession session, Task closing)
     {
-        try
+        try { await closing.WaitAsync(CloseTimeout).ConfigureAwait(false); }
+        catch (TimeoutException ex) when (!closing.IsCompleted)
         {
-            await closing.WaitAsync(CloseTimeout).ConfigureAwait(false);
+            ReportCloseFailure(entry, session, closing, "释放超时，仍在等待资源回收。", ex);
+            try { await closing.ConfigureAwait(false); }
+            catch (Exception late) { ReportCloseFailure(entry, session, closing, $"释放连接失败：{late.Message}", late); }
         }
         catch (Exception ex)
         {
-            void Report(string message, Exception error)
-            {
-                lock (_gate)
-                {
-                    if (entry.Active == session && session.Closing == closing)
-                        SetState(entry, entry.Snapshot with
-                        {
-                            State = BusState.Faulted, LastError = message, FaultedAt = DateTimeOffset.UtcNow,
-                            Failure = new ConnectionFailure(ConnectionErrorCode.IoError, message, error)
-                        });
-                }
-            }
-            if (ex is TimeoutException && !closing.IsCompleted)
-            {
-                Report("释放超时，仍在等待资源回收。", ex);
-                try { await closing.ConfigureAwait(false); }
-                catch (Exception late) { Report($"释放连接失败：{late.Message}", late); }
-            }
-            else Report($"释放连接失败：{ex.Message}", ex);
+            ReportCloseFailure(entry, session, closing, $"释放连接失败：{ex.Message}", ex);
         }
     }
 
-    private async Task CloseCoreAsync(Entry entry, Session session, ConnectionFailure? failure)
+    private void ReportCloseFailure(
+        ConnectionEntry entry, ConnectionSession session, Task closing, string message, Exception error)
+    {
+        lock (_gate)
+        {
+            if (entry.Active != session || session.Closing != closing) return;
+            SetState(entry, entry.Snapshot with
+            {
+                State = BusState.Faulted, LastError = message, FaultedAt = DateTimeOffset.UtcNow,
+                Failure = new ConnectionFailure(ConnectionErrorCode.IoError, message, error)
+            });
+        }
+    }
+
+    private async Task CloseCoreAsync(ConnectionEntry entry, ConnectionSession session, ConnectionFailure? failure)
     {
         var cancellation = session.Lifetime.CancelAsync();
-        // 打开失败已由 CompleteOpenAsync 传给调用方，此处只回收成功打开的资源。
         await ((Task)session.Opening).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         if (session.Opening.IsCompletedSuccessfully && session.Opening.Result.Pipe is { } pipe)
             await pipe.DisposeAsync().ConfigureAwait(false);
@@ -249,43 +238,33 @@ public sealed partial class ConnectionManager : IConnectionManager
         }
     }
 
-    private void SetState(Entry entry, BusSnapshot snapshot)
+    private void SetState(ConnectionEntry entry, BusSnapshot snapshot)
     {
         entry.Snapshot = snapshot;
         if (StateChanged is null) return;
         _notifications.Enqueue(snapshot);
         if (_publishing) return;
         _publishing = true;
-        _publisher = Task.Run(() =>
-        {
-            while (true)
-            {
-                BusSnapshot next;
-                lock (_gate)
-                {
-                    if (_notifications.Count == 0) { _publishing = false; return; }
-                    next = _notifications.Dequeue();
-                }
-                if (StateChanged is not { } handlers) continue;
-                foreach (var handler in Delegate.EnumerateInvocationList(handlers))
-                {
-                    try { handler(next); }
-                    catch (Exception ex) { Trace.TraceError("总线状态通知失败：{0}", ex); }
-                }
-            }
-        });
+        _publisher = Task.Run(PublishLoop);
     }
 
-    public ValueTask DisposeAsync()
+    private void PublishLoop()
     {
-        lock (_gate)
+        while (true)
         {
-            if (_disposed) return new ValueTask(_shutdown ?? Task.CompletedTask);
-            _disposed = true;
-            var tasks = _entries.Values.Where(entry => entry.Active is not null)
-                .Select(entry => BeginClose(entry, entry.Active!)).ToArray();
-            _shutdown = ShutdownAsync(tasks);
-            return new ValueTask(_shutdown);
+            BusSnapshot next;
+            lock (_gate)
+            {
+                if (_notifications.Count == 0) { _publishing = false; return; }
+                next = _notifications.Dequeue();
+            }
+
+            if (StateChanged is not { } handlers) continue;
+            foreach (var handler in Delegate.EnumerateInvocationList(handlers))
+            {
+                try { handler(next); }
+                catch (Exception ex) { Trace.TraceError("总线状态通知失败：{0}", ex); }
+            }
         }
     }
 
@@ -294,14 +273,12 @@ public sealed partial class ConnectionManager : IConnectionManager
         try
         {
             await Task.WhenAll(tasks).WaitAsync(CloseTimeout).ConfigureAwait(false);
-            // 切换项目或退出前，先让宿主收到最终状态并写完日志，再解除订阅。
             Task publisher;
             lock (_gate) publisher = _publisher;
             await publisher.WaitAsync(CloseTimeout).ConfigureAwait(false);
         }
         catch
         {
-            // 关闭失败会中止项目切换。仍在释放的端点继续保持占用，其他总线允许继续使用。
             lock (_gate) _disposed = false;
             throw;
         }
