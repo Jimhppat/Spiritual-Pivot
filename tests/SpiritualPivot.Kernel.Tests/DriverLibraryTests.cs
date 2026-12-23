@@ -3,7 +3,6 @@ using SpiritualPivot.Application.Connections;
 using SpiritualPivot.Application.Devices;
 using SpiritualPivot.Drivers;
 using Xunit;
-using IDriver = DeviceLibrary.IDeviceDriver;
 
 namespace SpiritualPivot.Kernel.Tests;
 
@@ -15,7 +14,7 @@ public sealed class DriverLibraryTests
     public void Models_ComeFromDrivers_AndMissingOnesGetAPlaceholder()
     {
         var library = new DriverLibrary([new FakeDriver("psu", 32), new FakeDriver("scanner", null)]);
-        Assert.Equal([new DeviceModel("psu", "psu", 32, "fake"), new DeviceModel("scanner", "scanner", null, "fake")], library.Models);
+        Assert.Equal([new DeviceModel("psu", "psu", 32), new DeviceModel("scanner", "scanner", null)], library.Models);
 
         var known = Device("psu", "3");
         var missing = Device("gone", "9");
@@ -55,14 +54,17 @@ public sealed class DriverLibraryTests
 
     private static DeviceDefinition Device(string model, string address) => new(Guid.CreateVersion7(), "模块", Bus, model, address);
 
-    private sealed class FakeDriver(string id, int? maxAddress, Func<CancellationToken, ValueTask<Identification>>? identify = null) : IDriver
+    private sealed class FakeDriver(string id, int? maxAddress, Func<CancellationToken, ValueTask<Identification>>? identify = null) : PlcDriver
     {
-        public DriverInfo Info { get; } = new(id, id, "测试", "fake", 1, maxAddress);
+        public override DriverInfo Info { get; } =
+            new() { Id = id, Name = id, Vendor = "测试", Version = "1.0.0", Protocol = "fake", MaxAddress = maxAddress };
+        public override PlcProfile Profile { get; } = new() { Areas = [new PlcArea("D", PointKind.Word, 1)] };
 
-        public ValueTask<Identification> IdentifyAsync(IByteChannel channel, string address, CancellationToken cancellationToken) =>
+        public override ValueTask<Identification> IdentifyAsync(IByteChannel channel, string address, CancellationToken cancellationToken) =>
             identify!(cancellationToken);
 
-        public ValueTask<DeviceLibrary.IDevice> OpenAsync(IByteChannel channel, string address, CancellationToken cancellationToken) =>
+        public override ValueTask<IPlcDevice> OpenAsync(
+            IByteChannel channel, string address, DeviceSettings settings, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
     }
 

@@ -11,9 +11,9 @@ CPU 不管外面插的是哪种电源、PLC、串口还是数据库，只规定�
 ```mermaid
 flowchart LR
     Desktop["Desktop (Avalonia 桌面界面 / 日志 / 组装)"]
-    Persistence["Persistence (SQLite + JSON 持久化)"]
+    Persistence["Persistence (SQLite + JSON 持久化 / 点位表 Excel)"]
     Communication["Communication (串口 / TCP 字节管道)"]
-    Drivers["Drivers (Modbus RTU / 寄存器探测 / 驱动库加载)"]
+    Drivers["Drivers (驱动库加载 / 读取测试 / 扫描)"]
     Library["DeviceLibrary (独立驱动库，运行时按目录加载)"]
     Application["Application (编辑 / 扫码 / 监控 / 连接 / 总线调度 / 仿真)"]
     Kernel["Kernel (纯领域内核：拓扑 / 控制组 / 通道 / 扫码)"]
@@ -41,21 +41,22 @@ flowchart LR
 |---|---|---|
 | 物理拓扑、控制组与逻辑通道 | [docs/modules/topology.md](../modules/topology.md) | 最高六层可配拓扑（8 种组合）、控制组、逻辑通道、编辑器、SQLite/JSON 持久化与桌面端页面均已实现 |
 | 条码配置与深度优先扫码 | [docs/modules/scanning.md](../modules/scanning.md) | 0–64 条码配置、前序 DFS 扫码会话、按控制组扫码、实机/仿真分目录独立 SQLite 持久化与扫码页均已实现 |
-| 项目总线、模块与连接管理 | [docs/modules/connectivity.md](../modules/connectivity.md) | 串口/TCP 总线与模块持久化、从独立驱动库读取型号、单会话独占管道、`RegisterProbe` 读取测试、扫描设备与控制栏 [开机、关机、指示灯与应答延迟](../modules/connectivity-ui.md) 已就绪；待真机联调 |
+| 项目总线、模块与连接管理 | [docs/modules/connectivity.md](../modules/connectivity.md) | 串口/TCP 总线与模块持久化、从独立驱动库读取型号、PLC 点位表页（增删改查、Excel 导入导出、读取实际值与下发）、单会话独占管道、`PointProbe` 读取测试、扫描设备与控制栏 [开机、关机、指示灯与应答延迟](../modules/connectivity-ui.md) 已就绪；待真机联调 |
 | 硬件接入、运行层与仿真 | [docs/modules/device-access.md](../modules/device-access.md) | 内核通道契约、驱动接口、`BusWorker`、`ChannelRuntime`、12V/10Ω 虚拟仿真与控制台启停已实现；**通道↔模块绑定、多总线装配与真实驱动待实现** |
 | 产品监控与自适应看板 | [docs/modules/monitoring.md](../modules/monitoring.md) | 柜体胶囊滑块、按物理顺序展平的自适应看板已实现；产品格当前为“空闲”占位，**实时工况显示待接入** |
 | 日志与故障诊断 | [docs/modules/logging.md](../modules/logging.md) | Serilog 按天滚动落盘、内存最近 1000 条缓冲、`TraceBridge`、`BusStateLogger` 与日志页均已实现 |
+| 黑匣子引擎 | [docs/modules/blackbox.md](../modules/blackbox.md) | 内核模型与环形窗、`BlackBoxEngine`、按天 SQLite 存储、全业务采集适配、[回放查询与 JSON/CSV 导出前端接口](../modules/blackbox-ui.md) 与侧边栏查看页均已实现 |
 | 桌面端 UI 视觉规范 | [docs/ui/visual-style.md](../ui/visual-style.md) | 工业新野兽派 v2.1 已定档，全项目主窗体、页面与对话框统一遵循 |
 
 ## 4. 工程划分与技术栈
 
-- **技术栈**：`.NET 10`、`C# 14`、`Avalonia 12`、`Material.Icons.Avalonia`、`Microsoft.Data.Sqlite` + `Dapper`、`System.IO.Ports`、`Serilog`、`xUnit`。
+- **技术栈**：`.NET 10`、`C# 14`、`Avalonia 12`、`Material.Icons.Avalonia`、`Microsoft.Data.Sqlite` + `Dapper`、`ClosedXML`、`System.IO.Ports`、`Serilog`、`xUnit`。
 - **代码目录**：
   - `src/SpiritualPivot.Kernel`：纯领域内核
   - `src/SpiritualPivot.Application`：应用编排、端口定义、连接管理、监控投影、总线调度与仿真
-  - `src/SpiritualPivot.Persistence`：项目 SQLite + `.positions.json`、扫码会话 SQLite、跨进程访问锁
+  - `src/SpiritualPivot.Persistence`：项目 SQLite + `.positions.json`、扫码会话 SQLite、点位表 Excel、跨进程访问锁
   - `src/SpiritualPivot.Communication`：串口与 TCP 传输适配
-  - `src/SpiritualPivot.Drivers`：Modbus RTU 帧编解码、`RegisterProbe` 与驱动库加载适配
+  - `src/SpiritualPivot.Drivers`：驱动库加载适配、`PointProbe` 读取测试、`PointReader` / `PointWriter` 按点位表读取与下发、扫描设备
   - `lib/DeviceLibrary`：独立驱动库的接口与加载器 DLL
   - `src/SpiritualPivot.Desktop`：Avalonia 桌面端与日志基础设施
   - `tests/SpiritualPivot.Kernel.Tests`：全层单元测试与契约回归测试

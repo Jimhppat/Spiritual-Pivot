@@ -24,12 +24,13 @@ public sealed class TopologyProject : ITopologyProject
         IReadOnlyList<ControlGroup>? controlGroups = null,
         IReadOnlyList<ChannelTwin>? channels = null,
         IReadOnlyList<BusDefinition>? buses = null,
-        IReadOnlyList<DeviceDefinition>? devices = null)
+        IReadOnlyList<DeviceDefinition>? devices = null,
+        IReadOnlyList<PlcPoint>? points = null)
     {
         DatabaseFilePath = databaseFilePath;
         PositionsFilePath = positionsFilePath;
         _state = new ProjectState(tree, barcodeDefaults ?? BarcodeDefaultProfile.Empty, controlGroups ?? [],
-            channels ?? [], buses ?? [], devices ?? [], Version: 1);
+            channels ?? [], buses ?? [], devices ?? [], points ?? [], Version: 1);
     }
 
     public string DatabaseFilePath { get; }
@@ -96,6 +97,7 @@ public sealed class TopologyProject : ITopologyProject
     public IReadOnlyList<ChannelTwin> GetChannels() => Volatile.Read(ref _state).Channels;
     public IReadOnlyList<BusDefinition> GetBuses() => Volatile.Read(ref _state).Buses;
     public IReadOnlyList<DeviceDefinition> GetDevices() => Volatile.Read(ref _state).Devices;
+    public IReadOnlyList<PlcPoint> GetPoints() => Volatile.Read(ref _state).Points;
     public bool TryGetNode(Guid nodeId, [NotNullWhen(true)] out TopologyNode? node) => CurrentTree.TryGetNode(nodeId, out node);
     public IReadOnlyList<TopologyNode> GetChildren(Guid parentId) => CurrentTree.GetChildren(parentId);
     public int GetPosition(Guid nodeId) => CurrentTree.GetPosition(nodeId);
@@ -164,13 +166,14 @@ public sealed class TopologyProject : ITopologyProject
 
     public void Save(TopologyTree tree, BarcodeDefaultProfile barcodeDefaults,
         IReadOnlyList<ControlGroup> controlGroups, IReadOnlyList<ChannelTwin> channels,
-        IReadOnlyList<BusDefinition> buses, IReadOnlyList<DeviceDefinition> devices)
+        IReadOnlyList<BusDefinition> buses, IReadOnlyList<DeviceDefinition> devices, IReadOnlyList<PlcPoint> points)
     {
         ArgumentNullException.ThrowIfNull(channels);
         ArgumentNullException.ThrowIfNull(buses);
         ArgumentNullException.ThrowIfNull(devices);
+        ArgumentNullException.ThrowIfNull(points);
         SaveCore(tree, barcodeDefaults, controlGroups, Array.AsReadOnly(channels.ToArray()),
-            Array.AsReadOnly(buses.ToArray()), Array.AsReadOnly(devices.ToArray()));
+            Array.AsReadOnly(buses.ToArray()), Array.AsReadOnly(devices.ToArray()), Array.AsReadOnly(points.ToArray()));
     }
 
     /// <summary>从磁盘重载项目并使旧快照失效。</summary>
@@ -180,8 +183,9 @@ public sealed class TopologyProject : ITopologyProject
         var currentState = Volatile.Read(ref _state);
         var reloaded = ProjectSnapshotValidator.TryLoadTree(DatabaseFilePath, PositionsFilePath, out var error)
             ?? throw error!.ToException();
-        var (defaults, groups, channels, buses, devices) = ProjectSnapshotValidator.LoadSettings(DatabaseFilePath, reloaded);
-        Volatile.Write(ref _state, new ProjectState(reloaded, defaults, groups, channels, buses, devices, currentState.Version + 1));
+        var (defaults, groups, channels, buses, devices, points) = ProjectSnapshotValidator.LoadSettings(DatabaseFilePath, reloaded);
+        Volatile.Write(ref _state, new ProjectState(
+            reloaded, defaults, groups, channels, buses, devices, points, currentState.Version + 1));
     }
 
     private static TopologyProject? OpenCore(string databaseFilePath, out SchemaError? error)
@@ -198,13 +202,14 @@ public sealed class TopologyProject : ITopologyProject
         var tree = ProjectSnapshotValidator.TryLoadTree(fullDbPath, positionsFilePath, out error);
         if (tree is null) return null;
 
-        var (defaults, groups, channels, buses, devices) = ProjectSnapshotValidator.LoadSettings(fullDbPath, tree);
-        return new TopologyProject(fullDbPath, positionsFilePath, tree, defaults, groups, channels, buses, devices);
+        var (defaults, groups, channels, buses, devices, points) = ProjectSnapshotValidator.LoadSettings(fullDbPath, tree);
+        return new TopologyProject(fullDbPath, positionsFilePath, tree, defaults, groups, channels, buses, devices, points);
     }
 
     private void SaveCore(TopologyTree tree, BarcodeDefaultProfile barcodeDefaults,
         IReadOnlyList<ControlGroup> controlGroups, IReadOnlyList<ChannelTwin>? channels,
-        IReadOnlyList<BusDefinition>? buses = null, IReadOnlyList<DeviceDefinition>? devices = null)
+        IReadOnlyList<BusDefinition>? buses = null, IReadOnlyList<DeviceDefinition>? devices = null,
+        IReadOnlyList<PlcPoint>? points = null)
     {
         ArgumentNullException.ThrowIfNull(tree);
         ArgumentNullException.ThrowIfNull(barcodeDefaults);
@@ -228,7 +233,7 @@ public sealed class TopologyProject : ITopologyProject
                     SqliteGroupChannelStore.ReplaceControlGroups(conn, tx, groups);
                 });
             },
-            new ProjectFileTransaction.WriteOverrides(barcodeDefaults, groups, channels, buses, devices));
+            new ProjectFileTransaction.WriteOverrides(barcodeDefaults, groups, channels, buses, devices, points));
     }
 
     private void ValidateSnapshotOriginAndVersion(ProjectState currentState, TopologyTree tree)

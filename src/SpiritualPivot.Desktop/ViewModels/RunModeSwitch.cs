@@ -1,6 +1,8 @@
+using SpiritualPivot.Application.BlackBox;
 using SpiritualPivot.Application.Devices;
 using SpiritualPivot.Application.Topology;
 using SpiritualPivot.Desktop.Logging;
+using SpiritualPivot.Kernel.BlackBox;
 
 namespace SpiritualPivot.Desktop.ViewModels;
 
@@ -20,6 +22,9 @@ internal sealed class RunModeSwitch(TopologyPageViewModel topology, ConnectionPa
         // 硬件连接全部释放后才进入仿真，释放失败则留在实机。
         await connections.SetEnabledAsync(!simulating);
         IsSimulating = simulating;
+        AppBlackBox.SetContext(topology.Project?.SnapshotTree().Root.Id, simulating);
+        AppBlackBox.Recorder.Record(BlackBoxCategory.System, BlackBoxSeverity.Info, "System.ModeSwitched",
+            simulating ? "切换到仿真模式" : "切换到实机模式");
         Sync();
         AppLog.For("运行").Information("已切换到{Mode}", simulating ? "仿真" : "实机");
     });
@@ -35,7 +40,7 @@ internal sealed class RunModeSwitch(TopologyPageViewModel topology, ConnectionPa
             AppLog.For("运行").Information("通道已变化，仿真重新开始，所有输出为关闭");
         // 虚拟设备不占用硬件，旧的运行层自行收尾，不必等待。
         _ = Runtime?.DisposeAsync().AsTask();
-        Runtime = project is null ? null : Simulation.Start(channels);
+        Runtime = project is null ? null : Simulation.Start(channels, AppBlackBox.Recorder);
         (_project, _channels) = (project, channels);
     }
 }

@@ -272,8 +272,8 @@ public sealed class BusLatencyTests : IAsyncDisposable
         DeviceDefinition.CreateMany(_bus.Id, TestDevices.Easy302, "PLC", station: 1, count);
 
     private Task<ProbeResult> ReadTestAsync() => _service.RunExclusiveAsync(_bus.Id, pipe => pipe is null
-        ? RegisterProbe.ReadAsync(_service.Connections, Modules(1)[0], 100, 1, default)
-        : RegisterProbe.ReadAsync(pipe, Modules(1)[0], 100, 1, default));
+        ? PointProbe.ReadAsync(TestDevices.Drivers, _service.Connections, Modules(1)[0], TestDevices.Words, 100, 1, default)
+        : PointProbe.ReadAsync(TestDevices.Drivers, pipe, Modules(1)[0], TestDevices.Words, 100, 1, default));
 
     private Task ScanAsync(List<ScannedAddress> results, DriverLibrary library, int to, CancellationToken token = default)
     {
@@ -287,11 +287,14 @@ public sealed class BusLatencyTests : IAsyncDisposable
         }
     }
 
-    private sealed class PingDriver : DeviceLibrary.IDeviceDriver
+    private sealed class PingDriver : DeviceLibrary.PlcDriver
     {
-        public DeviceLibrary.DriverInfo Info { get; } = new("ping", "ping", "测试", RegisterProbe.Protocol, 0, 247);
+        public override DeviceLibrary.DriverInfo Info { get; } =
+            new() { Id = "ping", Name = "ping", Vendor = "测试", Version = "1.0.0", Protocol = "modbus-rtu", MaxAddress = 247 };
+        public override DeviceLibrary.PlcProfile Profile { get; } =
+            new() { Areas = [new DeviceLibrary.PlcArea("D", DeviceLibrary.PointKind.Word, 1)] };
 
-        public async ValueTask<DeviceLibrary.Identification> IdentifyAsync(
+        public override async ValueTask<DeviceLibrary.Identification> IdentifyAsync(
             DeviceLibrary.IByteChannel channel, string address, CancellationToken cancellationToken)
         {
             await channel.WriteAsync(ModbusRtu.Seal([byte.Parse(address), 3, 0, 0, 0, 1]), cancellationToken);
@@ -300,7 +303,8 @@ public sealed class BusLatencyTests : IAsyncDisposable
             return new(DeviceLibrary.Match.Possible, "");
         }
 
-        public ValueTask<DeviceLibrary.IDevice> OpenAsync(DeviceLibrary.IByteChannel channel, string address, CancellationToken cancellationToken) =>
+        public override ValueTask<DeviceLibrary.IPlcDevice> OpenAsync(DeviceLibrary.IByteChannel channel, string address,
+            DeviceLibrary.DeviceSettings settings, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
     }
 

@@ -1,10 +1,10 @@
 using SpiritualPivot.Application.Connections;
 using SpiritualPivot.Application.Devices;
 
-namespace SpiritualPivot.Drivers;
+namespace SpiritualPivot.Kernel.Tests;
 
-/// <summary>Modbus RTU 公共主站帧收发工具。</summary>
-public sealed class ModbusRtu(IBytePipe pipe, byte unit)
+/// <summary>测试用的 Modbus RTU 主站，正式驱动用驱动库里的。</summary>
+internal sealed class ModbusRtu(IBytePipe pipe, byte unit)
 {
     /// <summary>协议规定一次最多读取的保持寄存器数量。</summary>
     public const int MaxRead = 125;

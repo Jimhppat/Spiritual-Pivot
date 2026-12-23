@@ -1,5 +1,7 @@
 using System.Collections.Concurrent;
 using System.Threading.Channels;
+using SpiritualPivot.Application.BlackBox;
+using SpiritualPivot.Kernel.BlackBox;
 using SpiritualPivot.Kernel.Channels;
 
 namespace SpiritualPivot.Application.Devices;
@@ -10,8 +12,10 @@ public sealed class ChannelRuntime : IAsyncDisposable
     private readonly Channel<object> _queue = Channel.CreateUnbounded<object>(new() { SingleReader = true });
     private readonly CancellationTokenSource _stop = new();
     private readonly ConcurrentDictionary<Guid, ChannelState> _states;
+    private readonly Dictionary<Guid, ChannelPhase> _lastPhases;
     private readonly TimeSpan _staleAfter;
     private readonly TimeSpan _settleWithin;
+    private readonly IBlackBoxRecorder? _blackBox;
     private readonly BusWorker _bus;
     private readonly Task _polling;
     private readonly Task _consuming;
@@ -20,11 +24,14 @@ public sealed class ChannelRuntime : IAsyncDisposable
     /// <param name="connect">创建总线调度，报告交给传入的回调。</param>
     /// <param name="staleAfter">读数超过多久算失联，须大于最慢一轮的时长。</param>
     /// <param name="settleWithin">目标下达后的等待生效时限。</param>
+    /// <param name="blackBox">可选黑匣子记录器，仅记录目标下发与阶段跃迁。</param>
     public ChannelRuntime(IEnumerable<Guid> channels, Func<Action<ChannelReport>, BusWorker> connect,
-        TimeSpan staleAfter, TimeSpan settleWithin)
+        TimeSpan staleAfter, TimeSpan settleWithin, IBlackBoxRecorder? blackBox = null)
     {
-        _states = new(channels.Select(id => KeyValuePair.Create(id, new ChannelState(id))));
-        (_staleAfter, _settleWithin) = (staleAfter, settleWithin);
+        var ids = channels.ToArray();
+        _states = new(ids.Select(id => KeyValuePair.Create(id, new ChannelState(id))));
+        _lastPhases = ids.ToDictionary(id => id, _ => ChannelPhase.Unknown);
+        (_staleAfter, _settleWithin, _blackBox) = (staleAfter, settleWithin, blackBox);
         _bus = connect(report => _queue.Writer.TryWrite(report));
         _polling = _bus.RunAsync(_stop.Token);
         _consuming = Task.Run(ConsumeAsync);
@@ -55,13 +62,43 @@ public sealed class ChannelRuntime : IAsyncDisposable
 
             // 先记录再下发，回读才能与这个目标比较。
             var target = (ChannelTarget)item;
-            _states[target.ChannelId] = _states[target.ChannelId].Request(target, SteadyClock.UtcNow);
+            var now = SteadyClock.UtcNow;
+            var next = _states[target.ChannelId].Request(target, now);
+            _states[target.ChannelId] = next;
+            _blackBox?.Record(BlackBoxCategory.Control, BlackBoxSeverity.Info, "Channel.TargetRequested",
+                target.OutputOn ? "下发打开输出目标" : "下发关闭输出目标", target.ChannelId);
+            RecordPhaseTransition(next, now);
             try { _bus.Submit(target); }
             catch (InvalidOperationException ex) { Apply(new ChannelRejected(target.ChannelId, SteadyClock.UtcNow, ex.Message)); }
         }
     }
 
-    private void Apply(ChannelReport report) => _states[report.ChannelId] = _states[report.ChannelId].Apply(report);
+    private void Apply(ChannelReport report)
+    {
+        var next = _states[report.ChannelId].Apply(report);
+        _states[report.ChannelId] = next;
+        RecordPhaseTransition(next, SteadyClock.UtcNow);
+    }
+
+    private void RecordPhaseTransition(ChannelState state, DateTimeOffset now)
+    {
+        if (_blackBox is null) return;
+        var phase = state.GetPhase(now, _staleAfter, _settleWithin);
+        if (_lastPhases[state.ChannelId] == phase) return;
+
+        var previous = _lastPhases[state.ChannelId];
+        _lastPhases[state.ChannelId] = phase;
+        var severity = phase switch
+        {
+            ChannelPhase.Lost when !state.IsShutdownConfirmed => BlackBoxSeverity.Critical,
+            ChannelPhase.Lost or ChannelPhase.Rejected or ChannelPhase.Mismatch => BlackBoxSeverity.Fault,
+            _ => BlackBoxSeverity.Info
+        };
+        var summary = phase == ChannelPhase.Lost && !state.IsShutdownConfirmed
+            ? $"通道失联且关断未确认（原阶段：{previous}）"
+            : $"通道阶段切换：{previous} → {phase}";
+        _blackBox.Record(BlackBoxCategory.Control, severity, "Channel.PhaseChanged", summary, state.ChannelId);
+    }
 
     /// <summary>返回后不再收发，也不再有新的状态。</summary>
     public async ValueTask DisposeAsync()

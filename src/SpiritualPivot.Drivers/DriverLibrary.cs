@@ -17,7 +17,7 @@ public sealed class DriverLibrary
     {
         _drivers = drivers.ToDictionary(driver => driver.Info.Id);
         Models = [.. _drivers.Values.Select(driver => driver.Info)
-            .Select(info => new DeviceModel(info.Id, info.Name, info.MaxAddress, info.Protocol))];
+            .Select(info => new DeviceModel(info.Id, info.Name, info.MaxAddress))];
     }
 
     /// <summary>尚未加载时使用。</summary>
@@ -52,6 +52,19 @@ public sealed class DriverLibrary
     /// <summary>有驱动的模块，只有它们能测延迟。</summary>
     public IEnumerable<DeviceDefinition> Supported(IEnumerable<DeviceDefinition> devices) =>
         devices.Where(device => _drivers.ContainsKey(device.Model));
+
+    /// <summary>模块可读的点位区，不是 PLC 或缺少驱动时为空。</summary>
+    public IReadOnlyList<PointArea> AreasOf(DeviceDefinition device) =>
+        _drivers.GetValueOrDefault(device.Model)?.Profile is DeviceLibrary.PlcProfile plc
+            ? [.. plc.Areas.Select(area => new PointArea(area.Name, area.Kind == DeviceLibrary.PointKind.Bit, area.Count))] : [];
+
+    internal async Task<DeviceLibrary.IPlcDevice> OpenPlcAsync(
+        DeviceLibrary.IByteChannel channel, DeviceDefinition device, CancellationToken cancellationToken)
+    {
+        if (!_drivers.TryGetValue(device.Model, out var driver)) throw new ArgumentException($"缺少驱动“{device.Model}”。");
+        var opened = await driver.OpenAsync(channel, device.Address, new DeviceLibrary.DeviceSettings(driver.Settings), cancellationToken);
+        return opened as DeviceLibrary.IPlcDevice ?? throw new ArgumentException($"{driver.Info.Name} 不是 PLC，没有点位可读。");
+    }
 
     /// <summary>逐个从站号用驱动识别设备，只读不写。</summary>
     /// <param name="exclusive">是否也找没有从站号的设备。</param>
