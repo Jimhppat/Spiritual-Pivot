@@ -8,6 +8,7 @@
 | [物理拓扑、控制组与逻辑通道设计](docs/modules/topology.md) | 可配六层物理拓扑（8 种组合）、控制组、逻辑通道、编辑器与 SQLite/JSON 持久化 |
 | [条码配置与深度优先扫码设计](docs/modules/scanning.md) | 0–64 条码配置、前序 DFS 扫码会话、控制组扫码与独立会话 SQLite 持久化 |
 | [项目总线、模块与连接管理设计](docs/modules/connectivity.md) | 串口/TCP 总线配置、模块管理（Easy302）、独占字节管道与 Modbus RTU 读取测试 |
+| [项目总线与通讯连接 — 前端对接说明](docs/modules/connectivity-ui.md) | 前端接入 `IBusCommunicationService` 一键连接/断开、状态按钮对照、线程与无硬件 Mock 指南 |
 | [硬件接入、运行层与仿真设计](docs/modules/device-access.md) | 驱动接口、`BusWorker` 调度、`ChannelRuntime` 运行层、实机/仿真切换与安全边界 |
 | [产品监控与自适应看板设计](docs/modules/monitoring.md) | 监控投影、自适应排版计算、柜体胶囊滑块与看板交互 |
 | [日志与故障诊断设计](docs/modules/logging.md) | Serilog 按天落盘、内存最近 1000 条缓冲、`TraceBridge` 与总线故障分级 |

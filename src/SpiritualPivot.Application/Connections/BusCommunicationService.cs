@@ -1,0 +1,289 @@
+using System.Diagnostics;
+using SpiritualPivot.Application.Topology;
+
+namespace SpiritualPivot.Application.Connections;
+
+/// <summary>项目物理总线一键连接与断开后端服务。</summary>
+public sealed class BusCommunicationService : IBusCommunicationService
+{
+    private readonly ConnectionManager _manager;
+    private readonly Lock _gate = new();
+    private readonly Dictionary<Guid, BusSnapshot> _notified = [];
+    private BusDefinition[] _buses;
+    private CancellationTokenSource? _connectCts;
+    private Task<CommunicationBatchResult>? _connectingTask;
+    private Task<CommunicationBatchResult>? _disconnectingTask;
+    private bool _disposed;
+
+    public BusCommunicationService(ITransportFactory factory, IEnumerable<BusDefinition> definitions)
+    {
+        ArgumentNullException.ThrowIfNull(factory);
+        ArgumentNullException.ThrowIfNull(definitions);
+
+        _buses = definitions.ToArray();
+        _manager = new ConnectionManager(factory, _buses);
+        foreach (var bus in _buses) _notified[bus.Id] = _manager.GetSnapshot(bus.Id);
+        _manager.StateChanged += OnBusStateChanged;
+    }
+
+    public BusCommunicationService(ITransportFactory factory, ITopologyProject project)
+        : this(factory, (project ?? throw new ArgumentNullException(nameof(project))).GetBuses())
+    {
+    }
+
+    /// <summary>供上层驱动复用的底层连接管理器。</summary>
+    public IConnectionManager Connections => _manager;
+
+    public event Action<CommunicationSnapshot>? StateChanged;
+
+    public CommunicationSnapshot GetSnapshot()
+    {
+        BusDefinition[] buses;
+        lock (_gate) buses = _buses;
+
+        var statuses = new BusStatus[buses.Length];
+        for (var i = 0; i < buses.Length; i++)
+        {
+            var bus = buses[i];
+            statuses[i] = ToStatus(bus, _manager.GetSnapshot(bus.Id));
+        }
+
+        return new CommunicationSnapshot(ComputeOverallState(statuses), Array.AsReadOnly(statuses));
+    }
+
+    public void ReloadBuses(IEnumerable<BusDefinition> definitions)
+    {
+        ArgumentNullException.ThrowIfNull(definitions);
+        var next = definitions.ToArray();
+        CommunicationSnapshot snapshot;
+        lock (_gate)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            _manager.ApplyDefinitions(next);
+            _buses = next;
+            var nextIds = next.Select(static b => b.Id).ToHashSet();
+            foreach (var removed in _notified.Keys.Where(id => !nextIds.Contains(id)).ToArray())
+                _notified.Remove(removed);
+            foreach (var bus in next) _notified[bus.Id] = _manager.GetSnapshot(bus.Id);
+            snapshot = BuildSnapshotFromNotifiedLocked();
+        }
+
+        Publish(snapshot);
+    }
+
+    public Task<CommunicationBatchResult> ConnectAllAsync(CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        Task<CommunicationBatchResult>? pendingDisconnect;
+        lock (_gate)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (_connectingTask is { IsCompleted: false } running)
+                return running.WaitAsync(cancellationToken);
+            pendingDisconnect = _disconnectingTask is { IsCompleted: false } d ? d : null;
+        }
+
+        return StartConnectAllAsync(pendingDisconnect, cancellationToken);
+    }
+
+    public Task<CommunicationBatchResult> DisconnectAllAsync(CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        Task<CommunicationBatchResult> disconnecting;
+        lock (_gate)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (_disconnectingTask is { IsCompleted: false } running)
+                return running.WaitAsync(cancellationToken);
+
+            _connectCts?.Cancel();
+            var buses = _buses;
+            disconnecting = _disconnectingTask = DisconnectBatchCoreAsync(buses);
+        }
+
+        return disconnecting.WaitAsync(cancellationToken);
+    }
+
+    public Task<ConnectionResult> ConnectBusAsync(Guid busId, CancellationToken cancellationToken = default)
+    {
+        lock (_gate) ObjectDisposedException.ThrowIf(_disposed, this);
+        return _manager.TryConnectAsync(busId, cancellationToken);
+    }
+
+    public Task DisconnectBusAsync(Guid busId, CancellationToken cancellationToken = default)
+    {
+        lock (_gate) ObjectDisposedException.ThrowIf(_disposed, this);
+        return _manager.DisconnectAsync(busId, cancellationToken);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        Task? pendingConnect;
+        lock (_gate)
+        {
+            if (_disposed) return;
+            _disposed = true;
+            _connectCts?.Cancel();
+            pendingConnect = _connectingTask;
+        }
+
+        _manager.StateChanged -= OnBusStateChanged;
+        await _manager.DisposeAsync().ConfigureAwait(false);
+        if (pendingConnect is not null)
+            await pendingConnect.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+    }
+
+    private async Task<CommunicationBatchResult> StartConnectAllAsync(
+        Task<CommunicationBatchResult>? pendingDisconnect, CancellationToken cancellationToken)
+    {
+        if (pendingDisconnect is not null)
+            await pendingDisconnect.WaitAsync(cancellationToken).ConfigureAwait(false);
+
+        Task<CommunicationBatchResult> running;
+        lock (_gate)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (_connectingTask is { IsCompleted: false } existing)
+            {
+                running = existing;
+            }
+            else
+            {
+                var batchCts = _connectCts = new CancellationTokenSource();
+                running = _connectingTask = ConnectBatchCoreAsync(_buses, batchCts);
+            }
+        }
+
+        return await running.WaitAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<CommunicationBatchResult> ConnectBatchCoreAsync(
+        BusDefinition[] buses, CancellationTokenSource batchCts)
+    {
+        try
+        {
+            if (buses.Length == 0) return new CommunicationBatchResult([]);
+
+            var tasks = buses.Select(bus => ConnectSingleSafeAsync(bus, batchCts.Token)).ToArray();
+            var outcomes = await Task.WhenAll(tasks).ConfigureAwait(false);
+            return new CommunicationBatchResult(Array.AsReadOnly(outcomes));
+        }
+        finally
+        {
+            lock (_gate)
+            {
+                if (ReferenceEquals(_connectCts, batchCts)) _connectCts = null;
+            }
+
+            batchCts.Dispose();
+        }
+    }
+
+    private async Task<BusActionOutcome> ConnectSingleSafeAsync(BusDefinition bus, CancellationToken token)
+    {
+        try
+        {
+            var result = await _manager.TryConnectAsync(bus.Id, token).ConfigureAwait(false);
+            return new BusActionOutcome(bus.Id, bus.Name, result.Success, result.Failure, result.Failure?.Message);
+        }
+        catch (OperationCanceledException)
+        {
+            return new BusActionOutcome(bus.Id, bus.Name, Succeeded: false, ErrorMessage: "连接已取消。");
+        }
+        catch (Exception ex)
+        {
+            return new BusActionOutcome(bus.Id, bus.Name, Succeeded: false, ErrorMessage: ex.Message);
+        }
+    }
+
+    private async Task<CommunicationBatchResult> DisconnectBatchCoreAsync(BusDefinition[] buses)
+    {
+        if (buses.Length == 0) return new CommunicationBatchResult([]);
+        var tasks = buses.Select(DisconnectSingleSafeAsync).ToArray();
+        var outcomes = await Task.WhenAll(tasks).ConfigureAwait(false);
+        return new CommunicationBatchResult(Array.AsReadOnly(outcomes));
+    }
+
+    private async Task<BusActionOutcome> DisconnectSingleSafeAsync(BusDefinition bus)
+    {
+        try
+        {
+            await _manager.DisconnectAsync(bus.Id).ConfigureAwait(false);
+            return new BusActionOutcome(bus.Id, bus.Name, Succeeded: true);
+        }
+        catch (Exception ex)
+        {
+            Trace.TraceError("[SpiritualPivot] 断开总线“{0}”失败：{1}", bus.Name, ex);
+            return new BusActionOutcome(bus.Id, bus.Name, Succeeded: false, ErrorMessage: ex.Message);
+        }
+    }
+
+    private void OnBusStateChanged(BusSnapshot changed)
+    {
+        CommunicationSnapshot snapshot;
+        lock (_gate)
+        {
+            if (!_notified.ContainsKey(changed.BusId)) return;
+            _notified[changed.BusId] = changed;
+            snapshot = BuildSnapshotFromNotifiedLocked();
+        }
+
+        Publish(snapshot);
+    }
+
+    private CommunicationSnapshot BuildSnapshotFromNotifiedLocked()
+    {
+        var statuses = new BusStatus[_buses.Length];
+        for (var i = 0; i < _buses.Length; i++)
+        {
+            var bus = _buses[i];
+            statuses[i] = ToStatus(bus, _notified[bus.Id]);
+        }
+
+        return new CommunicationSnapshot(ComputeOverallState(statuses), Array.AsReadOnly(statuses));
+    }
+
+    private void Publish(CommunicationSnapshot snapshot)
+    {
+        if (StateChanged is not { } handlers) return;
+        foreach (var handler in Delegate.EnumerateInvocationList(handlers))
+        {
+            try { handler(snapshot); }
+            catch (Exception ex) { Trace.TraceError("[SpiritualPivot] 通讯聚合状态通知失败：{0}", ex); }
+        }
+    }
+
+    private static BusStatus ToStatus(BusDefinition bus, BusSnapshot snap) => new(
+        bus.Id,
+        bus.Name,
+        bus.Endpoint is SerialEndpoint ? "串口" : "TCP",
+        FormatEndpoint(bus.Endpoint),
+        snap.State,
+        snap.IsAcquired,
+        snap.ReleasePending,
+        snap.LastError,
+        snap.Failure);
+
+    private static string FormatEndpoint(BusEndpoint endpoint) => endpoint switch
+    {
+        SerialEndpoint s => $"{s.PortName} · {s.BaudRate} {s.DataBits}{s.Parity.ToString()[0]}{s.StopBits}",
+        TcpClientEndpoint t => t.Address.Contains(':') ? $"[{t.Address}]:{t.Port}" : $"{t.Address}:{t.Port}",
+        _ => endpoint.ToString() ?? string.Empty
+    };
+
+    private static CommunicationState ComputeOverallState(BusStatus[] statuses)
+    {
+        if (statuses.Length == 0) return CommunicationState.NoBuses;
+        if (statuses.Any(static s => s.State == BusState.Disconnecting || s.ReleasePending))
+            return CommunicationState.Disconnecting;
+        if (statuses.Any(static s => s.State == BusState.Connecting))
+            return CommunicationState.Connecting;
+
+        var connected = statuses.Count(static s => s.State == BusState.Connected);
+        if (connected == statuses.Length) return CommunicationState.Connected;
+        if (connected > 0) return CommunicationState.PartiallyConnected;
+        return statuses.Any(static s => s.State == BusState.Faulted)
+            ? CommunicationState.Faulted
+            : CommunicationState.Disconnected;
+    }
+}

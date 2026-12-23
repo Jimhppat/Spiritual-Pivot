@@ -2,8 +2,8 @@
 
 | 项 | 内容 |
 |---|---|
-| 状态 | 串口/TCP 总线与模块配置、持久化、单会话独占管道、`RegisterProbe` 读取测试与连接管理页已实现；待真机实测 |
-| 日期 | 2026-12-22 |
+| 状态 | 串口/TCP 总线与模块配置、持久化、单会话独占管道、一键连接/断开服务（`IBusCommunicationService`）、`RegisterProbe` 读取测试与 [前端对接说明](connectivity-ui.md) 均已就绪；待前端接入按钮及真机实测 |
+| 日期 | 2026-12-23 |
 | 技术栈 | .NET 10 / C# 14 / `System.IO.Ports` / TCP / SQLite |
 | 涉及工程 | `Application`、`Communication`、`Drivers`、`Persistence`、`Desktop` |
 
@@ -110,11 +110,12 @@ int received = await pipe.ReadAsync(buffer, cancellationToken);
 
 ---
 
-## 7. 当前限制与验证
+## 7. 一键连接门面与验证
 
+- 面向前端的一键连接/断开全部已配置物理总线能力由 `IBusCommunicationService` / `BusCommunicationService` 提供（复用内部 `ConnectionManager` 并对外暴露 `Connections` 供上层驱动共享），详见 [前端（UI）对接说明](connectivity-ui.md)。
 - Easy302 的 D 寄存器与 Modbus 地址映射依据厂商手册 6.5 节，尚未在真实 PLC 上实测。
 - 串口拔插、真实线路参数与硬件响应需在真机上补充验证。
 
 ```powershell
-dotnet test tests/SpiritualPivot.Kernel.Tests/SpiritualPivot.Kernel.Tests.csproj --filter "FullyQualifiedName~BusProjectTests|FullyQualifiedName~BusDeviceTests|FullyQualifiedName~RegisterProbeTests|FullyQualifiedName~ConnectionManagerTests"
+dotnet test tests/SpiritualPivot.Kernel.Tests/SpiritualPivot.Kernel.Tests.csproj --filter "FullyQualifiedName~BusProjectTests|FullyQualifiedName~BusDeviceTests|FullyQualifiedName~RegisterProbeTests|FullyQualifiedName~ConnectionManagerTests|FullyQualifiedName~BusCommunicationServiceTests"
 ```
