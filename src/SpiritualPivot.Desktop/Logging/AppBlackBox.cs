@@ -1,0 +1,58 @@
+using SpiritualPivot.Application.BlackBox;
+using SpiritualPivot.Kernel.BlackBox;
+using SpiritualPivot.Persistence.BlackBox;
+
+namespace SpiritualPivot.Desktop.Logging;
+
+/// <summary>桌面端全局黑匣子生命周期与快捷记录入口。</summary>
+internal static class AppBlackBox
+{
+    private static readonly NoOpRecorder Fallback = new();
+    private static BlackBoxEngine? _engine;
+
+    public static IBlackBoxRecorder Recorder => (IBlackBoxRecorder?)_engine ?? Fallback;
+
+    public static void Start(string? directory = null)
+    {
+        if (_engine is not null) return;
+        var store = new SqliteBlackBoxStore(directory ?? SqliteBlackBoxStore.DefaultDirectoryPath);
+        _engine = new BlackBoxEngine(store);
+        AppDomain.CurrentDomain.UnhandledException += OnUnhandledException;
+    }
+
+    public static void SetContext(Guid? projectId, bool isSimulated) => Recorder.SetContext(projectId, isSimulated);
+
+    public static void Stop()
+    {
+        var engine = Interlocked.Exchange(ref _engine, null);
+        if (engine is null) return;
+        AppDomain.CurrentDomain.UnhandledException -= OnUnhandledException;
+        engine.DisposeAsync().AsTask().GetAwaiter().GetResult();
+    }
+
+    private static void OnUnhandledException(object sender, UnhandledExceptionEventArgs e)
+    {
+        if (_engine is not { } engine) return;
+        var reason = (e.ExceptionObject as Exception)?.Message ?? e.ExceptionObject.ToString() ?? "未知异常";
+        engine.Record(BlackBoxCategory.System, BlackBoxSeverity.Critical, "System.UnhandledException",
+            $"程序异常退出：{reason}");
+        engine.FlushSync(TimeSpan.FromSeconds(1));
+    }
+
+    private sealed class NoOpRecorder : IBlackBoxRecorder
+    {
+        private long _seq;
+        public Guid RunId { get; } = Guid.CreateVersion7();
+        public void SetContext(Guid? projectId, bool isSimulated) { }
+
+        public BlackBoxEvent Record(BlackBoxRecord record) => new(
+            Interlocked.Increment(ref _seq), RunId, DateTimeOffset.UtcNow, 0, false, null,
+            record.Category, record.Severity, record.Action, record.Summary,
+            record.TargetId, record.TargetName, record.DetailJson);
+
+        public IReadOnlyList<BlackBoxEvent> GetRecent() => [];
+        public IReadOnlyList<BlackBoxEvent> CaptureTail(int count) => [];
+        public IReadOnlyList<BlackBoxEvent> CaptureWindow(long centerSequence, int before, int after) => [];
+        public IReadOnlyList<BlackBoxEvent> GetByTarget(Guid targetId) => [];
+    }
+}

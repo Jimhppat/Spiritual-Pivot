@@ -12,6 +12,7 @@
 | [硬件接入、运行层与仿真设计](docs/modules/device-access.md) | 驱动接口、`BusWorker` 调度、`ChannelRuntime` 运行层、实机/仿真切换与安全边界 |
 | [产品监控与自适应看板设计](docs/modules/monitoring.md) | 监控投影、自适应排版计算、柜体胶囊滑块与看板交互 |
 | [日志与故障诊断设计](docs/modules/logging.md) | Serilog 按天落盘、内存最近 1000 条缓冲、`TraceBridge` 与总线故障分级 |
+| [黑匣子引擎设计](docs/modules/blackbox.md) | 结构化操作与状态跃迁记录、内存环形窗、分级刷盘保命与按天只追加 SQLite 检索 |
 | [桌面端 UI 视觉规范](docs/ui/visual-style.md) | 工业新野兽派 v2.1 配色、排版、布局与验收标准 |
 | [开发与协作约束](AGENTS.md) | 架构与界面红线、类长度、注释规范与文档规矩 |
 

@@ -1,7 +1,9 @@
 using System.ComponentModel;
 using Avalonia.Threading;
+using SpiritualPivot.Application.BlackBox;
 using SpiritualPivot.Application.Connections;
 using SpiritualPivot.Desktop.Logging;
+using SpiritualPivot.Kernel.BlackBox;
 
 namespace SpiritualPivot.Desktop.ViewModels;
 
@@ -64,8 +66,18 @@ public sealed class BusPowerViewModel : INotifyPropertyChanged
             .Select(item => $"{item.BusName}（{item.ErrorMessage?.TrimEnd('。')}）")
             .Concat(unsaved.Values.Select(name => $"{name}（配置未保存）")).ToArray();
         var log = AppLog.For("运行");
-        if (closed.Length > 0) log.Warning("已开机，{Count} 条总线没有打开：{Buses}", closed.Length, string.Join("；", closed));
-        else log.Information("已开机，打开总线 {Count} 条", result.SucceededCount);
+        if (closed.Length > 0)
+        {
+            log.Warning("已开机，{Count} 条总线没有打开：{Buses}", closed.Length, string.Join("；", closed));
+            AppBlackBox.Recorder.Record(BlackBoxCategory.Operation, BlackBoxSeverity.Warning, "Power.On",
+                $"已开机，{closed.Length} 条总线未打开：{string.Join("；", closed)}");
+        }
+        else
+        {
+            log.Information("已开机，打开总线 {Count} 条", result.SucceededCount);
+            AppBlackBox.Recorder.Record(BlackBoxCategory.Operation, BlackBoxSeverity.Info, "Power.On",
+                $"已开机，打开总线 {result.SucceededCount} 条");
+        }
     }
 
     /// <summary>关机并关闭全部总线，返回失败原因。</summary>
@@ -79,10 +91,13 @@ public sealed class BusPowerViewModel : INotifyPropertyChanged
         if (result.AllSucceeded)
         {
             AppLog.For("运行").Information("已关机，总线全部关闭");
+            AppBlackBox.Recorder.Record(BlackBoxCategory.Operation, BlackBoxSeverity.Info, "Power.Off", "已关机，总线全部关闭");
             return null;
         }
 
-        return string.Join('\n', result.Outcomes.Where(item => !item.Succeeded).Select(item => $"{item.BusName}：{item.ErrorMessage}"));
+        var error = string.Join('\n', result.Outcomes.Where(item => !item.Succeeded).Select(item => $"{item.BusName}：{item.ErrorMessage}"));
+        AppBlackBox.Recorder.Record(BlackBoxCategory.Operation, BlackBoxSeverity.Fault, "Power.Off", $"关机释放异常：{error}");
+        return error;
     }
 
     private bool HasLink(params ReadOnlySpan<BusLink> links)

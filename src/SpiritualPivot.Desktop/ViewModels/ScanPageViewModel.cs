@@ -222,7 +222,7 @@ public sealed class ScanPageViewModel : INotifyPropertyChanged
             var (store, session) = await Task.Run(open);
             Close();
             _store = store;
-            _service = new ScanSessionService(session, store);
+            _service = new ScanSessionService(session, store, AppBlackBox.Recorder);
             Nodes = session.Nodes.Select(static node => new ScanNodeItemViewModel(node)).ToArray();
             NotifySession();
             RefreshCursor();

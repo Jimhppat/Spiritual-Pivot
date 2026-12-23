@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using SpiritualPivot.Application.BlackBox;
 using SpiritualPivot.Application.Devices;
 using SpiritualPivot.Desktop.Logging;
 using SpiritualPivot.Kernel.Channels;
@@ -149,6 +150,12 @@ public sealed class ConsoleGroupItemViewModel : INotifyPropertyChanged
         if (_runtime is null) return;
         foreach (var id in _channels) _runtime.Request(new ChannelTarget(id, outputOn, Simulation.Setpoints));
         AppLog.For("控制台").Information("{Group} {Action}，共 {Count} 个通道", Name, outputOn ? "开始" : "停止", _channels.Length);
+        AppBlackBox.Recorder.Record(
+            Kernel.BlackBox.BlackBoxCategory.Operation,
+            Kernel.BlackBox.BlackBoxSeverity.Info,
+            outputOn ? "Group.Start" : "Group.Stop",
+            $"{Name} {(outputOn ? "开始" : "停止")}（{_channels.Length} 个通道）",
+            GroupId, Name);
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;

@@ -1,11 +1,13 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using SpiritualPivot.Application.BlackBox;
 using SpiritualPivot.Communication;
 using SpiritualPivot.Desktop.Controls;
 using SpiritualPivot.Desktop.Logging;
 using SpiritualPivot.Desktop.ViewModels;
 using SpiritualPivot.Drivers;
+using SpiritualPivot.Kernel.BlackBox;
 using SpiritualPivot.Persistence;
 
 namespace SpiritualPivot.Desktop.Views;
@@ -54,11 +56,27 @@ public partial class MainWindow : Window
         ShowTopology();
         Opened += OnOpened;
 
-        _topology.ProjectSaved += SyncRuntime;
+        _topology.ProjectSaved += () =>
+        {
+            if (_topology.Project is { } saved)
+            {
+                var tree = saved.SnapshotTree();
+                AppBlackBox.Recorder.Record(BlackBoxCategory.Project, BlackBoxSeverity.Info, "Project.Saved",
+                    $"保存项目“{tree.Root.Name}”（节点 {tree.NodeCount}，通道 {saved.GetChannels().Count}，总线 {saved.GetBuses().Count}）",
+                    tree.Root.Id, tree.Root.Name);
+            }
+
+            SyncRuntime();
+        };
         _topology.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName != nameof(TopologyPageViewModel.Roots)) return;
-            _scan.Attach(_topology.Project as TopologyProject, null);
+            var project = _topology.Project as TopologyProject;
+            AppBlackBox.SetContext(project?.Root.Id, _run.IsSimulating);
+            if (project is not null)
+                AppBlackBox.Recorder.Record(BlackBoxCategory.Project, BlackBoxSeverity.Info, "Project.Opened",
+                    $"打开项目“{project.Root.Name}”", project.Root.Id, project.Root.Name);
+            _scan.Attach(project, null);
             _monitor.Attach(_topology.Project);
             SyncRuntime();
         };

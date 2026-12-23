@@ -112,7 +112,7 @@ public sealed class ConnectionPageViewModel : INotifyPropertyChanged, IAsyncDisp
         var service = _service = new BusCommunicationService(_factory, buses, Drivers.Supported(project.GetDevices()),
             (pipe, device, token) => Drivers.PingAsync(pipe, device, token));
         var manager = service.Connections;
-        var logger = _stateLogger = new BusStateLogger(AppLog.For("连接"), buses);
+        var logger = _stateLogger = new BusStateLogger(AppLog.For("连接"), buses, AppBlackBox.Recorder);
         _onState = snapshot =>
         {
             logger.OnStateChanged(snapshot);
