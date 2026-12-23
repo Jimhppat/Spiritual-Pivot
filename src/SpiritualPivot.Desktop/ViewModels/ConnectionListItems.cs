@@ -4,12 +4,12 @@ using SpiritualPivot.Application.Devices;
 namespace SpiritualPivot.Desktop.ViewModels;
 
 /// <summary>总线上的单个模块展示项。</summary>
-public sealed class DeviceItem(DeviceDefinition device)
+public sealed class DeviceItem(DeviceDefinition device, DeviceModel model)
 {
     public DeviceDefinition Device => device;
-    public DeviceModel Model { get; } = DeviceModel.All.Single(model => model.Id == device.Model);
+    public DeviceModel Model => model;
     public string Name => device.Name;
-    public bool IsExclusive => Model.MaxStation is null;
+    public bool IsExclusive => device.IsExclusive;
     public int Station => IsExclusive ? 0 : int.Parse(device.Address);
     public string Slot => IsExclusive ? "独占" : $"从站 {device.Address}";
 }

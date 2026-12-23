@@ -10,7 +10,7 @@ namespace SpiritualPivot.Kernel.Tests;
 
 public sealed class BusDeviceTests : IDisposable
 {
-    private static readonly DeviceModel Easy302 = DeviceModel.All.Single(model => model.Id == "inovance-easy302");
+    private static readonly DeviceModel Easy302 = TestDevices.Easy302;
     private static readonly DeviceModel Exclusive = new("test-exclusive", "独占模块", null);
     private readonly string _directory = Directory.CreateTempSubdirectory("SpiritualPivot.Devices.").FullName;
     public void Dispose() => Directory.Delete(_directory, recursive: true);
@@ -65,9 +65,10 @@ public sealed class BusDeviceTests : IDisposable
         Reject("数量必须为正整数。", () => editor.CreateDevices(bus.Id, Easy302, "电源", station: 6, count: 0));
         Reject("模块名称不能为空。", () => editor.CreateDevices(bus.Id, Easy302, "  ", station: 6));
         Reject("总线不存在", () => editor.CreateDevices(Guid.CreateVersion7(), Easy302, "电源"));
-        Reject("不受支持", () => editor.CreateDevices(bus.Id, Exclusive, "扫码"));
+        Reject("独占总线", () => editor.CreateDevices(bus.Id, Exclusive, "扫码"));
         Reject("从站号 5 已被模块“PLC”使用。", () => editor.UpdateDevice(last with { Address = "5" }));
-        Reject("从站号应为 1 至 247。", () => editor.UpdateDevice(last with { Address = "07" }));
+        Reject("从站号应为正整数。", () => editor.UpdateDevice(last with { Address = "07" }));
+        Reject("从站号应为 1 至 247。", () => Easy302.AddressOf(248));
         Reject("该总线已有同名模块“PLC”。", () => editor.UpdateDevice(last with { Name = "PLC" }));
         Assert.False(editor.HasChanges);
         Assert.Equal([plc, last], editor.GetDevices());
@@ -89,9 +90,9 @@ public sealed class BusDeviceTests : IDisposable
         Validate(alone, shared with { BusId = second.Id });
         foreach (var devices in new[] { [alone, shared], [shared, alone], new[] { alone, alone with { Id = Guid.CreateVersion7(), Name = "另一个" } } })
             Assert.Contains("独占总线", Assert.Throws<InvalidOperationException>(() => Validate(devices)).Message);
-        Assert.Throws<InvalidOperationException>(() => Validate(alone with { Address = "1" }));
+        Assert.Equal(("", "3"), (Exclusive.AddressOf(3), Easy302.AddressOf(3)));
 
-        void Validate(params DeviceDefinition[] devices) => DeviceDefinition.Validate(devices, [first, second], [Easy302, Exclusive]);
+        void Validate(params DeviceDefinition[] devices) => DeviceDefinition.Validate(devices, [first, second]);
     }
 
     [Fact]
@@ -177,9 +178,8 @@ public sealed class BusDeviceTests : IDisposable
     }
 
     [Theory]
-    [InlineData("UPDATE ConnectionDevices SET Model='future-model'", "不受支持")]
+    [InlineData("UPDATE ConnectionDevices SET Model=' '", "没有型号")]
     [InlineData("UPDATE ConnectionDevices SET Address='0'", "从站号应为")]
-    [InlineData("UPDATE ConnectionDevices SET Address=''", "从站号应为")]
     [InlineData("UPDATE ConnectionDevices SET Id='x'", "模块")]
     [InlineData("DELETE FROM ConnectionBuses", "总线不存在")]
     [InlineData("ALTER TABLE ConnectionDevices RENAME COLUMN Address TO Old", "模块")]
@@ -189,6 +189,21 @@ public sealed class BusDeviceTests : IDisposable
         using (var db = Connect(project)) db.Execute("PRAGMA foreign_keys=OFF; " + damage);
         Assert.False(TopologyProject.TryOpen(project.DatabaseFilePath, out _, out var error));
         Assert.Contains(reason, error);
+    }
+
+    [Fact]
+    public void UnknownModel_StillOpens_AndSurvivesOtherEdits()
+    {
+        var (project, bus, plc) = CreateWithPlc("缺少驱动");
+        using (var db = Connect(project)) db.Execute("UPDATE ConnectionDevices SET Model='future-model'");
+
+        var reopened = TopologyProject.Open(project.DatabaseFilePath);
+        var expected = plc with { Model = "future-model" };
+        Assert.Equal(expected, Assert.Single(reopened.GetDevices()));
+        var editor = new TopologyEditor(reopened);
+        editor.RenameBus(bus.Id, "改名");
+        editor.Save();
+        Assert.Equal(expected, Assert.Single(TopologyProject.Open(project.DatabaseFilePath).GetDevices()));
     }
 
     private (TopologyProject Project, BusDefinition Bus, DeviceDefinition Plc) CreateWithPlc(string name)

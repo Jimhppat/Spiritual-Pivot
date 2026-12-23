@@ -22,6 +22,20 @@ internal sealed class SettingsViewModel(StartupSettings settings, string? curren
         }
     } = settings.ProjectDirectory;
 
+    public bool CanResetDrivers => DriverDirectory != StartupSettings.DefaultDriverDirectory;
+
+    public string DriverDirectory
+    {
+        get;
+        set
+        {
+            if (field == value) return;
+            field = value;
+            PropertyChanged?.Invoke(this, new(nameof(DriverDirectory)));
+            PropertyChanged?.Invoke(this, new(nameof(CanResetDrivers)));
+        }
+    } = settings.DriverDirectory;
+
     public string? SelectedPath
     {
         get;
@@ -39,6 +53,7 @@ internal sealed class SettingsViewModel(StartupSettings settings, string? curren
     {
         var directory = ProjectDirectory;
         var path = SelectedPath;
+        var drivers = DriverDirectory;
         return Task.Run<(string Title, string Message)?>(() =>
         {
             // 只校验本次修改的选项，避免离线目录和失效的启动项目互相阻塞。
@@ -49,7 +64,10 @@ internal sealed class SettingsViewModel(StartupSettings settings, string? curren
                 !TopologyProject.TryOpen(path, out _, out var error))
                 return ($"无法设置默认打开项目 · {Path.GetFileName(path)}", error);
 
-            settings.Save(directory, path);
+            if (drivers != settings.DriverDirectory && drivers != StartupSettings.DefaultDriverDirectory && !Directory.Exists(drivers))
+                return ("无法设置驱动目录", "文件夹不存在或无法访问，请重新选择。");
+
+            settings.Save(directory, path, drivers);
             return null;
         });
     }

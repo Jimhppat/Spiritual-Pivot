@@ -81,13 +81,17 @@ flowchart LR
 
 ---
 
-## 4. 接入一种新设备的步骤
+## 4. 独立驱动库与接入新设备
 
-1. 实现 `IDeviceDriver` 和 `IDevice`（可参照测试里的虚构两路电源 `DemoPsuDriver`）。
-2. 参照 `DeviceContractTests` 编写虚拟设备测试，至少覆盖碎片应答、不应答、迟到应答、设备拒绝和断线重连。
-3. 在 `DeviceModel.All` 登记型号（`Id` 与驱动 `Model` 一致，标明 `MaxStation`，独占总线填 `null`）。
-4. 把驱动加入装配列表。
-5. 真机核对单位与量程、最慢应答时间，以及拔线、断电、重新上电后的输出状态。
+具体硬件的驱动放在独立的 DeviceLibrary 中，不进本仓库，也不引用本仓库。编写驱动的步骤和规则以该库的 README 为准。本仓库这一侧：
+
+- `lib/DeviceLibrary` 存放驱动库的接口和加载器两个 DLL，保证克隆后可以直接编译。驱动库的接口有变化时，用 Release 编译结果覆盖这两个文件，并重新编译所有驱动。
+- `SpiritualPivot.Drivers` 是唯一引用它们的项目。[DriverLibrary](../../src/SpiritualPivot.Drivers/DriverLibrary.cs) 按目录加载驱动，把型号信息转成 `DeviceModel`，并把 `IBytePipe` 转成驱动库的通道。
+- 驱动目录在“设置”中选择，默认是程序所在目录下的 `drivers`。改目录后立即生效，不断开已打开的总线。目录不变、只更新了驱动文件时，需要重启程序。
+- 某个驱动加载失败时记日志并跳过，不影响其他驱动。
+- 驱动以本程序的权限运行，驱动目录只放可信的文件。
+
+目前驱动只用于提供型号、检测模块在线和扫描设备。读取各路数值和控制输出要等通道与模块绑定后接入，届时再把驱动库的 `IDevice` 转成本仓库的 `IDevice`。
 
 ---
 

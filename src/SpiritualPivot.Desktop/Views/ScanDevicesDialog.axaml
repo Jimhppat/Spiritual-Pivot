@@ -1,0 +1,80 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:SpiritualPivot.Desktop.ViewModels"
+        xmlns:devices="using:SpiritualPivot.Application.Devices"
+        x:Class="SpiritualPivot.Desktop.Views.ScanDevicesDialog"
+        x:DataType="vm:ScanDevicesViewModel" x:CompileBindings="True"
+        Title="扫描设备" Width="680" Height="520" MinWidth="560" MinHeight="360"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False" FontFamily="Microsoft YaHei UI"
+        Background="{StaticResource SurfaceBrush}" Foreground="{StaticResource InkBrush}">
+  <Window.Styles>
+    <Style Selector="TextBlock.field">
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="FontWeight" Value="Bold" />
+    </Style>
+  </Window.Styles>
+  <Border BorderBrush="{StaticResource InkBrush}" BorderThickness="2" Background="{StaticResource SurfaceBrush}">
+    <Grid RowDefinitions="Auto,*,Auto">
+      <Border Background="{StaticResource DeckBrush}" BorderBrush="{StaticResource InkBrush}"
+              BorderThickness="0,0,0,2" Padding="22,14">
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+          <WrapPanel ItemSpacing="10" LineSpacing="8" IsEnabled="{Binding !IsRunning}">
+            <TextBlock Classes="field" Text="从站号" />
+            <TextBox x:Name="From" Width="64" Text="{Binding From}" AutomationProperties.Name="起始从站号" />
+            <TextBlock Classes="field" Text="至" />
+            <TextBox x:Name="To" Width="64" Text="{Binding To}" AutomationProperties.Name="结束从站号" />
+            <TextBlock Classes="field" Text="每个等待" Margin="12,0,0,0" />
+            <TextBox x:Name="Timeout" Width="72" Text="{Binding Timeout}" AutomationProperties.Name="每个从站等待毫秒数" />
+            <TextBlock Classes="field" Text="ms" />
+          </WrapPanel>
+          <Button x:Name="ToggleButton" Grid.Column="1" Classes="projectAction" Content="{Binding ToggleText}"
+                  IsDefault="True" Click="OnToggleClick" MinWidth="104" VerticalAlignment="Top" />
+        </Grid>
+      </Border>
+
+      <Grid Grid.Row="1" RowDefinitions="Auto,*" Margin="22,14" RowSpacing="12">
+        <StackPanel Spacing="6">
+          <TextBlock x:Name="Status" Text="{Binding Status}" FontWeight="Bold"
+                     IsVisible="{Binding Status, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+          <TextBlock x:Name="Error" Text="{Binding Error}" FontWeight="Bold" TextWrapping="Wrap"
+                     IsVisible="{Binding HasError}" Foreground="{StaticResource LinkBadBrush}" />
+        </StackPanel>
+        <ScrollViewer Grid.Row="1" IsVisible="{Binding HasItems}" HorizontalScrollBarVisibility="Disabled">
+          <ItemsControl ItemsSource="{Binding Items}" AutomationProperties.Name="扫描结果">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:ScanItem">
+                <Border Margin="0,0,3,6" Padding="12,6" BorderThickness="2" Background="{StaticResource DeckBrush}"
+                        BorderBrush="{StaticResource SubtleDividerBrush}" ToolTip.Tip="{Binding Result.Detail}">
+                  <Grid ColumnDefinitions="Auto,84,*,Auto,72" ColumnSpacing="12" MinHeight="34">
+                    <CheckBox IsChecked="{Binding IsSelected}" IsEnabled="{Binding CanSelect}" MinWidth="0"
+                              AutomationProperties.Name="{Binding Slot}" />
+                    <Border Grid.Column="1" Background="{StaticResource InkBrush}" Padding="6,3" VerticalAlignment="Center">
+                      <TextBlock Text="{Binding Slot}" Foreground="{StaticResource SurfaceBrush}" FontWeight="Bold"
+                                 HorizontalAlignment="Center" />
+                    </Border>
+                    <TextBlock Grid.Column="2" Text="{Binding ModelName}" IsVisible="{Binding !HasChoice}"
+                               FontWeight="Bold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                    <ComboBox Grid.Column="2" ItemsSource="{Binding Models}" SelectedItem="{Binding Model}"
+                              IsVisible="{Binding HasChoice}" DisplayMemberBinding="{Binding Name, DataType={x:Type devices:DeviceModel}}"
+                              HorizontalAlignment="Stretch" CornerRadius="0" AutomationProperties.Name="型号" />
+                    <TextBlock Grid.Column="3" Text="{Binding Note}" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="4" Text="{Binding Elapsed}" VerticalAlignment="Center" HorizontalAlignment="Right" />
+                  </Grid>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </ScrollViewer>
+      </Grid>
+
+      <Border Grid.Row="2" Background="{StaticResource DeckBrush}" BorderBrush="{StaticResource InkBrush}"
+              BorderThickness="0,2,0,0" Padding="22,14">
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="12">
+          <Button Classes="projectAction" Content="关闭" IsCancel="True" Click="OnCloseClick" MinWidth="86" />
+          <Button x:Name="AddButton" Classes="projectAction accent" Content="加入项目" IsEnabled="{Binding CanAdd}"
+                  Click="OnAddClick" MinWidth="104" />
+        </StackPanel>
+      </Border>
+    </Grid>
+  </Border>
+</Window>

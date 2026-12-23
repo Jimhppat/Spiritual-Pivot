@@ -23,6 +23,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Reference Include="DeviceLibrary.Abstractions" HintPath="..\..\lib\DeviceLibrary\DeviceLibrary.Abstractions.dll" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\..\src\SpiritualPivot.Kernel\SpiritualPivot.Kernel.csproj" />
     <ProjectReference Include="..\..\src\SpiritualPivot.Persistence\SpiritualPivot.Persistence.csproj" />
     <ProjectReference Include="..\..\src\SpiritualPivot.Application\SpiritualPivot.Application.csproj" />

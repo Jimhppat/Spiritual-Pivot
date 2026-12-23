@@ -60,16 +60,31 @@ public partial class ConnectionPage : ContentPage
     private async void OnCreateDeviceClick(object? sender, RoutedEventArgs e)
     {
         if (ViewModel is not { CanCreateDevice: true, Selected: { } row }) return;
-        await new DeviceDialog(null, row.NextStation, (model, name, station, count) =>
+        if (!CheckDrivers()) return;
+        await new DeviceDialog(ViewModel.Drivers.Models, null, row.NextStation, (model, name, station, count) =>
             ViewModel.CreateDevices(row.Bus.Id, model, name, station, count)).ShowDialog(Owner);
+    }
+
+    private async void OnScanClick(object? sender, RoutedEventArgs e)
+    {
+        if (ViewModel is not { CanScan: true, Selected: { } row } || !CheckDrivers()) return;
+        try { await new ScanDevicesDialog(ViewModel, row).ShowDialog(Owner); }
+        catch (Exception ex) { Owner.ProjectError.Show("扫描设备失败", ex); }
+    }
+
+    private bool CheckDrivers()
+    {
+        if (ViewModel.Drivers.Models.Count > 0) return true;
+        Owner.ProjectError.Show("没有可用的驱动", "请在“设置”中选择驱动目录。");
+        return false;
     }
 
     private async void OnEditDeviceClick(object? sender, RoutedEventArgs e)
     {
         if (ViewModel.SelectedDevice is not { } item) return;
-        await new DeviceDialog(item.Device, item.Station, (model, name, station, _) => ViewModel.UpdateDevice(item.Device with
+        await new DeviceDialog(ViewModel.Drivers.Models, item, item.Station, (model, name, station, _) => ViewModel.UpdateDevice(item.Device with
         {
-            Model = model.Id, Name = name, Address = model.MaxStation is null ? "" : station.ToString()
+            Model = model.Id, Name = name, Address = model.AddressOf(station)
         })).ShowDialog(Owner);
     }
 

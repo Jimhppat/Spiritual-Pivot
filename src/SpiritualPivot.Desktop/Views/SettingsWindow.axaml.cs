@@ -16,31 +16,42 @@ public partial class SettingsWindow : Window
 
     private void OnProjectGroupClick(object? sender, RoutedEventArgs e) => SettingsScroll.ScrollToHome();
 
-    private async void OnChooseDirectoryClick(object? sender, RoutedEventArgs e)
+    private async void OnChooseDirectoryClick(object? sender, RoutedEventArgs e) =>
+        await PickFolderAsync("选择项目存储文件夹", ViewModel.ProjectDirectory, SelectDirectory);
+
+    private async void OnChooseDriversClick(object? sender, RoutedEventArgs e) =>
+        await PickFolderAsync("选择驱动目录", ViewModel.DriverDirectory, SelectDrivers);
+
+    private async Task PickFolderAsync(string title, string current, Action<string> apply)
     {
         try
         {
-            using var start = await StorageProvider.TryGetFolderFromPathAsync(ViewModel.ProjectDirectory);
+            using var start = await StorageProvider.TryGetFolderFromPathAsync(current);
             var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
             {
-                Title = "选择项目存储文件夹",
+                Title = title,
                 SuggestedStartLocation = start,
                 AllowMultiple = false
             });
             if (folders.Count == 0) return;
             using var folder = folders[0];
-            if (folder.TryGetLocalPath() is not { } path)
-            {
-                ProjectError.Show("无法设置项目存储路径", "请选择本地文件夹。");
-                return;
-            }
-            SelectDirectory(Path.TrimEndingDirectorySeparator(path));
+            if (folder.TryGetLocalPath() is { } path) apply(Path.TrimEndingDirectorySeparator(path));
+            else ProjectError.Show("无法使用该文件夹", "请选择本地文件夹。");
         }
         catch (Exception ex)
         {
             ProjectError.Show("选择文件夹失败", ex);
         }
     }
+
+    private void SelectDrivers(string directory)
+    {
+        ProjectError.Dismiss();
+        ViewModel.DriverDirectory = directory;
+    }
+
+    private void OnResetDriversClick(object? sender, RoutedEventArgs e) =>
+        SelectDrivers(StartupSettings.DefaultDriverDirectory);
 
     private void SelectDirectory(string directory)
     {

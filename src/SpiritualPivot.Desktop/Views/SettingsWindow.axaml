@@ -2,6 +2,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="using:SpiritualPivot.Desktop.ViewModels"
         xmlns:controls="using:SpiritualPivot.Desktop.Controls"
+        xmlns:mi="using:Material.Icons.Avalonia"
         x:Class="SpiritualPivot.Desktop.Views.SettingsWindow"
         x:DataType="vm:SettingsViewModel" x:CompileBindings="True"
         Title="设置" Width="968" Height="624" MinWidth="520" MinHeight="300"
@@ -109,6 +110,26 @@
                       ToolTip.Tip="{Binding CurrentProjectPath}" Click="OnUseCurrentClick" />
               <Button x:Name="ClearProject" Classes="projectAction" Content="清除" IsEnabled="{Binding HasSelection}"
                       Click="OnClearProjectClick" AutomationProperties.Name="清除默认打开项目" />
+            </WrapPanel>
+          </StackPanel>
+          <Border Height="1.5" Background="{StaticResource SubtleDividerBrush}" />
+          <StackPanel Spacing="16">
+            <Border Classes="projectPath">
+              <Grid ColumnDefinitions="Auto,*">
+                <Border Classes="pathLabel">
+                  <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Top">
+                    <mi:MaterialIcon Kind="Chip" Width="24" Height="24" Foreground="{StaticResource AcidBrush}" />
+                    <TextBlock Text="驱动目录" />
+                  </StackPanel>
+                </Border>
+                <TextBlock Grid.Column="1" Classes="pathValue" Text="{Binding DriverDirectory}" />
+              </Grid>
+            </Border>
+            <WrapPanel ItemSpacing="10" LineSpacing="10" HorizontalAlignment="Right">
+              <Button x:Name="ChooseDrivers" Classes="projectAction" Content="选择文件夹…" Click="OnChooseDriversClick"
+                      AutomationProperties.Name="选择驱动目录" />
+              <Button x:Name="ResetDrivers" Classes="projectAction" Content="恢复默认" Click="OnResetDriversClick"
+                      IsEnabled="{Binding CanResetDrivers}" AutomationProperties.Name="恢复默认驱动目录" />
             </WrapPanel>
           </StackPanel>
         </StackPanel>

@@ -1,0 +1,105 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Runtime.CompilerServices;
+using DeviceLibrary.Runtime;
+using SpiritualPivot.Application.Connections;
+using SpiritualPivot.Application.Devices;
+using IDriver = DeviceLibrary.IDeviceDriver;
+
+namespace SpiritualPivot.Drivers;
+
+/// <summary>从独立驱动库加载的型号与驱动。</summary>
+public sealed class DriverLibrary
+{
+    private readonly Dictionary<string, IDriver> _drivers;
+
+    public DriverLibrary(IEnumerable<IDriver> drivers)
+    {
+        _drivers = drivers.ToDictionary(driver => driver.Info.Id);
+        Models = [.. _drivers.Values.Select(driver => driver.Info)
+            .Select(info => new DeviceModel(info.Id, info.Name, info.MaxAddress, info.Protocol))];
+    }
+
+    /// <summary>尚未加载时使用。</summary>
+    public static DriverLibrary Empty { get; } = new([]);
+
+    /// <summary>可以选用的全部型号。</summary>
+    public IReadOnlyList<DeviceModel> Models { get; }
+
+    /// <summary>没能加载的驱动及原因。</summary>
+    public IReadOnlyList<string> Failures { get; private init; } = [];
+
+    /// <summary>加载目录中的驱动，失败的记日志后跳过。</summary>
+    public static DriverLibrary Load(string directory)
+    {
+        var catalog = DriverCatalog.Load(directory);
+        foreach (var failure in catalog.Failures)
+            Trace.TraceWarning("[SpiritualPivot] 驱动没有加载：{0}，{1}", failure.Path, failure.Reason);
+        var library = new DriverLibrary(catalog.Drivers)
+        {
+            Failures = [.. catalog.Failures.Select(failure => $"{Path.GetFileName(failure.Path)}：{failure.Reason}")]
+        };
+        if (library.Models.Count > 0)
+            Trace.TraceInformation("[SpiritualPivot] 已加载驱动：{0}", string.Join("、", library.Models.Select(model => model.Name)));
+        return library;
+    }
+
+    /// <summary>缺少驱动时返回占位型号，模块仍可查看和删除。</summary>
+    public DeviceModel ModelOf(DeviceDefinition device) =>
+        Models.FirstOrDefault(model => model.Id == device.Model) ??
+        new DeviceModel(device.Model, $"缺少驱动 {device.Model}", device.IsExclusive ? null : int.MaxValue, IsMissing: true);
+
+    /// <summary>有驱动的模块，只有它们能测延迟。</summary>
+    public IEnumerable<DeviceDefinition> Supported(IEnumerable<DeviceDefinition> devices) =>
+        devices.Where(device => _drivers.ContainsKey(device.Model));
+
+    /// <summary>逐个从站号用驱动识别设备，只读不写。</summary>
+    /// <param name="exclusive">是否也找没有从站号的设备。</param>
+    public async IAsyncEnumerable<ScannedAddress> ScanAsync(IBytePipe pipe, int from, int to, TimeSpan timeout, bool exclusive,
+        [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        IDriver[] drivers = [.. _drivers.Values.Where(driver => exclusive || driver.Info.MaxAddress is not null)];
+        var options = new ScanOptions(from, to) { Timeout = timeout };
+        await foreach (var result in BusScanner.ScanAsync(new Channel(pipe), drivers, options, cancellationToken).ConfigureAwait(false))
+        {
+            var state = result.Outcome switch
+            {
+                ScanOutcome.Confirmed => ScanState.Confirmed,
+                ScanOutcome.Possible => ScanState.Possible,
+                ScanOutcome.Unknown => ScanState.Unknown,
+                ScanOutcome.Garbled => ScanState.Garbled,
+                _ => ScanState.Silent
+            };
+            yield return new ScannedAddress(
+                result.Address.Length == 0 ? null : int.Parse(result.Address, CultureInfo.InvariantCulture), state,
+                [.. result.Drivers.Select(info => Models.Single(model => model.Id == info.Id))], result.Detail, result.Elapsed);
+        }
+    }
+
+    /// <summary>用驱动的只读识别确认模块在线。</summary>
+    public async Task PingAsync(IBytePipe pipe, DeviceDefinition device, CancellationToken cancellationToken)
+    {
+        if (!_drivers.TryGetValue(device.Model, out var driver)) throw new InvalidOperationException($"缺少驱动“{device.Model}”。");
+        try
+        {
+            var identity = await driver.IdentifyAsync(new Channel(pipe), device.Address, cancellationToken).ConfigureAwait(false);
+            if (identity.Match == DeviceLibrary.Match.None)
+                throw new InvalidDataException($"应答的设备不是 {driver.Info.Name}。{identity.Detail}");
+        }
+        catch (DeviceLibrary.DeviceRejectedException ex)
+        {
+            Trace.WriteLine($"模块“{device.Name}”已应答，但拒绝识别请求：{ex.Message}");
+        }
+        catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            // 驱动自己的等待到时，按没有应答处理。
+            throw new TimeoutException("模块没有应答。", ex);
+        }
+    }
+
+    private sealed class Channel(IBytePipe pipe) : DeviceLibrary.IByteChannel
+    {
+        public ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken) => pipe.ReadAsync(buffer, cancellationToken);
+        public ValueTask WriteAsync(ReadOnlyMemory<byte> data, CancellationToken cancellationToken) => pipe.WriteAsync(data, cancellationToken);
+    }
+}

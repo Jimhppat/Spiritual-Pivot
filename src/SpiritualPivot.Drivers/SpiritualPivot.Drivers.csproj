@@ -5,6 +5,11 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
   </PropertyGroup>
+  <!-- 独立驱动库的接口与加载器，具体驱动在运行时按目录加载。 -->
+  <ItemGroup>
+    <Reference Include="DeviceLibrary.Abstractions" HintPath="..\..\lib\DeviceLibrary\DeviceLibrary.Abstractions.dll" />
+    <Reference Include="DeviceLibrary.Runtime" HintPath="..\..\lib\DeviceLibrary\DeviceLibrary.Runtime.dll" />
+  </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\SpiritualPivot.Application\SpiritualPivot.Application.csproj" />
   </ItemGroup>

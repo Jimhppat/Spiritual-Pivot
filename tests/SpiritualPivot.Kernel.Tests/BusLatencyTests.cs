@@ -27,7 +27,7 @@ public sealed class BusLatencyTests : IAsyncDisposable
         _ = ServeAsync();
         var port = ((IPEndPoint)_listener.LocalEndpoint).Port;
         _bus = new BusDefinition(Guid.CreateVersion7(), "485", new TcpClientEndpoint("127.0.0.1", port), new BusTimeouts(1000, ReadTimeout, 1000));
-        _service = new BusCommunicationService(new TransportFactory(), [_bus], Modules(1), RegisterProbe.PingAsync, TimeSpan.FromMilliseconds(30));
+        _service = new BusCommunicationService(new TransportFactory(), [_bus], Modules(1), TestDevices.PingAsync, TimeSpan.FromMilliseconds(30));
     }
 
     public async ValueTask DisposeAsync()
@@ -135,6 +135,63 @@ public sealed class BusLatencyTests : IAsyncDisposable
         Assert.All(_requests, request => Assert.Equal(100, request[3]));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Scan_FindsStations_AndLeavesTheBusAsItWas(bool connected)
+    {
+        _delay = station => station is 2 or 4 ? 0 : null;
+        if (connected)
+        {
+            await _service.ConnectAllAsync();
+            await WaitAsync(item => item.Total == 1);
+        }
+
+        var library = new DriverLibrary([new PingDriver()]);
+        var results = new List<ScannedAddress>();
+        await ScanAsync(results, library, 5);
+
+        Assert.Equal([1, 2, 3, 4, 5], results.Select(item => item.Station));
+        Assert.Equal([2, 4], results.Where(item => item.State == ScanState.Possible).Select(item => item.Station));
+        Assert.All(results.Where(item => item.State == ScanState.Possible), item => Assert.Equal("ping", Assert.Single(item.Models).Id));
+        Assert.Equal(connected ? BusState.Connected : BusState.Disconnected, Status.State);
+        Assert.Equal(1, _accepted);
+        if (!connected) return;
+
+        // 扫描结束后延迟监测继续工作。
+        _delay = _ => 0;
+        await WaitAsync(item => item.Responded == 1);
+    }
+
+    [Fact]
+    public async Task Scan_CanBeStopped_AndBusIsUsableAtOnce()
+    {
+        _delay = _ => null;
+        using var stop = new CancellationTokenSource();
+        var results = new List<ScannedAddress>();
+        var scanning = ScanAsync(results, new DriverLibrary([new PingDriver()]), 247, stop.Token);
+        while (_requests.Count < 3) await Task.Delay(5);
+        stop.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => scanning);
+        Assert.InRange(results.Count, 1, 10);
+        Assert.Equal(BusState.Disconnected, Status.State);
+
+        _delay = _ => 0;
+        Assert.Null((await ReadTestAsync()).Error);
+    }
+
+    [Fact]
+    public async Task UseAsync_ReportsOpenFailure_WithoutRunningTheAction()
+    {
+        var failed = new TransportOpenResult(new ConnectionFailure(ConnectionErrorCode.PortNotFound, "未找到串口"));
+        await using var service = ServiceWith(() => failed);
+        var ran = false;
+        var error = await Assert.ThrowsAsync<IOException>(() => service.Connections.UseAsync(service.GetSnapshot().Buses[0].BusId,
+            _ => Task.FromResult(ran = true), default));
+        Assert.Equal("未找到串口", error.Message);
+        Assert.False(ran);
+    }
+
     [Fact]
     public async Task Disconnect_WhileWaitingForReply_StopsAtOnce_AndReconnectMeasuresAgain()
     {
@@ -212,11 +269,40 @@ public sealed class BusLatencyTests : IAsyncDisposable
     private BusStatus Status => _service.GetSnapshot().Buses[0];
 
     private DeviceDefinition[] Modules(int count, bool allowNone = false) => allowNone && count == 0 ? [] :
-        DeviceDefinition.CreateMany(_bus.Id, DeviceModel.All[0], "PLC", station: 1, count);
+        DeviceDefinition.CreateMany(_bus.Id, TestDevices.Easy302, "PLC", station: 1, count);
 
     private Task<ProbeResult> ReadTestAsync() => _service.RunExclusiveAsync(_bus.Id, pipe => pipe is null
         ? RegisterProbe.ReadAsync(_service.Connections, Modules(1)[0], 100, 1, default)
         : RegisterProbe.ReadAsync(pipe, Modules(1)[0], 100, 1, default));
+
+    private Task ScanAsync(List<ScannedAddress> results, DriverLibrary library, int to, CancellationToken token = default)
+    {
+        return _service.RunExclusiveAsync(_bus.Id, pipe => pipe is null
+            ? _service.Connections.UseAsync(_bus.Id, RunAsync, token) : RunAsync(pipe), token);
+
+        async Task<bool> RunAsync(IBytePipe pipe)
+        {
+            await foreach (var item in library.ScanAsync(pipe, 1, to, TimeSpan.FromMilliseconds(60), exclusive: true, token)) results.Add(item);
+            return true;
+        }
+    }
+
+    private sealed class PingDriver : DeviceLibrary.IDeviceDriver
+    {
+        public DeviceLibrary.DriverInfo Info { get; } = new("ping", "ping", "测试", RegisterProbe.Protocol, 0, 247);
+
+        public async ValueTask<DeviceLibrary.Identification> IdentifyAsync(
+            DeviceLibrary.IByteChannel channel, string address, CancellationToken cancellationToken)
+        {
+            await channel.WriteAsync(ModbusRtu.Seal([byte.Parse(address), 3, 0, 0, 0, 1]), cancellationToken);
+            var reply = new byte[7];
+            for (var read = 0; read < reply.Length;) read += await channel.ReadAsync(reply.AsMemory(read), cancellationToken);
+            return new(DeviceLibrary.Match.Possible, "");
+        }
+
+        public ValueTask<DeviceLibrary.IDevice> OpenAsync(DeviceLibrary.IByteChannel channel, string address, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+    }
 
     private async Task<BusLatency> WaitAsync(Func<BusLatency, bool> done)
     {
@@ -235,7 +321,7 @@ public sealed class BusLatencyTests : IAsyncDisposable
     }
 
     private static BusCommunicationService ServiceWith(Func<TransportOpenResult> open) => new(new FakeFactory(open),
-        [new BusDefinition(Guid.CreateVersion7(), "串口", new SerialEndpoint("COM3"))], [], RegisterProbe.PingAsync, TimeSpan.FromMilliseconds(30));
+        [new BusDefinition(Guid.CreateVersion7(), "串口", new SerialEndpoint("COM3"))], [], TestDevices.PingAsync, TimeSpan.FromMilliseconds(30));
 
     private sealed class FakeFactory(Func<TransportOpenResult> open) : ITransportFactory
     {
