@@ -20,6 +20,7 @@ public partial class MainWindow : Window
     private readonly ChannelBindingPageViewModel _channels;
     private readonly ConnectionPageViewModel _connections;
     private readonly PointTablePageViewModel _points;
+    private readonly RecipePageViewModel _recipes;
     private readonly BusPowerViewModel _power = new();
     private readonly RunModeSwitch _run;
     private readonly ScanPageViewModel _scan = new();
@@ -32,6 +33,7 @@ public partial class MainWindow : Window
     private ChannelBindingPage? _channelPage;
     private ConnectionPage? _connectionPage;
     private PointTablePage? _pointPage;
+    private RecipePage? _recipePage;
     private ScanPage? _scanPage;
     private ConsolePage? _consolePage;
     private LogPage? _logPage;
@@ -48,6 +50,7 @@ public partial class MainWindow : Window
         _channels = new ChannelBindingPageViewModel(_topology);
         _connections = new ConnectionPageViewModel(_topology, new TransportFactory());
         _points = new PointTablePageViewModel(_topology, _connections);
+        _recipes = new RecipePageViewModel(new BurnInRecipeStore(), _settings.RecipeDirectory);
         _connections.ServiceChanged += _power.Attach;
         PowerPanel.DataContext = _power;
         _run = new RunModeSwitch(_topology, _connections);
@@ -98,6 +101,7 @@ public partial class MainWindow : Window
                 return _settings.DefaultProjectPath;
             }, "无法打开默认启动项目");
 
+            _recipes.SetDirectory(_settings.RecipeDirectory);
             if (_monitor.HasCabinets) ShowMonitor();
         }
         catch (Exception ex)
@@ -228,6 +232,13 @@ public partial class MainWindow : Window
         SwitchPage(_controlGroupPage, "控制分组", ControlGroupButton, showTopologyStatus: true);
     }
 
+    private void OnRecipeClick(object? sender, RoutedEventArgs e)
+    {
+        try { _recipes.Reload(); }
+        catch (Exception ex) { ProjectError.Show("读取配方目录失败", ex); }
+        SwitchPage(_recipePage ??= new RecipePage { DataContext = _recipes }, "测试配方", RecipeButton, showTopologyStatus: false);
+    }
+
     private async void OnScanClick(object? sender, RoutedEventArgs e)
     {
         MainContent.IsPaneOpen = false;
@@ -265,7 +276,7 @@ public partial class MainWindow : Window
         CurrentPageTitle.Text = title;
         TopologyStatusText.IsVisible = showTopologyStatus;
         Button[] navButtons = [MonitorButton, TopologyButton, ChannelButton, ConnectionButton,
-            PointTableButton, ControlGroupButton, ScanButton, ConsoleButton, LogButton, BlackBoxButton];
+            PointTableButton, ControlGroupButton, RecipeButton, ScanButton, ConsoleButton, LogButton, BlackBoxButton];
         foreach (var button in navButtons) button.Classes.Set("current", ReferenceEquals(button, activeButton));
     }
 
@@ -282,8 +293,14 @@ public partial class MainWindow : Window
         }
 
         var drivers = _settings.DriverDirectory;
+        var recipes = _settings.RecipeDirectory;
         await settings.ShowDialog(this);
         if (_settings.DriverDirectory != drivers) await ReloadDriversAsync();
+        if (_settings.RecipeDirectory != recipes)
+        {
+            try { _recipes.SetDirectory(_settings.RecipeDirectory); }
+            catch (Exception ex) { ProjectError.Show("读取配方目录失败", ex); }
+        }
     }
 
     private async Task ReloadDriversAsync()
