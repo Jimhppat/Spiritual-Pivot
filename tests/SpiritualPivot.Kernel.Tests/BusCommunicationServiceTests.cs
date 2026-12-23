@@ -154,6 +154,46 @@ public sealed class BusCommunicationServiceTests
 
         Assert.True(disconnected.AllSucceeded);
         Assert.False(connectOutcome.AllSucceeded);
+        Assert.True(Assert.Single(connectOutcome.Outcomes).Canceled);
+        Assert.Equal(CommunicationState.Disconnected, service.GetSnapshot().State);
+    }
+
+    [Fact]
+    public async Task FailedConnect_IsNotReportedAsCanceled()
+    {
+        var factory = new FakeFactory
+        {
+            OnOpen = (_, _) => ValueTask.FromResult(
+                new TransportOpenResult(new ConnectionFailure(ConnectionErrorCode.ConnectionRefused, "远端拒绝连接")))
+        };
+        await using var service = new BusCommunicationService(factory, [Serial("总线A", "COM5")]);
+
+        var outcome = Assert.Single((await service.ConnectAllAsync()).Outcomes);
+
+        Assert.False(outcome.Succeeded);
+        Assert.False(outcome.Canceled);
+    }
+
+    [Fact]
+    public async Task Dispose_WhenReleaseTimesOut_CanBeRetriedAndStillWaitsForHandle()
+    {
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var factory = new FakeFactory
+        {
+            OnOpen = (_, _) => ValueTask.FromResult(new TransportOpenResult(new FakePipe { Release = release.Task }))
+        };
+        var service = new BusCommunicationService(factory, [Serial("卡住的总线", "COM9")]);
+        Assert.True((await service.ConnectAllAsync()).AllSucceeded);
+
+        await Assert.ThrowsAsync<TimeoutException>(() => service.DisposeAsync().AsTask());
+
+        // 句柄仍未释放，再次释放必须继续等待而不是直接成功。
+        var retry = service.DisposeAsync().AsTask();
+        await Task.Delay(100);
+        Assert.False(retry.IsCompleted);
+
+        release.SetResult();
+        await retry.WaitAsync(TimeSpan.FromSeconds(5));
         Assert.Equal(CommunicationState.Disconnected, service.GetSnapshot().State);
     }
 
@@ -236,11 +276,13 @@ public sealed class BusCommunicationServiceTests
 
         public ValueTask WriteAsync(ReadOnlyMemory<byte> data, CancellationToken cancellationToken = default) => default;
 
-        public ValueTask DisposeAsync()
+        public Task Release { get; init; } = Task.CompletedTask;
+
+        public async ValueTask DisposeAsync()
         {
             _closed.Cancel();
+            await Release;
             _closed.Dispose();
-            return default;
         }
     }
 }

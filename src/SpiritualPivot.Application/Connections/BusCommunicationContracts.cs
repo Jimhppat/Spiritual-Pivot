@@ -57,7 +57,8 @@ public sealed record BusActionOutcome(
     string BusName,
     bool Succeeded,
     ConnectionFailure? Failure = null,
-    string? ErrorMessage = null);
+    string? ErrorMessage = null,
+    bool Canceled = false);
 
 /// <summary>批量连接或断开的汇总结果。</summary>
 public sealed record CommunicationBatchResult(IReadOnlyList<BusActionOutcome> Outcomes)

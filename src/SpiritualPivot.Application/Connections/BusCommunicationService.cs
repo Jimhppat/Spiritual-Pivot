@@ -127,8 +127,15 @@ public sealed class BusCommunicationService : IBusCommunicationService
             pendingConnect = _connectingTask;
         }
 
+        try { await _manager.DisposeAsync().ConfigureAwait(false); }
+        catch
+        {
+            // 释放未完成时保持可用，允许重试。
+            lock (_gate) _disposed = false;
+            throw;
+        }
+
         _manager.StateChanged -= OnBusStateChanged;
-        await _manager.DisposeAsync().ConfigureAwait(false);
         if (pendingConnect is not null)
             await pendingConnect.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
     }
@@ -188,10 +195,11 @@ public sealed class BusCommunicationService : IBusCommunicationService
         }
         catch (OperationCanceledException)
         {
-            return new BusActionOutcome(bus.Id, bus.Name, Succeeded: false, ErrorMessage: "连接已取消。");
+            return new BusActionOutcome(bus.Id, bus.Name, Succeeded: false, ErrorMessage: "连接已取消。", Canceled: true);
         }
         catch (Exception ex)
         {
+            Trace.TraceError("[SpiritualPivot] 连接总线“{0}”失败：{1}", bus.Name, ex);
             return new BusActionOutcome(bus.Id, bus.Name, Succeeded: false, ErrorMessage: ex.Message);
         }
     }

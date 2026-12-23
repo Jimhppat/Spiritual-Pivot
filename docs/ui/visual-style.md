@@ -31,7 +31,7 @@
 
 ## 03　主窗体与产品监控
 
-[主窗体](../../src/SpiritualPivot.Desktop/Views/MainWindow.axaml) 默认最大化。黑色标题栏 48 DIP，白色控制栏 52 DIP，主内容区自适应，信息栏 32 DIP。标题栏使用荧光黄五斜杠和白色品牌字标。信息栏不显示项目名称，左侧用紧凑尺寸的胶囊滑块切换实机与仿真。实机时信息栏为黑色，仿真时整条变为荧光黄。
+[主窗体](../../src/SpiritualPivot.Desktop/Views/MainWindow.axaml) 默认最大化。黑色标题栏 48 DIP，白色控制栏 52 DIP，主内容区自适应，信息栏 32 DIP。标题栏使用荧光黄五斜杠和白色品牌字标。控制栏左侧为侧边栏开关和当前页名，右端为“开机”和“关机”。信息栏不显示项目名称，左侧用紧凑尺寸的胶囊滑块切换实机与仿真。实机时信息栏为黑色，仿真时整条变为荧光黄。
 
 [产品监控页](../../src/SpiritualPivot.Desktop/Views/MonitorPage.axaml) 按以下规则展示当前柜体。
 

@@ -2,7 +2,7 @@
 
 | 项 | 内容 |
 |---|---|
-| 状态 | 后端接口与实现（`IBusCommunicationService` / `BusCommunicationService`）及单测已就绪，待前端接入按钮与状态展示 |
+| 状态 | 后端服务及单测已就绪；主窗体控制栏的“开机 / 关机”按钮已接入，待真机联调 |
 | 日期 | 2026-12-23 |
 | 前端依赖 | 仅依赖 `SpiritualPivot.Application`（不需要引用 `Communication`、`Persistence` 或 `Drivers`） |
 | 关联文档 | [项目总线、模块与连接管理设计](connectivity.md) · [桌面端 UI 视觉规范](../ui/visual-style.md) |
@@ -46,7 +46,7 @@ public interface IBusCommunicationService : IAsyncDisposable
   - `CanConnect` / `CanDisconnect`：已按状态算好的按钮可用性，可直接绑定 `IsEnabled`
 - **`CommunicationBatchResult`**（`ConnectAllAsync` / `DisconnectAllAsync` 返回值）：
   - `AllSucceeded` / `SucceededCount` / `FailedCount`
-  - `Outcomes`：每条总线的 `BusActionOutcome(BusId, BusName, Succeeded, Failure, ErrorMessage)`
+  - `Outcomes`：每条总线的 `BusActionOutcome(BusId, BusName, Succeeded, Failure, ErrorMessage, Canceled)`。`Canceled` 为真表示连接途中被主动取消，不按失败提示
 
 ---
 
@@ -95,81 +95,15 @@ public interface IBusCommunicationService : IAsyncDisposable
 
 ---
 
-## 5. ViewModel 最小对接样板
+## 5. 控制栏的开机与关机
 
-```csharp
-using System.ComponentModel;
-using Avalonia.Threading;
-using SpiritualPivot.Application.Connections;
+主窗体控制栏右端有“开机”和“关机”两个按钮，在所有页面都可用，由 [BusPowerViewModel](../../src/SpiritualPivot.Desktop/ViewModels/BusPowerViewModel.cs) 对接本服务。目前只打开和关闭总线，不向设备发送任何报文。
 
-public sealed class BusToolbarViewModel : INotifyPropertyChanged, IDisposable
-{
-    private readonly IBusCommunicationService _communication;
-
-    public BusToolbarViewModel(IBusCommunicationService communication)
-    {
-        _communication = communication;
-        _communication.StateChanged += OnStateChanged;
-        Apply(_communication.GetSnapshot());
-    }
-
-    public CommunicationState State { get; private set; }
-    public IReadOnlyList<BusStatus> Buses { get; private set; } = [];
-    public bool CanConnect { get; private set; }
-    public bool CanDisconnect { get; private set; }
-    public string StatusText { get; private set; } = "未连接";
-    public string? ErrorSummary { get; private set; }
-
-    public async Task ConnectAllAsync()
-    {
-        var result = await _communication.ConnectAllAsync();
-        ErrorSummary = result.AllSucceeded
-            ? null
-            : string.Join("；", result.Outcomes.Where(o => !o.Succeeded).Select(o => $"{o.BusName}：{o.ErrorMessage}"));
-        Notify(nameof(ErrorSummary));
-    }
-
-    public async Task DisconnectAllAsync()
-    {
-        var result = await _communication.DisconnectAllAsync();
-        ErrorSummary = result.AllSucceeded
-            ? null
-            : string.Join("；", result.Outcomes.Where(o => !o.Succeeded).Select(o => $"{o.BusName}：{o.ErrorMessage}"));
-        Notify(nameof(ErrorSummary));
-    }
-
-    public void Dispose() => _communication.StateChanged -= OnStateChanged;
-
-    private void OnStateChanged(CommunicationSnapshot snapshot) =>
-        Dispatcher.UIThread.Post(() => Apply(snapshot));
-
-    private void Apply(CommunicationSnapshot snapshot)
-    {
-        State = snapshot.State;
-        Buses = snapshot.Buses;
-        CanConnect = snapshot.CanConnect;
-        CanDisconnect = snapshot.CanDisconnect;
-        StatusText = snapshot.State switch
-        {
-            CommunicationState.NoBuses => "未配置总线",
-            CommunicationState.Connecting => $"连接中 ({snapshot.ConnectedCount}/{snapshot.TotalCount})",
-            CommunicationState.Connected => $"已连接 ({snapshot.ConnectedCount}/{snapshot.TotalCount})",
-            CommunicationState.PartiallyConnected => $"部分已连接 ({snapshot.ConnectedCount}/{snapshot.TotalCount})",
-            CommunicationState.Disconnecting => "断开中",
-            CommunicationState.Faulted => "连接故障",
-            _ => "未连接"
-        };
-        Notify(nameof(State), nameof(Buses), nameof(CanConnect), nameof(CanDisconnect), nameof(StatusText));
-    }
-
-    public event PropertyChangedEventHandler? PropertyChanged;
-
-    private void Notify(params ReadOnlySpan<string> names)
-    {
-        foreach (var name in names) PropertyChanged?.Invoke(this, new(name));
-    }
-}
-```
+- **开机**对应 `ConnectAllAsync`，**关机**对应 `DisconnectAllAsync`，可用性取自 `CanConnect` 和 `CanDisconnect`。
+- 连接途中“开机”显示为“开机中”，此时点“关机”会取消连接。断开途中“关机”显示为“关机中”。鼠标悬停显示聚合状态，例如“已连接 2/3”。
+- 部分总线失败时，其余总线照常打开，并弹出失败总线的名称和原因。再点“开机”只补连失败的总线。
+- 总线配置有未保存的连接参数、新增或删除时，点“开机”只提示先保存。
+- 未打开项目、未配置总线或处于仿真时，两个按钮都禁用。
 
 ---
 
@@ -223,29 +157,10 @@ public static class MockBusCommunication
 
 ---
 
-## 7. 宿主（Desktop）组装参考
+## 7. 宿主（Desktop）组装
 
-在 `SpiritualPivot.Desktop`（唯一同时引用 `Persistence`、`Communication` 与界面层的工程）中，打开项目或切回实机时创建服务，项目保存总线配置后调用 `ReloadBuses`，切项目/切仿真/退出时 `await service.DisposeAsync()`：
+[ConnectionPageViewModel](../../src/SpiritualPivot.Desktop/ViewModels/ConnectionPageViewModel.cs) 在打开项目或切回实机时创建服务，保存后调用 `ReloadBuses`，切换项目、切到仿真或退出时释放服务。
 
-```csharp
-using SpiritualPivot.Application.Connections;
-using SpiritualPivot.Communication;
-using SpiritualPivot.Persistence;
-
-// 1. 打开项目后创建通讯服务（直接读取项目已保存的物理总线）
-var project = TopologyProject.Open(projectDbPath);
-var communication = new BusCommunicationService(new TransportFactory(), project);
-
-// 2. 把 IBusCommunicationService 交给前端 ViewModel（前端只见接口）
-var toolbarVm = new BusToolbarViewModel(communication);
-
-// 3. 项目在拓扑/连接管理页保存新总线配置后同步
-communication.ReloadBuses(project.GetBuses());
-
-// 4. 上层协议或读取测试共享同一批已连接的总线，不重复开串口
-// await using var pipe = communication.Connections.Acquire(busId);
-
-// 5. 切换项目、切仿真或程序退出时释放全部物理连接
-toolbarVm.Dispose();
-await communication.DisposeAsync();
-```
+- **一个项目只创建一个服务**。连接管理页、读取测试和控制栏按钮共用它，底层管理器从 `Connections` 取得。另建一个会让两处争抢同一个串口。
+- 服务更换时通过 `ServiceChanged` 通知控制栏，停用时传 null。
+- `DisposeAsync` 释放超时会抛出异常，服务保持可用，可以再次释放。句柄没有释放完之前不会返回成功。

@@ -16,6 +16,7 @@ public partial class MainWindow : Window
     private readonly ControlGroupPageViewModel _controlGroups;
     private readonly ChannelBindingPageViewModel _channels;
     private readonly ConnectionPageViewModel _connections;
+    private readonly BusPowerViewModel _power = new();
     private readonly RunModeSwitch _run;
     private readonly ScanPageViewModel _scan = new();
     private readonly ConsolePageViewModel _console;
@@ -40,6 +41,8 @@ public partial class MainWindow : Window
         _controlGroups = new ControlGroupPageViewModel(_topology);
         _channels = new ChannelBindingPageViewModel(_topology);
         _connections = new ConnectionPageViewModel(_topology, new TransportFactory());
+        _connections.ServiceChanged += _power.Attach;
+        PowerPanel.DataContext = _power;
         _run = new RunModeSwitch(_topology, _connections);
         _console = new ConsolePageViewModel(_run);
         ModeSlider.Items = ["实机", "仿真"];
@@ -102,6 +105,24 @@ public partial class MainWindow : Window
             _console.Attach(_topology.Project as TopologyProject);
         }
         catch (Exception ex) { ProjectError.Show("切换实机与仿真失败", ex); }
+    }
+
+    private async void OnPowerOnClick(object? sender, RoutedEventArgs e)
+    {
+        if (_connections.HasUnsavedBuses) ProjectError.Show("无法开机", "总线配置有未保存的修改，请先保存。");
+        else await SwitchPowerAsync("开机失败", _power.PowerOnAsync);
+    }
+
+    private async void OnPowerOffClick(object? sender, RoutedEventArgs e) =>
+        await SwitchPowerAsync("关机失败", _power.PowerOffAsync);
+
+    private async Task SwitchPowerAsync(string title, Func<Task<string?>> action)
+    {
+        try
+        {
+            if (await action() is { } reason) ProjectError.ShowLogged(title, reason);
+        }
+        catch (Exception ex) { ProjectError.Show(title, ex); }
     }
 
     private void OnDrawerOpened(object? sender, RoutedEventArgs e) => MonitorButton.Focus();
