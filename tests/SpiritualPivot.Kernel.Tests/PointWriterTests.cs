@@ -19,6 +19,7 @@ public sealed class PointWriterTests : IAsyncDisposable
     private readonly DeviceDefinition _plc;
     private readonly PlcPoint _voltage;
     private readonly BusCommunicationService _service;
+    private PointAccess Access => new(_service, TestDevices.Drivers);
     // 返回应答，为空表示不应答；默认写入并回显。
     private volatile Func<byte[], byte[]?>? _onWrite;
     private volatile bool _muteReads;
@@ -96,13 +97,13 @@ public sealed class PointWriterTests : IAsyncDisposable
     {
         await _service.ConnectAllAsync();
         PlcPoint temperature = new(_plc.Id, "D", 502, "设定温度", PointType.Int16, true, "", 0.1m);
-        var result = await PointWriter.WriteAsync(_service, TestDevices.Drivers, _plc, temperature, PointControl.FromNumber(temperature, "-12.5"));
+        var result = await Access.WriteAsync(_plc, temperature, PointControl.FromNumber(temperature, "-12.5"));
         Assert.True(result.IsConfirmed, result.Message);
         Assert.Equal(unchecked((ushort)-125), _memory[502]);
 
         PlcPoint start = new(_plc.Id, "M", 10, "启动", PointType.Bit, true, "");
         Assert.Equal(["ON", "OFF"], PointControl.OptionsOf(start).Select(option => option.Name));
-        result = await PointWriter.WriteAsync(_service, TestDevices.Drivers, _plc, start, PointControl.OptionsOf(start)[0]);
+        result = await Access.WriteAsync(_plc, start, PointControl.OptionsOf(start)[0]);
         Assert.True(result.IsConfirmed, result.Message);
         Assert.Equal(1, _memory[10]);
 
@@ -153,7 +154,7 @@ public sealed class PointWriterTests : IAsyncDisposable
         Assert.Empty(_requests);
 
         Task Refuse(PlcPoint point, PointPreset preset) => Assert.ThrowsAsync<InvalidOperationException>(() =>
-            PointWriter.WriteAsync(_service, TestDevices.Drivers, _plc, point, preset));
+            Access.WriteAsync(_plc, point, preset));
     }
 
     [Fact]
@@ -169,8 +170,7 @@ public sealed class PointWriterTests : IAsyncDisposable
         Assert.Empty(_requests);
     }
 
-    private Task<PointWriteResult> SendAsync(PlcPoint point, string name) => PointWriter.WriteAsync(
-        _service, TestDevices.Drivers, _plc, point, PointPresets.Of(point).Single(preset => preset.Name == name));
+    private Task<PointWriteResult> SendAsync(PlcPoint point, string name) => Access.WriteAsync(_plc, point, PointPresets.Of(point).Single(preset => preset.Name == name));
 
     private void Store(byte[] request) => _memory[request[2] << 8 | request[3]] = (ushort)(request[4] << 8 | request[5]);
 

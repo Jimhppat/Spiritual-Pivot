@@ -56,7 +56,7 @@ flowchart LR
   - `src/SpiritualPivot.Application`：应用编排、端口定义、连接管理、监控投影、总线调度与仿真
   - `src/SpiritualPivot.Persistence`：项目 SQLite + `.positions.json`、扫码会话 SQLite、点位表 Excel、跨进程访问锁
   - `src/SpiritualPivot.Communication`：串口与 TCP 传输适配
-  - `src/SpiritualPivot.Drivers`：驱动库加载适配、`PointProbe` 读取测试、`PointReader` / `PointWriter` 按点位表读取与下发、扫描设备
+  - `src/SpiritualPivot.Drivers`：驱动库加载适配、`PointProbe` 读取测试、`PointAccess` 按点位表读取与下发、扫描设备
   - `lib/DeviceLibrary`：独立驱动库的接口与加载器 DLL
   - `src/SpiritualPivot.Desktop`：Avalonia 桌面端与日志基础设施
   - `tests/SpiritualPivot.Kernel.Tests`：全层单元测试与契约回归测试

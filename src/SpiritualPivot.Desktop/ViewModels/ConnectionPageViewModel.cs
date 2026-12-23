@@ -49,11 +49,11 @@ public sealed class ConnectionPageViewModel : INotifyPropertyChanged, IAsyncDisp
 
     internal IConnectionManager? Manager => _service?.Connections;
 
-    /// <summary>取得模块的通讯服务，不能收发时说明原因。</summary>
-    internal IBusCommunicationService ServiceFor(DeviceDefinition device)
+    /// <summary>取得模块的点位读写，不能收发时说明原因。</summary>
+    internal IPointAccess PointsFor(DeviceDefinition device)
     {
         if (_service is not { } service) throw new InvalidOperationException("仿真时不连接 PLC，请先切换到实机。");
-        return _topology.Project?.GetDevices().Any(item => item with { Name = device.Name } == device) == true ? service
+        return _topology.Project?.GetDevices().Any(item => item with { Name = device.Name } == device) == true ? new PointAccess(service, Drivers)
             : throw new InvalidOperationException("模块有未保存的修改，请先保存项目。");
     }
 

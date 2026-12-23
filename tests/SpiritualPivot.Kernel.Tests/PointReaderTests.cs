@@ -18,6 +18,7 @@ public sealed class PointReaderTests : IAsyncDisposable
     private readonly BusDefinition _bus;
     private readonly DeviceDefinition _plc;
     private readonly BusCommunicationService _service;
+    private PointAccess Access => new(_service, TestDevices.Drivers);
     // 默认每个编号的值就是编号本身。
     private volatile Func<int, int, byte[]?> _answer = (start, count) => Values(start, count);
     private volatile int _delay;
@@ -140,14 +141,14 @@ public sealed class PointReaderTests : IAsyncDisposable
     public async Task Round_EndsEarly_WhenTheReaderIsNoLongerInterested()
     {
         await _service.ConnectAllAsync();
-        await PointReader.ReadAsync(_service, TestDevices.Drivers, _plc, [Point("D", 0), Point("D", 100)], _ => false, default);
+        await Access.ReadAsync(_plc, [Point("D", 0), Point("D", 100)], _ => false, default);
         Assert.Single(_requests);
     }
 
-    private async Task<(string? Error, List<PointText> Texts)> ReadAsync(params PlcPoint[] points)
+    private async Task<(string? Error, List<PointSample> Texts)> ReadAsync(params PlcPoint[] points)
     {
-        var texts = new List<PointText>();
-        var error = await PointReader.ReadAsync(_service, TestDevices.Drivers, _plc, points, part => { texts.AddRange(part); return true; }, default);
+        var texts = new List<PointSample>();
+        var error = await Access.ReadAsync(_plc, points, part => { texts.AddRange(part); return true; }, default);
         return (error, texts);
     }
 
