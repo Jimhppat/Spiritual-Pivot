@@ -279,6 +279,14 @@
                 <TextBlock Text="日志" VerticalAlignment="Center" />
               </StackPanel>
             </Button>
+            <Button x:Name="BlackBoxButton" Classes="drawerItem"
+                    AutomationProperties.Name="黑匣子" Click="OnBlackBoxClick">
+              <StackPanel Orientation="Horizontal" Spacing="12">
+                <mi:MaterialIcon Kind="TimelineClockOutline" Width="20" Height="20"
+                                 Foreground="{Binding $parent[Button].Foreground}" />
+                <TextBlock Text="黑匣子" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
             <Button x:Name="SettingsButton" Classes="drawerItem"
                     AutomationProperties.Name="设置" Click="OnSettingsClick">
               <StackPanel Orientation="Horizontal" Spacing="12">

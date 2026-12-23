@@ -156,6 +156,7 @@ public sealed class SqliteBlackBoxStore : IBlackBoxSink, IBlackBoxQuery
         if (!Directory.Exists(_directory)) return [];
 
         var files = ListMatchingFiles(filter.FromUtc, filter.ToUtc);
+        if (filter.NewestFirst) Array.Reverse(files);
         var (sql, parameters) = BuildQuerySql(filter);
         var results = new List<BlackBoxEvent>();
 
@@ -213,7 +214,8 @@ public sealed class SqliteBlackBoxStore : IBlackBoxSink, IBlackBoxQuery
             sql.Append(@" AND (Summary LIKE @Keyword ESCAPE '\' OR Action LIKE @Keyword ESCAPE '\' OR TargetName LIKE @Keyword ESCAPE '\')");
             p.Add("Keyword", $"%{escaped}%");
         }
-        sql.Append(" ORDER BY UtcAt ASC, RunId ASC, Sequence ASC LIMIT @Limit;");
+        var order = filter.NewestFirst ? "DESC" : "ASC";
+        sql.Append($" ORDER BY UtcAt {order}, RunId {order}, Sequence {order} LIMIT @Limit;");
         return (sql.ToString(), p);
     }
 

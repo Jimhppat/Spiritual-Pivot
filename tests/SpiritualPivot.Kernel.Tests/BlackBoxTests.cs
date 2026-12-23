@@ -41,6 +41,21 @@ public sealed class BlackBoxTests : IDisposable
     }
 
     [Fact]
+    public async Task NewestFirst_KeepsTheLatestEvents_AcrossDays()
+    {
+        await using var store = new SqliteBlackBoxStore(_tempDir);
+        var runId = Guid.CreateVersion7();
+        var midnight = new DateTimeOffset(2026, 12, 23, 0, 0, 0, TimeSpan.Zero);
+        await store.AppendBatchAsync([.. Enumerable.Range(1, 6).Select(i => new BlackBoxEvent(i, runId, midnight.AddMinutes(i * 10 - 35), i, false, null,
+            BlackBoxCategory.System, BlackBoxSeverity.Info, "Act", $"事件{i}"))]);
+
+        var latest = await store.QueryAsync(new BlackBoxQueryFilter(Limit: 4, NewestFirst: true));
+        Assert.Equal([6L, 5, 4, 3], latest.Select(item => item.Sequence));
+        var oldest = await store.QueryAsync(new BlackBoxQueryFilter(Limit: 4));
+        Assert.Equal([1L, 2, 3, 4], oldest.Select(item => item.Sequence));
+    }
+
+    [Fact]
     public async Task Engine_PreservesPriorityEvents_AndAuditsDroppedNormalEventsUnderOverload()
     {
         var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);

@@ -33,6 +33,7 @@ public partial class MainWindow : Window
     private ScanPage? _scanPage;
     private ConsolePage? _consolePage;
     private LogPage? _logPage;
+    private BlackBoxPage? _blackBoxPage;
     private bool _confirmingClose;
     private bool _allowClose;
 
@@ -235,6 +236,10 @@ public partial class MainWindow : Window
     private void OnLogClick(object? sender, RoutedEventArgs e) =>
         SwitchPage(_logPage ??= new LogPage { DataContext = _log }, "日志", LogButton, showTopologyStatus: false);
 
+    private void OnBlackBoxClick(object? sender, RoutedEventArgs e) =>
+        SwitchPage(_blackBoxPage ??= new BlackBoxPage(new BlackBoxPageViewModel(AppBlackBox.QueryService)),
+            "黑匣子", BlackBoxButton, showTopologyStatus: false);
+
     private void SwitchPage(Control page, string title, Button activeButton, bool showTopologyStatus)
     {
         MainContent.IsPaneOpen = false;
@@ -242,7 +247,7 @@ public partial class MainWindow : Window
         CurrentPageTitle.Text = title;
         TopologyStatusText.IsVisible = showTopologyStatus;
         Button[] navButtons = [MonitorButton, TopologyButton, ChannelButton, ConnectionButton,
-            ControlGroupButton, ScanButton, ConsoleButton, LogButton];
+            ControlGroupButton, ScanButton, ConsoleButton, LogButton, BlackBoxButton];
         foreach (var button in navButtons) button.Classes.Set("current", ReferenceEquals(button, activeButton));
     }
 

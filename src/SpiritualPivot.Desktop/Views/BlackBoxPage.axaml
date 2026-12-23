@@ -1,0 +1,180 @@
+<ContentPage xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:SpiritualPivot.Desktop.ViewModels"
+             x:Class="SpiritualPivot.Desktop.Views.BlackBoxPage"
+             x:DataType="vm:BlackBoxPageViewModel" x:CompileBindings="True"
+             Background="{StaticResource WorkspaceBrush}">
+  <ContentPage.Styles>
+    <Style Selector="TextBlock.field">
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="FontWeight" Value="Bold" />
+    </Style>
+    <Style Selector="ComboBox">
+      <Setter Property="Height" Value="38" />
+      <Setter Property="CornerRadius" Value="0" />
+      <Setter Property="BorderThickness" Value="2" />
+      <Setter Property="BorderBrush" Value="{StaticResource InkBrush}" />
+    </Style>
+    <Style Selector="CalendarDatePicker">
+      <Setter Property="Width" Value="136" />
+      <Setter Property="Height" Value="38" />
+      <Setter Property="CornerRadius" Value="0" />
+      <Setter Property="BorderThickness" Value="2" />
+      <Setter Property="BorderBrush" Value="{StaticResource InkBrush}" />
+      <Setter Property="SelectedDateFormat" Value="Custom" />
+      <Setter Property="CustomDateFormatString" Value="yyyy-MM-dd" />
+    </Style>
+    <Style Selector="Border.columns TextBlock">
+      <Setter Property="Foreground" Value="{StaticResource SurfaceBrush}" />
+      <Setter Property="FontWeight" Value="Bold" />
+      <Setter Property="FontSize" Value="13" />
+    </Style>
+  </ContentPage.Styles>
+  <Grid RowDefinitions="Auto,Auto,*,Auto">
+    <Border Background="{StaticResource DeckBrush}" BorderBrush="{StaticResource InkBrush}"
+            BorderThickness="0,0,0,2.5" Padding="16,10">
+      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+        <WrapPanel ItemSpacing="10" LineSpacing="8">
+          <Button x:Name="CurrentButton" Classes="projectAction" Classes.accent="{Binding IsCurrent}" Content="本次运行" Click="OnCurrentClick" />
+          <Button x:Name="HistoryButton" Classes="projectAction" Classes.accent="{Binding IsHistory}" Content="历史" Click="OnHistoryClick" />
+          <StackPanel Orientation="Horizontal" Spacing="10" IsVisible="{Binding IsHistory}">
+            <TextBlock Classes="field" Text="日期" />
+            <CalendarDatePicker x:Name="FromDate" SelectedDate="{Binding FromDate, Mode=TwoWay}" AutomationProperties.Name="开始日期" />
+            <TextBlock Classes="field" Text="至" />
+            <CalendarDatePicker x:Name="ToDate" SelectedDate="{Binding ToDate, Mode=TwoWay}" AutomationProperties.Name="结束日期" />
+          </StackPanel>
+          <Rectangle Width="2" Height="20" Fill="{StaticResource InkBrush}" VerticalAlignment="Center" />
+          <StackPanel Orientation="Horizontal" Spacing="10">
+            <TextBlock Classes="field" Text="级别" />
+            <ComboBox Width="120" SelectedIndex="{Binding SeverityIndex, Mode=TwoWay}" AutomationProperties.Name="级别">
+              <ComboBoxItem Content="全部" />
+              <ComboBoxItem Content="警告以上" />
+              <ComboBoxItem Content="故障以上" />
+            </ComboBox>
+          </StackPanel>
+          <StackPanel Orientation="Horizontal" Spacing="10">
+            <TextBlock Classes="field" Text="分类" />
+            <ComboBox Width="104" SelectedIndex="{Binding CategoryIndex, Mode=TwoWay}" AutomationProperties.Name="分类">
+              <ComboBoxItem Content="全部" />
+              <ComboBoxItem Content="系统" />
+              <ComboBoxItem Content="项目" />
+              <ComboBoxItem Content="操作" />
+              <ComboBoxItem Content="扫码" />
+              <ComboBoxItem Content="控制" />
+              <ComboBoxItem Content="总线" />
+            </ComboBox>
+          </StackPanel>
+          <StackPanel Orientation="Horizontal" Spacing="10">
+            <TextBlock Classes="field" Text="模式" />
+            <ComboBox Width="104" SelectedIndex="{Binding ModeIndex, Mode=TwoWay}" AutomationProperties.Name="模式">
+              <ComboBoxItem Content="全部" />
+              <ComboBoxItem Content="实机" />
+              <ComboBoxItem Content="仿真" />
+            </ComboBox>
+          </StackPanel>
+          <TextBox x:Name="SearchBox" Width="200" Height="38" PlaceholderText="搜索" Text="{Binding Keyword}" VerticalContentAlignment="Center"
+                   AutomationProperties.Name="搜索" />
+        </WrapPanel>
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="12" VerticalAlignment="Top">
+          <TextBlock x:Name="StatusText" Classes="field" Text="{Binding Status}" />
+          <Button x:Name="ExportButton" Classes="projectAction" Content="导出" IsEnabled="{Binding HasRows}" Click="OnExportClick" />
+        </StackPanel>
+      </Grid>
+    </Border>
+
+    <!-- 列标题 -->
+    <Border Grid.Row="1" Classes="columns" Background="{StaticResource InkBrush}" Padding="16,7">
+      <Grid ColumnDefinitions="150,44,44,40,*,4*" ColumnSpacing="14">
+        <TextBlock Text="时间" />
+        <TextBlock Grid.Column="1" Text="模式" />
+        <TextBlock Grid.Column="2" Text="级别" />
+        <TextBlock Grid.Column="3" Text="分类" />
+        <TextBlock Grid.Column="4" Text="对象" />
+        <TextBlock Grid.Column="5" Text="内容" />
+      </Grid>
+    </Border>
+
+    <TextBlock Grid.Row="2" Text="暂无记录" IsVisible="{Binding ShowsEmpty}" HorizontalAlignment="Center"
+               VerticalAlignment="Center" FontWeight="Bold" FontSize="20" />
+    <ListBox x:Name="RowList" Grid.Row="2" IsVisible="{Binding HasRows}" ItemsSource="{Binding Rows}"
+             SelectedItem="{Binding Selected, Mode=TwoWay}" AutomationProperties.Name="黑匣子记录"
+             Background="{StaticResource SurfaceBrush}" Padding="0"
+             AutoScrollToSelectedItem="False" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+      <ListBox.Styles>
+        <Style Selector="ListBoxItem">
+          <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+          <Setter Property="Padding" Value="16,6" />
+          <Setter Property="BorderBrush" Value="{StaticResource SubtleDividerBrush}" />
+          <Setter Property="BorderThickness" Value="0,0,0,1" />
+        </Style>
+        <Style Selector="ListBoxItem:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+          <Setter Property="Background" Value="{StaticResource AcidBrush}" />
+        </Style>
+        <Style Selector="ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
+          <Setter Property="Background" Value="{StaticResource SignalBrush}" />
+        </Style>
+        <Style Selector="ListBoxItem TextBlock">
+          <Setter Property="Foreground" Value="{StaticResource InkBrush}" />
+          <Setter Property="VerticalAlignment" Value="Center" />
+          <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+        </Style>
+        <Style Selector="Border.badge">
+          <Setter Property="BorderBrush" Value="{StaticResource InkBrush}" />
+          <Setter Property="BorderThickness" Value="1.5" />
+          <Setter Property="Background" Value="{StaticResource SurfaceBrush}" />
+          <Setter Property="Padding" Value="0,2" />
+          <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+        <Style Selector="Border.badge > TextBlock">
+          <Setter Property="FontSize" Value="12" />
+          <Setter Property="FontWeight" Value="Bold" />
+          <Setter Property="HorizontalAlignment" Value="Center" />
+        </Style>
+        <Style Selector="Border.badge.simulated">
+          <Setter Property="Background" Value="{StaticResource AcidBrush}" />
+        </Style>
+        <Style Selector="Border.badge.warning > TextBlock">
+          <Setter Property="Foreground" Value="{StaticResource LinkSlowBrush}" />
+        </Style>
+        <Style Selector="Border.badge.fault > TextBlock">
+          <Setter Property="Foreground" Value="{StaticResource LinkBadBrush}" />
+        </Style>
+        <Style Selector="Border.badge.critical">
+          <Setter Property="Background" Value="{StaticResource LinkBadBrush}" />
+        </Style>
+        <Style Selector="Border.badge.critical > TextBlock">
+          <Setter Property="Foreground" Value="{StaticResource SurfaceBrush}" />
+        </Style>
+      </ListBox.Styles>
+      <ListBox.ItemTemplate>
+        <DataTemplate x:DataType="vm:BlackBoxRow">
+          <Grid ColumnDefinitions="150,44,44,40,*,4*" ColumnSpacing="14">
+            <TextBlock Text="{Binding Time}" FontFamily="Consolas" />
+            <Border Grid.Column="1" Classes="badge" Classes.simulated="{Binding IsSimulated}">
+              <TextBlock Text="{Binding Mode}" />
+            </Border>
+            <Border Grid.Column="2" Classes="badge" Classes.warning="{Binding IsWarning}" Classes.fault="{Binding IsFault}"
+                    Classes.critical="{Binding IsCritical}">
+              <TextBlock Text="{Binding Severity}" />
+            </Border>
+            <TextBlock Grid.Column="3" Text="{Binding Category}" FontWeight="Bold" />
+            <TextBlock Grid.Column="4" Text="{Binding Target}" />
+            <TextBlock Grid.Column="5" Text="{Binding Summary}" />
+          </Grid>
+        </DataTemplate>
+      </ListBox.ItemTemplate>
+    </ListBox>
+
+    <Border x:Name="DetailPanel" Grid.Row="3" IsVisible="{Binding HasSelection}" Background="{StaticResource DeckBrush}"
+            BorderBrush="{StaticResource InkBrush}" BorderThickness="0,2.5,0,0" Padding="16,12">
+      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+        <TextBox x:Name="DetailText" Text="{Binding Selected.Detail, Mode=OneWay}" IsReadOnly="True" AcceptsReturn="True"
+                 TextWrapping="Wrap" FontFamily="Consolas, Microsoft YaHei UI" MinHeight="38" AutomationProperties.Name="记录详情" />
+        <StackPanel Grid.Column="1" Spacing="8" VerticalAlignment="Top">
+          <Button x:Name="CopyButton" Classes="projectAction" Content="复制" HorizontalAlignment="Stretch" Click="OnCopyClick" />
+          <Button x:Name="ExportAroundButton" Classes="projectAction" Content="导出前后记录" Click="OnExportAroundClick" />
+        </StackPanel>
+      </Grid>
+    </Border>
+  </Grid>
+</ContentPage>

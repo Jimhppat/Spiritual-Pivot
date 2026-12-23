@@ -29,6 +29,7 @@ public interface IBlackBoxSink : IAsyncDisposable
 }
 
 /// <summary>黑匣子历史检索条件。</summary>
+/// <param name="NewestFirst">从最新的开始取，结果也按最新在前。</param>
 public sealed record BlackBoxQueryFilter(
     DateTimeOffset? FromUtc = null,
     DateTimeOffset? ToUtc = null,
@@ -38,7 +39,8 @@ public sealed record BlackBoxQueryFilter(
     BlackBoxSeverity? MinSeverity = null,
     bool? IsSimulated = null,
     int Limit = 500,
-    string? Keyword = null);
+    string? Keyword = null,
+    bool NewestFirst = false);
 
 /// <summary>黑匣子历史持久化查询接口。</summary>
 public interface IBlackBoxQuery

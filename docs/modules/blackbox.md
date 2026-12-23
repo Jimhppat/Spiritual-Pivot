@@ -2,7 +2,7 @@
 
 | 项 | 内容 |
 |---|---|
-| 状态 | 内核模型与环形窗、异步引擎、按天 SQLite 存储、全业务采集适配、回放查询与 JSON/CSV 导出服务均已实现；前端接入见 [黑匣子前端对接说明](blackbox-ui.md) |
+| 状态 | 内核模型与环形窗、异步引擎、按天 SQLite 存储、全业务采集适配、回放查询与 JSON/CSV 导出服务均已实现；侧边栏“黑匣子”页面已接入，见 [前端对接说明](blackbox-ui.md) |
 | 日期 | 2026-12-23 |
 | 技术栈 | .NET 10 / C# 14 / SQLite + Dapper |
 | 涉及工程 | `Kernel`、`Application`、`Persistence`、`Desktop` |

@@ -2,7 +2,7 @@
 
 | 项 | 内容 |
 |---|---|
-| 状态 | 后端回放查询、实时订阅、事故窗口导出与单元测试已就绪；前端页面按需接入 |
+| 状态 | 后端回放查询、实时订阅、事故窗口导出与单元测试已就绪；侧边栏“黑匣子”页面已接入 |
 | 日期 | 2026-12-23 |
 | 前端依赖 | 仅依赖 `SpiritualPivot.Application` 与 `SpiritualPivot.Kernel`（不需要引用 `Persistence`、`Communication` 或 `Drivers`） |
 | 关联文档 | [黑匣子引擎设计](blackbox.md) · [桌面端 UI 视觉规范](../ui/visual-style.md) |
@@ -51,7 +51,7 @@ public interface IBlackBoxQueryService
 
 ### 检索过滤条件（`BlackBoxQueryFilter`）
 
-所有字段均可选，未填时按默认 `Limit = 500` 返回按 `UtcAt ASC, RunId ASC, Sequence ASC` 排好序的事件：
+所有字段均可选，未填时按默认 `Limit = 500` 返回按 `UtcAt ASC, RunId ASC, Sequence ASC` 排好序的事件。超过 `Limit` 时，默认丢掉的是最新的，查看最近发生的事要用 `NewestFirst`：
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
@@ -63,6 +63,7 @@ public interface IBlackBoxQueryService
 | `IsSimulated` | `bool?` | `false` 只看实机、`true` 只看仿真、`null` 全部显示 |
 | `Keyword` | `string?` | 模糊匹配 `Summary`、`Action`、`TargetName`（已转义通配符） |
 | `Limit` | `int` | 最大返回条数，默认 `500` |
+| `NewestFirst` | `bool` | `true` 时从最新的开始取，结果也按最新在前；默认 `false`，从最早的开始取 |
 
 ---
 
@@ -113,58 +114,17 @@ public interface IBlackBoxQueryService
 
 ---
 
-## 5. 极简 ViewModel 对接骨架
+## 5. 黑匣子页面
 
-```csharp
-using System.Collections.ObjectModel;
-using Avalonia.Threading;
-using SpiritualPivot.Application.BlackBox;
-using SpiritualPivot.Kernel.BlackBox;
+侧边栏“黑匣子”打开，不需要先打开项目。实现见 [BlackBoxPageViewModel](../../src/SpiritualPivot.Desktop/ViewModels/BlackBoxPageViewModel.cs) 和 [BlackBoxPage](../../src/SpiritualPivot.Desktop/Views/BlackBoxPage.axaml)。
 
-public sealed class BlackBoxReplayViewModel : IDisposable
-{
-    private readonly IBlackBoxQueryService _service;
-    private bool _liveMode = true;
-
-    public ObservableCollection<BlackBoxEvent> Events { get; } = [];
-
-    public BlackBoxReplayViewModel(IBlackBoxQueryService service)
-    {
-        _service = service;
-        _service.Recorded += OnRecorded;
-        foreach (var ev in _service.GetRecent()) Events.Add(ev);
-    }
-
-    public async Task SearchHistoryAsync(BlackBoxQueryFilter filter, CancellationToken ct = default)
-    {
-        _liveMode = false;
-        var rows = await _service.QueryHistoryAsync(filter, ct);
-        Dispatcher.UIThread.Post(() =>
-        {
-            Events.Clear();
-            foreach (var row in rows) Events.Add(row);
-        });
-    }
-
-    public Task<BlackBoxExportResult> ExportCurrentAsync(string path, BlackBoxExportFormat format, CancellationToken ct = default) =>
-        _service.ExportAsync(Events.ToArray(), path, format, ct);
-
-    public Task<BlackBoxExportResult> ExportAroundAsync(long sequence, string path, BlackBoxExportFormat format, CancellationToken ct = default) =>
-        _service.ExportIncidentAsync(sequence, before: 50, after: 20, path, format, ct);
-
-    private void OnRecorded(BlackBoxEvent ev)
-    {
-        if (!_liveMode) return;
-        Dispatcher.UIThread.Post(() =>
-        {
-            if (!_liveMode) return;
-            if (Events.Count == 0 || Events[^1].Sequence < ev.Sequence) Events.Add(ev);
-        });
-    }
-
-    public void Dispose() => _service.Recorded -= OnRecorded;
-}
-```
+- **本次运行**：读取内存窗，最新的在最前，新记录实时出现。
+- **历史**：按本地日期查询已落盘的记录，默认今天，可跨天，起止日期选反也能查。不混入实时记录。最多显示范围内最新的 2000 条，达到上限时提示缩小范围。
+- **筛选**：级别、分类、模式和搜索对两种视图都有效。搜索匹配内容、对象和动作标识。
+- **详情**：选中一条后在底部显示完整内容、动作标识和附加数据，可复制。
+- **导出**：导出当前列表，按时间先后排列，保存时选择 CSV 或 JSON。
+- **导出前后记录**：导出选中记录之前 50 条和之后 20 条，不受筛选影响。本次运行取自内存，磁盘故障时也能导出；以前的运行从历史中查询。
+- 历史文件损坏时提示原因，不影响本次运行的记录。
 
 ---
 
