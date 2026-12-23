@@ -142,7 +142,7 @@ public sealed class BusWorker
         {
             foreach (var channel in channels) _publish(new ChannelLost(channel, at, ex.Message));
             station.Device = null;
-            await WaitForSilenceAsync(token);
+            await BusSilence.WaitAsync(_pipe, _quiet, _recoveryLimit, _time, token);
             if (!station.Failing) Trace.TraceWarning($"[SpiritualPivot] 设备“{station.Definition.Name}”收发失败：{ex}");
             station.Failing = true;
             return;
@@ -150,22 +150,5 @@ public sealed class BusWorker
 
         if (station.Failing) Trace.TraceInformation($"[SpiritualPivot] 设备“{station.Definition.Name}”已恢复。");
         station.Failing = false;
-    }
-
-    private async Task WaitForSilenceAsync(CancellationToken token)
-    {
-        var buffer = new byte[256];
-        var started = _time.GetTimestamp();
-        var quietSince = started;
-        while (_time.GetElapsedTime(quietSince) is var silent && silent < _quiet)
-        {
-            using var window = CancellationTokenSource.CreateLinkedTokenSource(token);
-            window.CancelAfter(_quiet - silent);
-            try { await _pipe.ReadAsync(buffer, window.Token); }
-            catch (Exception ex) when (ex is OperationCanceledException or TimeoutException && !token.IsCancellationRequested) { continue; }
-
-            quietSince = _time.GetTimestamp();
-            if (_time.GetElapsedTime(started) > _recoveryLimit) throw new IOException("总线持续有数据，无法重新同步。");
-        }
     }
 }

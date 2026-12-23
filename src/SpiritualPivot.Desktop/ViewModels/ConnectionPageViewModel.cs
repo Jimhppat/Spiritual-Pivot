@@ -13,7 +13,7 @@ public sealed class ConnectionPageViewModel : INotifyPropertyChanged, IAsyncDisp
 {
     private readonly TopologyPageViewModel _topology;
     private readonly ITransportFactory _factory;
-    private ConnectionManager? _manager;
+    private BusCommunicationService? _service;
     private Action<BusSnapshot>? _onState;
     private BusStateLogger? _stateLogger;
     private bool _closing;
@@ -28,7 +28,22 @@ public sealed class ConnectionPageViewModel : INotifyPropertyChanged, IAsyncDisp
         topology.PropertyChanged += OnTopologyChanged;
     }
 
-    internal IConnectionManager? Manager => _manager;
+    internal IConnectionManager? Manager => _service?.Connections;
+
+    /// <summary>实机通讯服务更换时触发，停用时为 null。</summary>
+    internal event Action<IBusCommunicationService?>? ServiceChanged;
+
+    /// <summary>草稿里新增、修改或删除后尚未保存的总线。</summary>
+    internal IReadOnlyDictionary<Guid, string> GetUnsavedBuses()
+    {
+        var saved = _topology.Project?.GetBuses() ?? [];
+        var draft = _topology.Editor?.GetBuses() ?? [];
+        var same = draft.Where(bus => saved.Any(item => item.Id == bus.Id && item.HasSameConnection(bus)))
+            .Select(bus => bus.Id).ToHashSet();
+        return saved.Concat(draft).Where(bus => !same.Contains(bus.Id))
+            .DistinctBy(bus => bus.Id).ToDictionary(bus => bus.Id, bus => bus.Name);
+    }
+
     public bool HasProject => _topology.HasProject;
     public bool IsBusy => _topology.IsBusy || _closing;
     public bool CanSave => _topology.CanSave;
@@ -82,17 +97,19 @@ public sealed class ConnectionPageViewModel : INotifyPropertyChanged, IAsyncDisp
     private void Open(ITopologyProject project)
     {
         var buses = project.GetBuses();
-        var manager = _manager = new ConnectionManager(_factory, buses);
+        var service = _service = new BusCommunicationService(_factory, buses, project.GetDevices(), RegisterProbe.PingAsync);
+        var manager = service.Connections;
         var logger = _stateLogger = new BusStateLogger(AppLog.For("连接"), buses);
         _onState = snapshot =>
         {
             logger.OnStateChanged(snapshot);
             Dispatcher.UIThread.Post(() =>
             {
-                if (ReferenceEquals(manager, _manager) && !IsBusy) Reload();
+                if (ReferenceEquals(manager, Manager) && !IsBusy) Reload();
             });
         };
         manager.StateChanged += _onState;
+        ServiceChanged?.Invoke(service);
     }
 
     private void OnTopologyChanged(object? sender, PropertyChangedEventArgs args)
@@ -107,9 +124,9 @@ public sealed class ConnectionPageViewModel : INotifyPropertyChanged, IAsyncDisp
 
     private void OnSaved()
     {
-        if (_manager is null) return;
+        if (_service is null) return;
         var buses = _topology.Project!.GetBuses();
-        _manager.ApplyDefinitions(buses);
+        _service.ReloadBuses(buses, _topology.Project.GetDevices());
         _stateLogger!.Rename(buses);
     }
 
@@ -118,11 +135,12 @@ public sealed class ConnectionPageViewModel : INotifyPropertyChanged, IAsyncDisp
         select ??= Selected?.Bus.Id;
         selectDevice ??= SelectedDevice?.Device.Id;
         var saved = _topology.Project?.GetBuses().ToDictionary(item => item.Id);
+        var states = _service?.GetSnapshot().Buses.ToDictionary(item => item.BusId);
         var devices = _topology.Editor?.GetDevices().ToLookup(device => device.BusId, device => new DeviceItem(device));
         Buses = _topology.Editor?.GetBuses().Select(bus =>
         {
             var baseline = saved?.GetValueOrDefault(bus.Id);
-            var state = baseline is null ? null : _manager?.GetSnapshot(bus.Id);
+            var state = baseline is null ? null : states?.GetValueOrDefault(bus.Id);
             return new BusRow(bus, baseline, state, [.. devices![bus.Id].OrderBy(item => item.Station)]);
         }).ToArray() ?? [];
         Notify(nameof(HasProject), nameof(HasBuses), nameof(Buses));
@@ -181,10 +199,12 @@ public sealed class ConnectionPageViewModel : INotifyPropertyChanged, IAsyncDisp
     /// <summary>对模块执行一次只读寄存器探测。</summary>
     internal async Task<ProbeResult> ProbeAsync(DeviceItem item, int start, int count, CancellationToken cancellationToken)
     {
-        if (IsBusy || _manager is not { } manager) throw new InvalidOperationException("总线当前不可用。");
+        if (IsBusy || _service is not { } service) throw new InvalidOperationException("总线当前不可用。");
         try
         {
-            var result = await RegisterProbe.ReadAsync(manager, item.Device, start, count, cancellationToken);
+            var result = await service.RunExclusiveAsync(item.Device.BusId, pipe => pipe is null
+                ? RegisterProbe.ReadAsync(service.Connections, item.Device, start, count, cancellationToken)
+                : RegisterProbe.ReadAsync(pipe, item.Device, start, count, cancellationToken), cancellationToken);
             // 原始收发字节记入日志供线路排查。
             if (result.Sent.Length > 0)
                 AppLog.For("连接").Write(result.Error is null ? LogEventLevel.Information : LogEventLevel.Warning,
@@ -196,13 +216,13 @@ public sealed class ConnectionPageViewModel : INotifyPropertyChanged, IAsyncDisp
         }
         finally
         {
-            if (manager == _manager && !IsBusy) Reload();
+            if (service == _service && !IsBusy) Reload();
         }
     }
 
     internal async Task<ConnectionFailure?> ToggleAsync(BusRow row)
     {
-        if (IsBusy || _manager is not { } manager || !Buses.Contains(row) || !row.CanToggle) return null;
+        if (IsBusy || Manager is not { } manager || !Buses.Contains(row) || !row.CanToggle) return null;
         try
         {
             if (row.Active)
@@ -221,20 +241,21 @@ public sealed class ConnectionPageViewModel : INotifyPropertyChanged, IAsyncDisp
         }
         finally
         {
-            if (manager == _manager && !IsBusy) Reload();
+            if (manager == Manager && !IsBusy) Reload();
         }
     }
 
     private async Task ReleaseAsync()
     {
-        if (_manager is null) return;
+        if (_service is not { } service) return;
         _closing = true;
         Notify(nameof(IsBusy));
         try
         {
-            await _manager.DisposeAsync();
-            _manager.StateChanged -= _onState;
-            _manager = null;
+            await service.DisposeAsync();
+            service.Connections.StateChanged -= _onState;
+            _service = null;
+            ServiceChanged?.Invoke(null);
             _onState = null;
             _stateLogger = null;
         }

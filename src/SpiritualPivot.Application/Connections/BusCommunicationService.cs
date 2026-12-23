@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using SpiritualPivot.Application.Devices;
 using SpiritualPivot.Application.Topology;
 
 namespace SpiritualPivot.Application.Connections;
@@ -6,7 +7,9 @@ namespace SpiritualPivot.Application.Connections;
 /// <summary>项目物理总线一键连接与断开后端服务。</summary>
 public sealed class BusCommunicationService : IBusCommunicationService
 {
+    private static readonly TimeSpan DefaultPingInterval = TimeSpan.FromSeconds(2);
     private readonly ConnectionManager _manager;
+    private readonly BusLatencyMonitor? _latency;
     private readonly Lock _gate = new();
     private readonly Dictionary<Guid, BusSnapshot> _notified = [];
     private BusDefinition[] _buses;
@@ -15,7 +18,9 @@ public sealed class BusCommunicationService : IBusCommunicationService
     private Task<CommunicationBatchResult>? _disconnectingTask;
     private bool _disposed;
 
-    public BusCommunicationService(ITransportFactory factory, IEnumerable<BusDefinition> definitions)
+    /// <summary>传入 ping 时，对已打开的总线持续测延迟。</summary>
+    public BusCommunicationService(ITransportFactory factory, IEnumerable<BusDefinition> definitions,
+        IEnumerable<DeviceDefinition>? devices = null, DevicePing? ping = null, TimeSpan? pingInterval = null)
     {
         ArgumentNullException.ThrowIfNull(factory);
         ArgumentNullException.ThrowIfNull(definitions);
@@ -23,11 +28,17 @@ public sealed class BusCommunicationService : IBusCommunicationService
         _buses = definitions.ToArray();
         _manager = new ConnectionManager(factory, _buses);
         foreach (var bus in _buses) _notified[bus.Id] = _manager.GetSnapshot(bus.Id);
+        if (ping is not null)
+        {
+            _latency = new BusLatencyMonitor(_manager, ping, pingInterval ?? DefaultPingInterval, PublishLatest);
+            _latency.SetDevices(devices ?? []);
+        }
+
         _manager.StateChanged += OnBusStateChanged;
     }
 
-    public BusCommunicationService(ITransportFactory factory, ITopologyProject project)
-        : this(factory, (project ?? throw new ArgumentNullException(nameof(project))).GetBuses())
+    public BusCommunicationService(ITransportFactory factory, ITopologyProject project, DevicePing? ping = null)
+        : this(factory, (project ?? throw new ArgumentNullException(nameof(project))).GetBuses(), project.GetDevices(), ping)
     {
     }
 
@@ -51,7 +62,7 @@ public sealed class BusCommunicationService : IBusCommunicationService
         return new CommunicationSnapshot(ComputeOverallState(statuses), Array.AsReadOnly(statuses));
     }
 
-    public void ReloadBuses(IEnumerable<BusDefinition> definitions)
+    public void ReloadBuses(IEnumerable<BusDefinition> definitions, IEnumerable<DeviceDefinition>? devices = null)
     {
         ArgumentNullException.ThrowIfNull(definitions);
         var next = definitions.ToArray();
@@ -65,13 +76,22 @@ public sealed class BusCommunicationService : IBusCommunicationService
             foreach (var removed in _notified.Keys.Where(id => !nextIds.Contains(id)).ToArray())
                 _notified.Remove(removed);
             foreach (var bus in next) _notified[bus.Id] = _manager.GetSnapshot(bus.Id);
+            if (devices is not null) _latency?.SetDevices(devices);
             snapshot = BuildSnapshotFromNotifiedLocked();
         }
 
         Publish(snapshot);
     }
 
-    public Task<CommunicationBatchResult> ConnectAllAsync(CancellationToken cancellationToken = default)
+    public Task<T> RunExclusiveAsync<T>(
+        Guid busId, Func<IBytePipe?, Task<T>> action, CancellationToken cancellationToken = default)
+    {
+        lock (_gate) ObjectDisposedException.ThrowIf(_disposed, this);
+        return _latency is null ? action(null) : _latency.RunExclusiveAsync(busId, action, cancellationToken);
+    }
+
+    public Task<CommunicationBatchResult> ConnectAllAsync(
+        IReadOnlySet<Guid>? except = null, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
         Task<CommunicationBatchResult>? pendingDisconnect;
@@ -83,7 +103,7 @@ public sealed class BusCommunicationService : IBusCommunicationService
             pendingDisconnect = _disconnectingTask is { IsCompleted: false } d ? d : null;
         }
 
-        return StartConnectAllAsync(pendingDisconnect, cancellationToken);
+        return StartConnectAllAsync(pendingDisconnect, except, cancellationToken);
     }
 
     public Task<CommunicationBatchResult> DisconnectAllAsync(CancellationToken cancellationToken = default)
@@ -127,14 +147,22 @@ public sealed class BusCommunicationService : IBusCommunicationService
             pendingConnect = _connectingTask;
         }
 
+        try { await _manager.DisposeAsync().ConfigureAwait(false); }
+        catch
+        {
+            // 释放未完成时保持可用，允许重试。
+            lock (_gate) _disposed = false;
+            throw;
+        }
+
         _manager.StateChanged -= OnBusStateChanged;
-        await _manager.DisposeAsync().ConfigureAwait(false);
         if (pendingConnect is not null)
             await pendingConnect.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        if (_latency is not null) await _latency.WaitForExitAsync().ConfigureAwait(false);
     }
 
     private async Task<CommunicationBatchResult> StartConnectAllAsync(
-        Task<CommunicationBatchResult>? pendingDisconnect, CancellationToken cancellationToken)
+        Task<CommunicationBatchResult>? pendingDisconnect, IReadOnlySet<Guid>? except, CancellationToken cancellationToken)
     {
         if (pendingDisconnect is not null)
             await pendingDisconnect.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -150,7 +178,8 @@ public sealed class BusCommunicationService : IBusCommunicationService
             else
             {
                 var batchCts = _connectCts = new CancellationTokenSource();
-                running = _connectingTask = ConnectBatchCoreAsync(_buses, batchCts);
+                var buses = except is null ? _buses : [.. _buses.Where(bus => !except.Contains(bus.Id))];
+                running = _connectingTask = ConnectBatchCoreAsync(buses, batchCts);
             }
         }
 
@@ -188,10 +217,11 @@ public sealed class BusCommunicationService : IBusCommunicationService
         }
         catch (OperationCanceledException)
         {
-            return new BusActionOutcome(bus.Id, bus.Name, Succeeded: false, ErrorMessage: "连接已取消。");
+            return new BusActionOutcome(bus.Id, bus.Name, Succeeded: false, ErrorMessage: "连接已取消。", Canceled: true);
         }
         catch (Exception ex)
         {
+            Trace.TraceError("[SpiritualPivot] 连接总线“{0}”失败：{1}", bus.Name, ex);
             return new BusActionOutcome(bus.Id, bus.Name, Succeeded: false, ErrorMessage: ex.Message);
         }
     }
@@ -225,9 +255,17 @@ public sealed class BusCommunicationService : IBusCommunicationService
         {
             if (!_notified.ContainsKey(changed.BusId)) return;
             _notified[changed.BusId] = changed;
+            if (changed.State == BusState.Connected) _latency?.TryStart(changed.BusId);
             snapshot = BuildSnapshotFromNotifiedLocked();
         }
 
+        Publish(snapshot);
+    }
+
+    private void PublishLatest()
+    {
+        CommunicationSnapshot snapshot;
+        lock (_gate) snapshot = BuildSnapshotFromNotifiedLocked();
         Publish(snapshot);
     }
 
@@ -253,16 +291,17 @@ public sealed class BusCommunicationService : IBusCommunicationService
         }
     }
 
-    private static BusStatus ToStatus(BusDefinition bus, BusSnapshot snap) => new(
+    private BusStatus ToStatus(BusDefinition bus, BusSnapshot snap) => new(
         bus.Id,
         bus.Name,
         bus.Endpoint is SerialEndpoint ? "串口" : "TCP",
         FormatEndpoint(bus.Endpoint),
         snap.State,
-        snap.IsAcquired,
+        snap.IsAcquired && _latency?.Holds(bus.Id) != true,
         snap.ReleasePending,
         snap.LastError,
-        snap.Failure);
+        snap.Failure,
+        snap.State == BusState.Connected ? _latency?.Get(bus.Id) : null);
 
     private static string FormatEndpoint(BusEndpoint endpoint) => endpoint switch
     {

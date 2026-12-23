@@ -1,5 +1,6 @@
 <Application xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:mi="using:Material.Icons.Avalonia"
              x:Class="SpiritualPivot.Desktop.App"
              RequestedThemeVariant="Light">
   <Application.Resources>
@@ -18,6 +19,17 @@
     <Color x:Key="BrandColor">#FF4D00</Color>
     <SolidColorBrush x:Key="BrandBrush" Color="{StaticResource BrandColor}" />
     <SolidColorBrush x:Key="SignalBrush" Color="#FF4D00" />
+
+    <!-- 总线状况色，始终配合文字使用 -->
+    <SolidColorBrush x:Key="LinkGoodBrush" Color="#15803D" />
+    <SolidColorBrush x:Key="LinkFairBrush" Color="#1D4ED8" />
+    <SolidColorBrush x:Key="LinkSlowBrush" Color="#A16207" />
+    <SolidColorBrush x:Key="LinkBadBrush" Color="#C81E1E" />
+
+    <!-- 指示灯熄灭与开关机按钮锁定时的底色 -->
+    <SolidColorBrush x:Key="LampOffBrush" Color="#8B8D91" />
+    <SolidColorBrush x:Key="PowerOnLockedBrush" Color="#D5E5D8" />
+    <SolidColorBrush x:Key="PowerOffLockedBrush" Color="#F3D9D6" />
   </Application.Resources>
 
   <Application.Styles>
@@ -26,6 +38,7 @@
         <ColorPaletteResources x:Key="Light" Accent="{StaticResource BrandColor}" />
       </FluentTheme.Palettes>
     </FluentTheme>
+    <mi:MaterialIconStyles />
 
     <Style Selector="Window">
       <Setter Property="Icon" Value="/Assets/SpiritualPivot.ico" />
@@ -126,6 +139,12 @@
       <Setter Property="Foreground" Value="#FFFFFF" />
       <Setter Property="BoxShadow" Value="2 2 0 0 #0D0D0D" />
     </Style>
+    <Style Selector="Button.projectAction.accent.powerOn /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{StaticResource LinkGoodBrush}" />
+    </Style>
+    <Style Selector="Button.projectAction.accent.powerOff /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{StaticResource LinkBadBrush}" />
+    </Style>
     <Style Selector="Button.projectAction.accent:pointerover /template/ ContentPresenter#PART_ContentPresenter">
       <Setter Property="Background" Value="{StaticResource InkBrush}" />
       <Setter Property="BorderBrush" Value="{StaticResource InkBrush}" />
@@ -153,6 +172,46 @@
       <Setter Property="BorderBrush" Value="{StaticResource SubtleDividerBrush}" />
       <Setter Property="Foreground" Value="{StaticResource SecondaryTextBrush}" />
       <Setter Property="BoxShadow" Value="0 0 0 0 Transparent" />
+    </Style>
+
+    <Style Selector="Button.projectAction.powerOn:disabled /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{StaticResource PowerOnLockedBrush}" />
+    </Style>
+    <Style Selector="Button.projectAction.powerOff:disabled /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{StaticResource PowerOffLockedBrush}" />
+    </Style>
+
+    <!-- 指示灯：默认熄灭，good 为绿灯，bad 为红灯 -->
+    <Style Selector="Border.lamp">
+      <Setter Property="Width" Value="32" />
+      <Setter Property="Height" Value="32" />
+      <Setter Property="CornerRadius" Value="16" />
+      <Setter Property="BorderThickness" Value="2" />
+      <Setter Property="BorderBrush" Value="{StaticResource InkBrush}" />
+      <Setter Property="Background" Value="{StaticResource LampOffBrush}" />
+      <Setter Property="ToolTip.ShowDelay" Value="100" />
+      <Setter Property="ToolTip.Placement" Value="Bottom" />
+      <Setter Property="ToolTip.VerticalOffset" Value="6" />
+    </Style>
+    <Style Selector="Border.lamp.good">
+      <Setter Property="Background" Value="{StaticResource LinkGoodBrush}" />
+    </Style>
+    <Style Selector="Border.lamp.bad">
+      <Setter Property="Background" Value="{StaticResource LinkBadBrush}" />
+    </Style>
+    <Style Selector="Border.lamp > mi|MaterialIcon">
+      <Setter Property="Width" Value="20" />
+      <Setter Property="Height" Value="20" />
+      <Setter Property="Foreground" Value="#FFFFFF" />
+    </Style>
+    <Style Selector="ToolTip.lampTip">
+      <Setter Property="Padding" Value="14,10" />
+      <Setter Property="MaxWidth" Value="480" />
+      <Setter Property="CornerRadius" Value="0" />
+      <Setter Property="BorderThickness" Value="2" />
+      <Setter Property="Background" Value="{StaticResource SurfaceBrush}" />
+      <Setter Property="BorderBrush" Value="{StaticResource InkBrush}" />
+      <Setter Property="Foreground" Value="{StaticResource InkBrush}" />
     </Style>
 
     <!-- 输入框与数字框硬朗轮廓 -->

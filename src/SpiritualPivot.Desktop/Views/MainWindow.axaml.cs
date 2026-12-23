@@ -16,6 +16,7 @@ public partial class MainWindow : Window
     private readonly ControlGroupPageViewModel _controlGroups;
     private readonly ChannelBindingPageViewModel _channels;
     private readonly ConnectionPageViewModel _connections;
+    private readonly BusPowerViewModel _power = new();
     private readonly RunModeSwitch _run;
     private readonly ScanPageViewModel _scan = new();
     private readonly ConsolePageViewModel _console;
@@ -40,6 +41,8 @@ public partial class MainWindow : Window
         _controlGroups = new ControlGroupPageViewModel(_topology);
         _channels = new ChannelBindingPageViewModel(_topology);
         _connections = new ConnectionPageViewModel(_topology, new TransportFactory());
+        _connections.ServiceChanged += _power.Attach;
+        PowerPanel.DataContext = _power;
         _run = new RunModeSwitch(_topology, _connections);
         _console = new ConsolePageViewModel(_run);
         ModeSlider.Items = ["实机", "仿真"];
@@ -102,6 +105,21 @@ public partial class MainWindow : Window
             _console.Attach(_topology.Project as TopologyProject);
         }
         catch (Exception ex) { ProjectError.Show("切换实机与仿真失败", ex); }
+    }
+
+    private async void OnPowerOnClick(object? sender, RoutedEventArgs e)
+    {
+        try { await _power.PowerOnAsync(_connections.GetUnsavedBuses()); }
+        catch (Exception ex) { ProjectError.Show("开机失败", ex); }
+    }
+
+    private async void OnPowerOffClick(object? sender, RoutedEventArgs e)
+    {
+        try
+        {
+            if (await _power.PowerOffAsync() is { } reason) ProjectError.ShowLogged("关机失败", reason);
+        }
+        catch (Exception ex) { ProjectError.Show("关机失败", ex); }
     }
 
     private void OnDrawerOpened(object? sender, RoutedEventArgs e) => MonitorButton.Focus();
