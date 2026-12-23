@@ -71,24 +71,7 @@ public sealed class MonitorPageViewModel : INotifyPropertyChanged
             ? Array.Empty<string>()
             : Cabinets.Select(static c => c.Name).ToArray();
 
-        var nextIndex = -1;
-        if (Cabinets.Count > 0)
-        {
-            nextIndex = 0;
-            if (previousCabinetId is Guid id)
-            {
-                for (var i = 0; i < Cabinets.Count; i++)
-                {
-                    if (Cabinets[i].CabinetId == id)
-                    {
-                        nextIndex = i;
-                        break;
-                    }
-                }
-            }
-        }
-
-        SelectedCabinetIndex = nextIndex;
+        SelectedCabinetIndex = FindCabinetIndex(previousCabinetId);
         SelectedProductId = ContainsProduct(SelectedCabinet, previousProductId) ? previousProductId : null;
 
         Notify(
@@ -101,6 +84,18 @@ public sealed class MonitorPageViewModel : INotifyPropertyChanged
             nameof(SelectedCabinetIndex),
             nameof(SelectedCabinet),
             nameof(SelectedProductId));
+    }
+
+    private int FindCabinetIndex(Guid? preferredId)
+    {
+        if (Cabinets.Count == 0) return -1;
+        if (preferredId is not Guid id) return 0;
+        for (var i = 0; i < Cabinets.Count; i++)
+        {
+            if (Cabinets[i].CabinetId == id) return i;
+        }
+
+        return 0;
     }
 
     public void ToggleProductSelection(Guid productId)

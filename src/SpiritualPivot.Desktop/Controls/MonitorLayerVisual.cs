@@ -1,0 +1,176 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Layout;
+using Avalonia.Media;
+using SpiritualPivot.Application.Monitoring;
+
+namespace SpiritualPivot.Desktop.Controls;
+
+/// <summary>单层监控卡片与产品格视觉构建器。</summary>
+internal sealed class MonitorLayerVisual(
+    Guid layerId,
+    int productCount,
+    Border outerBorder,
+    Border indexMonolith,
+    Border hazardBar,
+    TextBlock numberText,
+    Border deckBorder,
+    UniformCellGridPanel cellPanel)
+{
+    public Guid LayerId { get; } = layerId;
+    public int ProductCount { get; } = productCount;
+    public Border OuterBorder { get; } = outerBorder;
+    public Border IndexMonolith { get; } = indexMonolith;
+    public Border HazardBar { get; } = hazardBar;
+    public TextBlock NumberText { get; } = numberText;
+    public Border DeckBorder { get; } = deckBorder;
+    public UniformCellGridPanel CellPanel { get; } = cellPanel;
+    public bool IsHovered { get; set; }
+    public bool HasSelected { get; set; }
+
+    public void RefreshAccent()
+    {
+        var highlight = IsHovered || HasSelected;
+        HazardBar.Background = highlight ? BrutalTheme.ActiveHazard : BrutalTheme.IdleHazard;
+        NumberText.Foreground = highlight ? BrutalTheme.White : BrutalTheme.Acid;
+    }
+
+    public static MonitorLayerVisual Build(
+        MonitorLayerSnapshot layer,
+        bool showLayerNumbers,
+        Guid? selectedId,
+        Action<Guid> onProductClicked,
+        IDictionary<Guid, Border> cellsById)
+    {
+        var (indexMonolith, hazardBar, numText) = BuildIndexColumn(layer.Position, showLayerNumbers);
+        var (cellPanel, hasSelected) = BuildProductCells(layer.Products, selectedId, onProductClicked, cellsById);
+
+        var deckBorder = new Border { Background = BrutalTheme.Deck, Child = cellPanel };
+        Grid.SetColumn(deckBorder, 1);
+
+        var rowGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*") };
+        rowGrid.Children.Add(indexMonolith);
+        rowGrid.Children.Add(deckBorder);
+
+        var outerBorder = new Border
+        {
+            Classes = { "brutal-layer" },
+            Background = BrutalTheme.Deck,
+            BorderBrush = BrutalTheme.Ink,
+            BorderThickness = new Thickness(2.5),
+            BoxShadow = BoxShadows.Parse("4 4 0 0 #0D0D0D"),
+            Child = rowGrid
+        };
+
+        var visual = new MonitorLayerVisual(
+            layer.LayerId, layer.Products.Count, outerBorder, indexMonolith, hazardBar, numText, deckBorder, cellPanel)
+        {
+            HasSelected = hasSelected
+        };
+
+        outerBorder.PointerEntered += (_, _) => { visual.IsHovered = true; visual.RefreshAccent(); };
+        outerBorder.PointerExited += (_, _) => { visual.IsHovered = false; visual.RefreshAccent(); };
+        visual.RefreshAccent();
+        return visual;
+    }
+
+    private static (Border Monolith, Border HazardBar, TextBlock NumberText) BuildIndexColumn(
+        int position, bool showLayerNumbers)
+    {
+        var hazardBar = new Border
+        {
+            Width = 8,
+            HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Stretch,
+            Background = BrutalTheme.IdleHazard,
+            IsHitTestVisible = false
+        };
+
+        var numText = new TextBlock
+        {
+            Text = position.ToString("D2"),
+            FontFamily = BrutalTheme.DisplayFont,
+            FontSize = 32,
+            FontWeight = FontWeight.ExtraBold,
+            Foreground = BrutalTheme.Acid,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(8, 0, 0, 0)
+        };
+
+        var indexGrid = new Grid();
+        indexGrid.Children.Add(hazardBar);
+        indexGrid.Children.Add(numText);
+
+        var monolith = new Border
+        {
+            IsVisible = showLayerNumbers,
+            Width = MonitorLayoutCalculator.IndexColumnWidth,
+            Background = BrutalTheme.Ink,
+            BorderBrush = BrutalTheme.Ink,
+            BorderThickness = new Thickness(0, 0, 2.5, 0),
+            Child = indexGrid
+        };
+
+        return (monolith, hazardBar, numText);
+    }
+
+    private static (UniformCellGridPanel Panel, bool HasSelected) BuildProductCells(
+        IReadOnlyList<MonitorProductSnapshot> products,
+        Guid? selectedId,
+        Action<Guid> onProductClicked,
+        IDictionary<Guid, Border> cellsById)
+    {
+        var panel = new UniformCellGridPanel();
+        var hasSelected = false;
+
+        foreach (var product in products)
+        {
+            var isSelected = selectedId == product.NodeId;
+            if (isSelected) hasSelected = true;
+
+            var cell = BuildCell(product.NodeId, isSelected, onProductClicked);
+            panel.Children.Add(cell);
+            cellsById[product.NodeId] = cell;
+        }
+
+        return (panel, hasSelected);
+    }
+
+    private static Border BuildCell(Guid productId, bool isSelected, Action<Guid> onProductClicked)
+    {
+        var innerGrid = new Grid();
+        innerGrid.Children.Add(new Border
+        {
+            Classes = { "brutal-cell-dot" },
+            HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Top,
+            IsHitTestVisible = false
+        });
+        innerGrid.Children.Add(new TextBlock
+        {
+            Text = "空闲",
+            Classes = { "brutal-cell-label" },
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            IsHitTestVisible = false
+        });
+
+        var cellBorder = new Border
+        {
+            Classes = { "brutal-cell" },
+            Cursor = new Cursor(StandardCursorType.Hand),
+            Child = innerGrid
+        };
+        cellBorder.Classes.Set("selected", isSelected);
+        cellBorder.PointerPressed += (_, e) =>
+        {
+            if (!e.GetCurrentPoint(cellBorder).Properties.IsLeftButtonPressed) return;
+            onProductClicked(productId);
+            e.Handled = true;
+        };
+
+        return cellBorder;
+    }
+}
