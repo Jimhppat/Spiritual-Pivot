@@ -1,5 +1,7 @@
 using System.Diagnostics;
+using SpiritualPivot.Application.BlackBox;
 using SpiritualPivot.Application.Connections;
+using SpiritualPivot.Kernel.BlackBox;
 
 namespace SpiritualPivot.Application.Devices;
 
@@ -7,7 +9,8 @@ namespace SpiritualPivot.Application.Devices;
 public delegate Task DevicePing(IBytePipe pipe, DeviceDefinition device, CancellationToken cancellationToken);
 
 /// <summary>占用已打开的总线，定时测量模块应答延迟。</summary>
-internal sealed class BusLatencyMonitor(IConnectionManager manager, DevicePing ping, TimeSpan interval, Action changed)
+internal sealed class BusLatencyMonitor(
+    IConnectionManager manager, DevicePing ping, TimeSpan interval, Action changed, IBlackBoxRecorder? blackBox = null)
 {
     private static readonly TimeSpan Quiet = TimeSpan.FromMilliseconds(100);
     private static readonly TimeSpan RecoveryLimit = TimeSpan.FromSeconds(2);
@@ -135,7 +138,12 @@ internal sealed class BusLatencyMonitor(IConnectionManager manager, DevicePing p
         {
             // 连接已关闭，断开原因由连接日志记录。
         }
-        catch (Exception ex) { Trace.TraceError("[SpiritualPivot] 延迟监测已停止：{0}", ex); }
+        catch (Exception ex)
+        {
+            Trace.TraceError("[SpiritualPivot] 延迟监测已停止：{0}", ex);
+            blackBox?.Record(BlackBoxCategory.Bus, BlackBoxSeverity.Fault, "Bus.LatencyMonitorStopped",
+                $"总线延迟监测异常停止：{ex.Message}", busId);
+        }
         finally
         {
             lock (_gate)
@@ -163,14 +171,24 @@ internal sealed class BusLatencyMonitor(IConnectionManager manager, DevicePing p
             await ping(session.Pipe, device, closed).ConfigureAwait(false);
             var elapsed = Stopwatch.GetElapsedTime(started);
             session.Answered.Add(device.Id);
-            if (session.Failing.Remove(device.Id)) Trace.TraceInformation("[SpiritualPivot] 模块“{0}”已恢复应答。", device.Name);
+            if (session.Failing.Remove(device.Id))
+            {
+                Trace.TraceInformation("[SpiritualPivot] 模块“{0}”已恢复应答。", device.Name);
+                blackBox?.Record(BlackBoxCategory.Bus, BlackBoxSeverity.Info, "Device.PingRecovered",
+                    $"模块“{device.Name}”已恢复应答（{Math.Max(1, elapsed.TotalMilliseconds):F0} ms）", device.Id, device.Name);
+            }
             return elapsed;
         }
         catch (Exception ex) when (ex is not (OperationCanceledException or ObjectDisposedException))
         {
             // 迟到应答会混入下一次测量，先标记待清空。
             session.Dirty = true;
-            if (device is not null && session.Failing.Add(device.Id)) Trace.TraceWarning("[SpiritualPivot] 模块“{0}”没有正常应答：{1}", device.Name, ex.Message);
+            if (device is not null && session.Failing.Add(device.Id))
+            {
+                Trace.TraceWarning("[SpiritualPivot] 模块“{0}”没有正常应答：{1}", device.Name, ex.Message);
+                blackBox?.Record(BlackBoxCategory.Bus, BlackBoxSeverity.Warning, "Device.PingFailed",
+                    $"模块“{device.Name}”无应答：{ex.Message}", device.Id, device.Name);
+            }
             return null;
         }
         finally { session.Turn.Release(); }

@@ -207,6 +207,12 @@ public sealed class SqliteBlackBoxStore : IBlackBoxSink, IBlackBoxQuery
         if (filter.Category is { } cat) { sql.Append(" AND Category = @Category"); p.Add("Category", (int)cat); }
         if (filter.MinSeverity is { } sev) { sql.Append(" AND Severity >= @MinSeverity"); p.Add("MinSeverity", (int)sev); }
         if (filter.IsSimulated is { } sim) { sql.Append(" AND IsSimulated = @IsSimulated"); p.Add("IsSimulated", sim ? 1 : 0); }
+        if (!string.IsNullOrWhiteSpace(filter.Keyword))
+        {
+            var escaped = filter.Keyword.Trim().Replace(@"\", @"\\").Replace("%", @"\%").Replace("_", @"\_");
+            sql.Append(@" AND (Summary LIKE @Keyword ESCAPE '\' OR Action LIKE @Keyword ESCAPE '\' OR TargetName LIKE @Keyword ESCAPE '\')");
+            p.Add("Keyword", $"%{escaped}%");
+        }
         sql.Append(" ORDER BY UtcAt ASC, RunId ASC, Sequence ASC LIMIT @Limit;");
         return (sql.ToString(), p);
     }

@@ -274,7 +274,12 @@ public partial class MainWindow : Window
                 ProjectError.ShowLogged("部分驱动没有加载", string.Join('\n', library.Failures));
             else if (library.Models.Count == 0) ProjectError.Show("没有加载到驱动", _settings.DriverDirectory);
         }
-        catch (Exception ex) { ProjectError.Show("加载驱动失败", ex); }
+        catch (Exception ex)
+        {
+            AppBlackBox.Recorder.Record(BlackBoxCategory.System, BlackBoxSeverity.Fault, "System.DriversLoadFailed",
+                $"加载驱动失败：{ex.Message}");
+            ProjectError.Show("加载驱动失败", ex);
+        }
     }
 
     protected override async void OnClosing(WindowClosingEventArgs e)

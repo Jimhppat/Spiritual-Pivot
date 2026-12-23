@@ -56,6 +56,8 @@ public sealed class BlackBoxEngine : IBlackBoxRecorder, IAsyncDisposable
 
     public Guid RunId { get; }
 
+    public event Action<BlackBoxEvent>? Recorded;
+
     public void SetContext(Guid? projectId, bool isSimulated)
     {
         lock (_gate) (_projectId, _isSimulated) = (projectId, isSimulated);
@@ -64,13 +66,16 @@ public sealed class BlackBoxEngine : IBlackBoxRecorder, IAsyncDisposable
     public BlackBoxEvent Record(BlackBoxRecord record)
     {
         ArgumentNullException.ThrowIfNull(record);
+        BlackBoxEvent ev;
         lock (_gate)
         {
-            var ev = CreateEventLocked(record);
+            ev = CreateEventLocked(record);
             _ring.Add(ev);
             if (!_stopped && EnqueueLocked(ev)) SignalConsumerLocked();
-            return ev;
         }
+
+        NotifyRecorded(ev);
+        return ev;
     }
 
     public IReadOnlyList<BlackBoxEvent> GetRecent()
@@ -176,10 +181,21 @@ public sealed class BlackBoxEngine : IBlackBoxRecorder, IAsyncDisposable
             if (!ShouldDrainNow())
                 await _wake.WaitAsync(_flushInterval).ConfigureAwait(false);
 
-            var (batch, waiters) = DrainBatch();
+            var (batch, dropNotice, waiters) = DrainBatch();
+            if (dropNotice is not null) NotifyRecorded(dropNotice);
             if (batch.Count > 0) await PersistBatchAsync(batch).ConfigureAwait(false);
             foreach (var waiter in waiters) waiter.TrySetResult();
             if (IsDrainedAndStopped()) return;
+        }
+    }
+
+    private void NotifyRecorded(BlackBoxEvent ev)
+    {
+        if (Recorded is not { } handlers) return;
+        foreach (var handler in Delegate.EnumerateInvocationList(handlers))
+        {
+            try { handler(ev); }
+            catch (Exception ex) { Trace.TraceError("[SpiritualPivot] 黑匣子事件订阅回调失败：{0}", ex); }
         }
     }
 
@@ -199,7 +215,7 @@ public sealed class BlackBoxEngine : IBlackBoxRecorder, IAsyncDisposable
         }
     }
 
-    private (List<BlackBoxEvent> Batch, TaskCompletionSource[] Waiters) DrainBatch()
+    private (List<BlackBoxEvent> Batch, BlackBoxEvent? DropNotice, TaskCompletionSource[] Waiters) DrainBatch()
     {
         lock (_gate)
         {
@@ -212,13 +228,17 @@ public sealed class BlackBoxEngine : IBlackBoxRecorder, IAsyncDisposable
                 batch.Add(takePriority ? _priorityQueue.Dequeue() : _normalQueue.Dequeue());
             }
 
+            BlackBoxEvent? dropNotice = null;
             if (_droppedNormal > 0 || _droppedPriority > 0)
-                batch.Add(CreateDropNoticeLocked());
+            {
+                dropNotice = CreateDropNoticeLocked();
+                batch.Add(dropNotice);
+            }
 
             var hasMore = _priorityQueue.Count > 0 || _normalQueue.Count > 0;
             var waiters = hasMore || _flushWaiters.Count == 0 ? [] : _flushWaiters.ToArray();
             if (waiters.Length > 0) _flushWaiters.Clear();
-            return (batch, waiters);
+            return (batch, dropNotice, waiters);
         }
     }
 

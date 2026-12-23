@@ -45,7 +45,7 @@ flowchart LR
 | 硬件接入、运行层与仿真 | [docs/modules/device-access.md](../modules/device-access.md) | 内核通道契约、驱动接口、`BusWorker`、`ChannelRuntime`、12V/10Ω 虚拟仿真与控制台启停已实现；**通道↔模块绑定、多总线装配与真实驱动待实现** |
 | 产品监控与自适应看板 | [docs/modules/monitoring.md](../modules/monitoring.md) | 柜体胶囊滑块、按物理顺序展平的自适应看板已实现；产品格当前为“空闲”占位，**实时工况显示待接入** |
 | 日志与故障诊断 | [docs/modules/logging.md](../modules/logging.md) | Serilog 按天滚动落盘、内存最近 1000 条缓冲、`TraceBridge`、`BusStateLogger` 与日志页均已实现 |
-| 黑匣子引擎 | [docs/modules/blackbox.md](../modules/blackbox.md) | 纯内存事件模型与环形窗、`BlackBoxEngine` 分级刷盘与保命降级、按天只追加 SQLite 存储与核心操作埋点已实现；回放界面按需另建 |
+| 黑匣子引擎 | [docs/modules/blackbox.md](../modules/blackbox.md) | 内核模型与环形窗、`BlackBoxEngine`、按天 SQLite 存储、全业务采集适配、[回放查询与 JSON/CSV 导出前端接口](../modules/blackbox-ui.md) 均已就绪；回放界面按需接入 |
 | 桌面端 UI 视觉规范 | [docs/ui/visual-style.md](../ui/visual-style.md) | 工业新野兽派 v2.1 已定档，全项目主窗体、页面与对话框统一遵循 |
 
 ## 4. 工程划分与技术栈
