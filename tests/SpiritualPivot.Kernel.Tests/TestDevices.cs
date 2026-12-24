@@ -11,7 +11,7 @@ internal static class TestDevices
     public static readonly DeviceModel Easy302 = new("inovance-easy302", "汇川 Easy302", 247);
     public static readonly PointArea Words = new("D", IsBit: false, 8000);
     public static readonly PointArea Bits = new("M", IsBit: true, 8000);
-    public static readonly DeviceModel Smart = new("siemens-s7200smart", "西门子 S7-200 SMART", 247);
+    public static readonly DeviceModel Smart = new("siemens-st60", "西门子 S7-200 SMART ST60", 247);
     public static readonly PointArea Vw = new("VW", IsBit: false, 10240, Step: 2);
     public static readonly DriverLibrary Drivers = new(
     [
