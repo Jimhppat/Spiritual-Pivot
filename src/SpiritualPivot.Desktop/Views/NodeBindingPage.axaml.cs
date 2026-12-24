@@ -42,8 +42,8 @@ public partial class NodeBindingPage : ContentPage
 
     private async void OnDeleteClick(object? sender, RoutedEventArgs e)
     {
-        if (ViewModel is not { SelectedChannel: { } channel, SelectedNode: { } node } vm || Owner is not { } owner) return;
-        if (await ProjectDialog.ConfirmAsync(owner, "删除通道", $"{node.Path}\n\n确认删除通道“{channel.Name}”？{ProjectDialog.LostBindings(vm.CountBindings(channel))}", "删除"))
+        if (ViewModel is not { SelectedChannel: { } channel, SelectedNode: { } node } || Owner is not { } owner) return;
+        if (await ProjectDialog.ConfirmAsync(owner, "删除通道", $"{node.Path}\n\n确认删除通道“{channel.Name}”？", "删除"))
             Run("删除通道失败", vm => vm.DeleteChannel(channel));
     }
 

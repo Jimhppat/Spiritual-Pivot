@@ -75,33 +75,13 @@ flowchart LR
 ### 3.2 逻辑通道（`ChannelTwin`）
 - 挂在非根物理节点（柜体至产品位）上的独立逻辑通道，由 `(Id, NodeId, Name)` 组成。
 - 名称在同一物理节点下唯一，可改名；`Id` 不随显示顺序或改名变化。
-- 桌面端“节点绑定”页复用拓扑页的惰性节点树，用滑块切换“通道绑定”和“点位绑定”两个视图。两个视图共用选中的节点，节点旁的数字分别是通道数和点位数。
-- “通道绑定”视图只管通道，支持单节点新增/改名/删除通道，以及为选中范围内缺少通道的产品位一键补齐。
-
-### 3.3 点位绑定（`PointBinding`）
-通道可以绑定多个 PLC 点位，每个点位各自配置开始和停止时写什么。点位和内容全部来自配置，代码里不写死。目前只保存配置，**控制组的开始和停止还不会写入 PLC**。
-
-| 节点 | 点位 | 开始时写 | 停止时写 |
-|---|---|---|---|
-| 产品位 1 | D100 电压选择 | 220V | 关闭 |
-| 产品位 1 | M20 输出 | ON | OFF |
-| 层 1 | M50 风扇 | ON | 不写 |
-
-- 在“节点绑定”页的“点位绑定”视图选节点后点“绑定点位”。列表显示这个节点的全部点位。
-- 绑定记在节点的通道上。没有通道时自动新建一个，只有一个时直接使用，有多个时在弹窗中选择，列表也多出“通道”一列。
-- 只能选 [点位表](connectivity.md) 中“读写”的开关量和 16 位整数。有点表的选名称，没有点表的开关量选 ON 或 OFF，其余填乘过倍数的实际值。开始和停止至少填一项，不填的显示“不写”。
-- 开关量默认开始写 1、停止写 0，可以改。
-- 列表从上到下是开始时的写入顺序，停止时反过来，用“上移”“下移”在同一节点内调整，可以跨通道。
-- 一个点位只能绑定一次。一个点位控制整层时，绑到“层”，不要分别绑到产品位。
-- 保存的是名称或实际值，不是 PLC 中的参数。点表里“220V”的参数从 2 改成 5，绑定仍然是“220V”。
-- 修改点位编号时绑定跟着走。会使绑定失效的修改被拒绝，如删掉正在使用的名称、改成只读，或改倍数后数值超出范围，需要先修改绑定。
-- 删除点位、导入点位表、删除模块、总线或通道时，失效的绑定一并解除，确认时提示数量。缩减拓扑时绑定随通道移除。
+- 桌面端“节点绑定”页复用拓扑页的惰性节点树，节点旁的数字是通道数。支持单节点新增/改名/删除通道，以及为选中范围内缺少通道的产品位一键补齐。
 
 ---
 
 ## 4. 应用层编辑与提交模型
 
-`TopologyEditor` 持有项目签出的工作副本，负责把拓扑、条码默认配置、控制组、逻辑通道、总线、模块、点位表与点位绑定纳入同一套“编辑 → 预览 → 一次性提交 / 放弃”事务流程：
+`TopologyEditor` 持有项目签出的工作副本，负责把拓扑、条码默认配置、控制组、逻辑通道、总线、模块与点位表纳入同一套“编辑 → 预览 → 一次性提交 / 放弃”事务流程：
 
 ```csharp
 public interface ITopologyProject
@@ -113,12 +93,11 @@ public interface ITopologyProject
     IReadOnlyList<BusDefinition> GetBuses();
     IReadOnlyList<DeviceDefinition> GetDevices();
     IReadOnlyList<PlcPoint> GetPoints();
-    IReadOnlyList<PointBinding> GetBindings();
 
     void Save(TopologyTree tree, BarcodeDefaultProfile barcodeDefaults,
         IReadOnlyList<ControlGroup> controlGroups, IReadOnlyList<ChannelTwin> channels,
         IReadOnlyList<BusDefinition> buses, IReadOnlyList<DeviceDefinition> devices,
-        IReadOnlyList<PlcPoint> points, IReadOnlyList<PointBinding> bindings);
+        IReadOnlyList<PlcPoint> points);
 }
 ```
 
@@ -143,11 +122,11 @@ public interface ITopologyProject
 - `ProjectSettings`：可选表，保存五类非根节点的默认条码数量
 - `ControlGroups` / `ControlGroupMembers`：可选表，保存控制组与成员
 - `ChannelTwins`：可选表，保存物理节点上的逻辑通道
-- `ChannelPoints`：可选表，保存通道绑定的点位和写入内容，首次绑定时创建。通道、点位不存在或内容无效的项目禁止打开
 - `ConnectionBuses` / `ConnectionDevices` / `ConnectionPoints`：可选表，保存总线、模块与 PLC 点位表（详见 [connectivity.md](connectivity.md)）
 
 ### 5.2 兼容与安全防线
 - **旧版兼容**：`user_version = 0` 且无 `ProjectTopology` 表的旧项目按完整六层读取，打开、编辑与保存均不强制升级拓扑格式。当前不提供跨层级组合迁移或格式降级。
+- **旧版点位绑定**：旧项目的 `ChannelPoints` 表把点位挂在通道上，打开时把开始写参数 1、停止写参数 0 的转成点位的“启停”功能，下次保存时删除旧表。其余的无法转换，记一条警告日志，保存后不再保留。
 - **结构与损坏校验**：打开、重载与写入前均校验表结构、列数、外键和层级冲突；发现未知版本、缺表、缺列、多余列或非法开关直接中止并给出具体原因。
 - **并发与防覆盖**：`ProjectAccessLock` 提供跨进程互斥锁；`TopologyProject` 写入前核对数据库基线与 `.positions.json` 字节摘要（CAS），若其他实例改过文件则拒绝覆盖并要求重载；写失败时回滚数据库并恢复位置文件。
 
@@ -156,5 +135,5 @@ public interface ITopologyProject
 ## 6. 验证
 
 ```powershell
-dotnet test tests/SpiritualPivot.Kernel.Tests/SpiritualPivot.Kernel.Tests.csproj --filter "FullyQualifiedName~TopologyTreeTests|FullyQualifiedName~TopologyProfileTests|FullyQualifiedName~TopologyEditorTests|FullyQualifiedName~TopologyProjectPersistenceTests|FullyQualifiedName~ControlGroupTests|FullyQualifiedName~ChannelTwinTests|FullyQualifiedName~PointBindingTests|FullyQualifiedName~T001"
+dotnet test tests/SpiritualPivot.Kernel.Tests/SpiritualPivot.Kernel.Tests.csproj --filter "FullyQualifiedName~TopologyTreeTests|FullyQualifiedName~TopologyProfileTests|FullyQualifiedName~TopologyEditorTests|FullyQualifiedName~TopologyProjectPersistenceTests|FullyQualifiedName~ControlGroupTests|FullyQualifiedName~ChannelTwinTests|FullyQualifiedName~PointFunctionTests|FullyQualifiedName~T001"
 ```

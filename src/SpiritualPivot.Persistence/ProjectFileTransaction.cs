@@ -28,8 +28,7 @@ internal static class ProjectFileTransaction
         IReadOnlyList<ChannelTwin>? Channels = null,
         IReadOnlyList<BusDefinition>? Buses = null,
         IReadOnlyList<DeviceDefinition>? Devices = null,
-        IReadOnlyList<PlcPoint>? Points = null,
-        IReadOnlyList<PointBinding>? Bindings = null);
+        IReadOnlyList<PlcPoint>? Points = null);
 
     public static void ValidateProjectDirectory(string projectDirectory)
     {
@@ -91,9 +90,9 @@ internal static class ProjectFileTransaction
             var (candidate, changeResult, applyDb) = prepareChange(current.Tree, candidateDefaults);
             result = changeResult;
 
-            var (groups, channels, bindings) = ResolveDependentCollections(current, candidate, candidatePoints, overrides);
+            var (groups, channels) = ResolveDependentCollections(current, candidate, overrides);
             var next = new ProjectState(candidate, candidateDefaults, groups, channels,
-                candidateBuses, candidateDevices, candidatePoints, bindings, current.Version + 1);
+                candidateBuses, candidateDevices, candidatePoints, current.Version + 1);
             ApplyDatabaseAndJsonChanges(ctx, current, next, applyDb, baselineJson);
 
             ctx.Transaction.Commit();
@@ -154,24 +153,15 @@ internal static class ProjectFileTransaction
         }
     }
 
-    private static (IReadOnlyList<ControlGroup> Groups, IReadOnlyList<ChannelTwin> Channels, IReadOnlyList<PointBinding> Bindings)
-        ResolveDependentCollections(ProjectState current, TopologyTree candidate, IReadOnlyList<PlcPoint> points, WriteOverrides? overrides)
+    private static (IReadOnlyList<ControlGroup> Groups, IReadOnlyList<ChannelTwin> Channels)
+        ResolveDependentCollections(ProjectState current, TopologyTree candidate, WriteOverrides? overrides)
     {
         var groups = overrides?.Groups ?? ControlGroup.RemoveMissingMembers(current.ControlGroups, candidate);
         var channels = overrides?.Channels ?? current.Channels;
         if (overrides?.Channels is null && channels.Any(c => !candidate.TryGetNode(c.NodeId, out _)))
             channels = Array.AsReadOnly(channels.Where(c => candidate.TryGetNode(c.NodeId, out _)).ToArray());
         ChannelTwin.Validate(candidate, channels);
-
-        // 通道随节点删除时，绑定一并移除。
-        var bindings = overrides?.Bindings;
-        if (bindings is null)
-        {
-            var channelIds = channels.Select(channel => channel.Id).ToHashSet();
-            bindings = Array.AsReadOnly(current.Bindings.Where(binding => channelIds.Contains(binding.ChannelId)).ToArray());
-        }
-        PointBinding.Validate(bindings, channels, points);
-        return (groups, channels, bindings);
+        return (groups, channels);
     }
 
     private static void ApplyDatabaseAndJsonChanges(
@@ -192,10 +182,8 @@ internal static class ProjectFileTransaction
             SqliteBusDeviceStore.ReplaceBuses(ctx.Connection!, ctx.Transaction!, next.Buses);
         if (!next.Devices.SequenceEqual(current.Devices))
             SqliteBusDeviceStore.ReplaceDevices(ctx.Connection!, ctx.Transaction!, next.Devices);
-        if (!next.Points.SequenceEqual(current.Points))
+        if (!next.Points.SequenceEqual(current.Points) || LegacyPointBindings.Exists(ctx.Connection!, ctx.Transaction!))
             SqlitePointStore.Replace(ctx.Connection!, ctx.Transaction!, next.Points);
-        if (!next.Bindings.SequenceEqual(current.Bindings))
-            SqlitePointBindingStore.Replace(ctx.Connection!, ctx.Transaction!, next.Bindings);
 
         if (!ctx.UpdateJson)
         {

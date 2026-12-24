@@ -1,8 +1,6 @@
 <ContentPage xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:SpiritualPivot.Desktop.ViewModels"
-             xmlns:controls="using:SpiritualPivot.Desktop.Controls"
-             xmlns:views="using:SpiritualPivot.Desktop.Views"
              xmlns:channels="clr-namespace:SpiritualPivot.Kernel.Channels;assembly=SpiritualPivot.Kernel"
              x:Class="SpiritualPivot.Desktop.Views.NodeBindingPage"
              x:DataType="vm:NodeBindingPageViewModel" x:CompileBindings="True"
@@ -10,18 +8,14 @@
   <Grid RowDefinitions="Auto,*">
     <Border IsVisible="{Binding HasProject}" Background="{StaticResource DeckBrush}"
             BorderBrush="{StaticResource InkBrush}" BorderThickness="0,0,0,2.5" Padding="16,10">
-      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
-        <controls:CabinetCapsuleSlider Items="{Binding Views}" SelectedIndex="{Binding ViewIndex, Mode=TwoWay}"
-                                       AutomationProperties.Name="通道绑定与点位绑定切换" />
-        <Button x:Name="SaveProjectButton" Grid.Column="1" Classes="projectAction accent"
-                IsEnabled="{Binding CanSave}" Click="OnSaveClick" AutomationProperties.Name="保存项目">
-          <StackPanel Orientation="Horizontal" Spacing="8">
-            <Path Width="16" Height="16" Stroke="{Binding $parent[Button].Foreground}" StrokeThickness="1.8"
-                  Data="M1,1 H12 L15,4 V15 H1 Z M4,1 V6 H11 V1 M4,15 V10 H12 V15" />
-            <TextBlock Text="保存项目" VerticalAlignment="Center" />
-          </StackPanel>
-        </Button>
-      </Grid>
+      <Button x:Name="SaveProjectButton" Classes="projectAction accent" HorizontalAlignment="Right"
+              IsEnabled="{Binding CanSave}" Click="OnSaveClick" AutomationProperties.Name="保存项目">
+        <StackPanel Orientation="Horizontal" Spacing="8">
+          <Path Width="16" Height="16" Stroke="{Binding $parent[Button].Foreground}" StrokeThickness="1.8"
+                Data="M1,1 H12 L15,4 V15 H1 Z M4,1 V6 H11 V1 M4,15 V10 H12 V15" />
+          <TextBlock Text="保存项目" VerticalAlignment="Center" />
+        </StackPanel>
+      </Button>
     </Border>
 
     <Border Grid.Row="1" IsVisible="{Binding !HasNodes}" HorizontalAlignment="Center" VerticalAlignment="Center"
@@ -43,7 +37,7 @@
       <Grid Background="{StaticResource SurfaceBrush}" RowDefinitions="Auto,*">
         <Border Padding="14,10" Background="{StaticResource DeckBrush}"
                 BorderBrush="{StaticResource InkBrush}" BorderThickness="0,0,0,2">
-          <TextBlock Text="{Binding TreeHeader}" FontWeight="Bold" />
+          <TextBlock Text="节点 / 通道数" FontWeight="Bold" />
         </Border>
         <TreeView x:Name="NodeTree" Grid.Row="1" ItemsSource="{Binding Roots}"
                   SelectedItem="{Binding SelectedNode, Mode=TwoWay}" Margin="6,8"
@@ -71,12 +65,7 @@
               <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
                 <TextBlock Text="{Binding Name}" FontWeight="Bold" Foreground="{StaticResource InkBrush}" />
                 <Border Background="{StaticResource InkBrush}" Padding="6,1" VerticalAlignment="Center">
-                  <Panel>
-                    <TextBlock Classes="count" Text="{Binding ChannelCount}"
-                               IsVisible="{Binding $parent[TreeView].((vm:NodeBindingPageViewModel)DataContext).IsChannelView}" />
-                    <TextBlock Classes="count" Text="{Binding PointCount}"
-                               IsVisible="{Binding $parent[TreeView].((vm:NodeBindingPageViewModel)DataContext).IsPointView}" />
-                  </Panel>
+                  <TextBlock Classes="count" Text="{Binding ChannelCount}" />
                 </Border>
               </StackPanel>
             </TreeDataTemplate>
@@ -92,7 +81,7 @@
           <TextBlock Text="{Binding SelectedNode.Path, FallbackValue='请选择节点'}"
                      FontWeight="Bold" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding SelectedNode.Path}" />
         </Border>
-        <Border Grid.Row="1" IsVisible="{Binding IsChannelView}" Padding="14,8" Background="{StaticResource SurfaceBrush}"
+        <Border Grid.Row="1" Padding="14,8" Background="{StaticResource SurfaceBrush}"
                 BorderBrush="{StaticResource InkBrush}" BorderThickness="0,0,0,2">
           <WrapPanel ItemSpacing="10" LineSpacing="8">
             <Button x:Name="CreateChannelButton" Classes="projectAction" Click="OnCreateClick"
@@ -111,7 +100,7 @@
                     IsEnabled="{Binding CanEditChannel}" Click="OnDeleteClick" />
           </WrapPanel>
         </Border>
-        <Panel Grid.Row="2" IsVisible="{Binding IsChannelView}">
+        <Panel Grid.Row="2">
           <TextBlock IsVisible="{Binding !HasChannels}" Text="暂无通道"
                      HorizontalAlignment="Center" VerticalAlignment="Center" FontWeight="Bold" />
           <ListBox x:Name="ChannelList" ItemsSource="{Binding Channels}" IsVisible="{Binding HasChannels}"
@@ -160,10 +149,6 @@
               </DataTemplate>
             </ListBox.ItemTemplate>
           </ListBox>
-        </Panel>
-
-        <Panel Grid.Row="1" Grid.RowSpan="2" IsVisible="{Binding IsPointView}">
-          <views:PointBindingView DataContext="{Binding Points}" />
         </Panel>
       </Grid>
     </Grid>

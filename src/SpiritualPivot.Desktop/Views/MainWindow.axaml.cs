@@ -54,7 +54,7 @@ public partial class MainWindow : Window
         _connections.ServiceChanged += _power.Attach;
         PowerPanel.DataContext = _power;
         _run = new RunModeSwitch(_topology, _connections);
-        _console = new ConsolePageViewModel(_run);
+        _console = new ConsolePageViewModel(_run, _connections);
         ModeSlider.Items = ["实机", "仿真"];
         ModeSlider.SelectedIndex = 0;
         ModeSlider.PropertyChanged += OnModeSliderChanged;
@@ -309,6 +309,7 @@ public partial class MainWindow : Window
         {
             var library = await Task.Run(() => DriverLibrary.Load(_settings.DriverDirectory));
             _connections.UseDrivers(library);
+            _console.Attach(_topology.Project as TopologyProject);
             _connections.Reload();
             _points.Reload();
             if (library.Failures.Count > 0)

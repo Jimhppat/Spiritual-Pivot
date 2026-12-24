@@ -100,8 +100,7 @@ public sealed class TopologyPageViewModel : INotifyPropertyChanged
 
     private TopologyNodeViewModel CreateRoot(TopologyEditor editor) =>
         new(editor.Root, id => _editor!.GetChildren(id), profile: editor.Profile,
-            readChannelCount: id => _editor!.GetChannelCount(id),
-            readPointCount: id => _editor!.GetNodeBindings(id).Count) { IsExpanded = true };
+            readChannelCount: id => _editor!.GetChannelCount(id)) { IsExpanded = true };
 
     /// <summary>执行一项不能与打开、保存项目同时进行的操作。</summary>
     internal async Task RunExclusiveAsync(Func<Task> action)

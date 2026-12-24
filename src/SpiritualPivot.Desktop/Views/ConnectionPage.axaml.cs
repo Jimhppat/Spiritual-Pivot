@@ -52,7 +52,7 @@ public partial class ConnectionPage : ContentPage
         var owner = Owner;
         var message = row.Devices.Count == 0 ? $"确认删除总线“{row.Name}”？"
             : $"确认删除总线“{row.Name}”？\n\n上面的 {row.Devices.Count} 个模块会一起删除。";
-        if (!await ProjectDialog.ConfirmAsync(owner, "删除总线", message + ProjectDialog.LostBindings(ViewModel.CountBindings(row.Bus.Id)), "删除")) return;
+        if (!await ProjectDialog.ConfirmAsync(owner, "删除总线", message, "删除")) return;
         try { ViewModel.Delete(row.Bus.Id); }
         catch (Exception ex) { owner.ProjectError.Show("删除总线失败", ex); }
     }
@@ -92,7 +92,7 @@ public partial class ConnectionPage : ContentPage
     {
         if (ViewModel.SelectedDevice is not { } item) return;
         var owner = Owner;
-        if (!await ProjectDialog.ConfirmAsync(owner, "删除模块", $"确认删除模块“{item.Name}”？{ProjectDialog.LostBindings(ViewModel.CountBindings(item.Device.Id))}", "删除")) return;
+        if (!await ProjectDialog.ConfirmAsync(owner, "删除模块", $"确认删除模块“{item.Name}”？", "删除")) return;
         try { ViewModel.DeleteDevice(item.Device.Id); }
         catch (Exception ex) { owner.ProjectError.Show("删除模块失败", ex); }
     }

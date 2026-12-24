@@ -21,7 +21,9 @@ public static partial class PointCopy
             var point = source with
             {
                 DeviceId = deviceId, CanWrite = canWrite, Name = FreeName(source.Name, names),
-                Step = areas.First(area => area.Name == source.Area).Step
+                Step = areas.First(area => area.Name == source.Area).Step,
+                // 只读的点位不能有功能。
+                Function = canWrite ? source.Function : PointFunction.None
             };
             if (all.Any(point.Overlaps)) point = point with { Number = FreeNumber(all, source, areas) };
             names.Add(point.Name);
