@@ -1,20 +1,51 @@
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
+using SpiritualPivot.Application.Auth;
 using SpiritualPivot.Desktop.ViewModels;
 
 namespace SpiritualPivot.Desktop.Views;
 
 public partial class SettingsWindow : Window
 {
+    private readonly UserManagementViewModel? _users;
+
     public SettingsWindow() => InitializeComponent();
 
-    internal SettingsWindow(StartupSettings settings, string? currentProjectPath) : this() =>
+    internal SettingsWindow(StartupSettings settings, string? currentProjectPath, AuthSession? auth = null) : this()
+    {
         DataContext = new SettingsViewModel(settings, currentProjectPath);
+        AccountGroup.IsVisible = auth is not null;
+        if (auth is not null)
+        {
+            _users = new UserManagementViewModel(auth);
+            UserManagement.DataContext = _users;
+            UserManagement.ErrorToast = ProjectError;
+        }
+    }
 
     private SettingsViewModel ViewModel => (SettingsViewModel)DataContext!;
 
-    private void OnProjectGroupClick(object? sender, RoutedEventArgs e) => SettingsScroll.ScrollToHome();
+    private void OnProjectGroupClick(object? sender, RoutedEventArgs e)
+    {
+        ProjectError.Dismiss();
+        ProjectGroup.Classes.Set("active", true);
+        AccountGroup.Classes.Set("active", false);
+        ProjectPanel.IsVisible = true;
+        AccountPanel.IsVisible = false;
+        SettingsScroll.ScrollToHome();
+    }
+
+    private void OnAccountGroupClick(object? sender, RoutedEventArgs e)
+    {
+        if (_users is null) return;
+        ProjectError.Dismiss();
+        _users.Reload();
+        ProjectGroup.Classes.Set("active", false);
+        AccountGroup.Classes.Set("active", true);
+        ProjectPanel.IsVisible = false;
+        AccountPanel.IsVisible = true;
+    }
 
     private async void OnChooseDirectoryClick(object? sender, RoutedEventArgs e) =>
         await PickFolderAsync("选择项目存储文件夹", ViewModel.ProjectDirectory, SelectDirectory);
