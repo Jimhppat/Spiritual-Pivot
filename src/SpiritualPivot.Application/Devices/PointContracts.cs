@@ -6,12 +6,12 @@ public interface IPointAccess
     /// <summary>读一轮，每次请求之间让出总线，只读不写。</summary>
     /// <param name="report">每次请求后回报，返回 false 时结束本轮。可能不在界面线程。</param>
     /// <returns>出错原因，全部读到时为空。</returns>
-    /// <exception cref="InvalidOperationException">总线没有打开。</exception>
+    /// <exception cref="InvalidOperationException">总线没有打开，或中途断开。</exception>
     Task<string?> ReadAsync(DeviceDefinition device, IReadOnlyList<PlcPoint> points,
         Func<IReadOnlyList<PointSample>, bool> report, CancellationToken cancellationToken);
 
     /// <summary>写入后读回核对，不自动重发；开始发送后不能取消。</summary>
-    /// <exception cref="InvalidOperationException">没有下发，如总线没有打开。</exception>
+    /// <exception cref="InvalidOperationException">没有下发，如总线没有打开或刚好断开。</exception>
     Task<PointWriteResult> WriteAsync(DeviceDefinition device, PlcPoint point, PointPreset command);
 }
 

@@ -247,7 +247,7 @@ public sealed class PointTablePageViewModel : INotifyPropertyChanged
             });
         }
         // 总线断开、切换项目或仿真都会走到这里。
-        catch (InvalidOperationException ex) { reason = ex is ObjectDisposedException ? "总线已断开，读取已停止" : ex.Message; }
+        catch (InvalidOperationException ex) { reason = ex.Message; }
         finally
         {
             foreach (var item in Items) item.Value = null;
