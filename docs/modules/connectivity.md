@@ -222,7 +222,7 @@ int received = await pipe.ReadAsync(buffer, cancellationToken);
 ## 7. 一键连接门面与验证
 
 - 面向前端的一键连接/断开全部已配置物理总线能力由 `IBusCommunicationService` / `BusCommunicationService` 提供（复用内部 `ConnectionManager` 并对外暴露 `Connections` 供上层驱动共享），详见 [前端（UI）对接说明](connectivity-ui.md)。
-- 各型号支持的点位、通信地址、对 PLC 程序的要求和实测情况，写在驱动库的 README 中，本项目不记录。
+- 各型号支持的点位、通信地址、对 PLC 程序的要求和实测情况，写在驱动库中各模块的描述文件里，本项目不记录。
 - “TCP 已连接”只表示本机的连接已建立。电脑开着 TUN 模式的代理（如 Mihomo）时，代理会替不存在的设备应答，需让设备网段直连后再判断。
 - 串口拔插、真实线路参数与硬件响应需在真机上补充验证。
 
