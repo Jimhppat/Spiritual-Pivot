@@ -58,7 +58,11 @@ internal sealed class PointMonitor(ConnectionPageViewModel connections)
             Dispatcher.UIThread.Post(() =>
             {
                 if (cancellationToken.IsCancellationRequested) return;
-                foreach (var sample in samples) rows[sample.Point].Value = sample.Text;
+                foreach (var sample in samples)
+                {
+                    // 读取途中点位被改过时，不显示旧编号的值。
+                    if (rows[sample.Point] is var item && item.Point == sample.Point) item.Value = sample.Text;
+                }
             });
             return ReferenceEquals(_items, items);
         }, cancellationToken);

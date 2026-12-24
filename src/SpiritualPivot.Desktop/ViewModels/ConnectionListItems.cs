@@ -8,6 +8,9 @@ public sealed class DeviceItem(DeviceDefinition device, DeviceModel model)
 {
     public DeviceDefinition Device => device;
     public DeviceModel Model => model;
+
+    /// <summary>没有识别码的型号只能人工确认。</summary>
+    public string ModelText => model.IsMissing || model.CanConfirm ? model.Name : $"{model.Name}  ·  型号未核实";
     public string Name => device.Name;
     public bool IsExclusive => device.IsExclusive;
     public int Station => IsExclusive ? 0 : int.Parse(device.Address);

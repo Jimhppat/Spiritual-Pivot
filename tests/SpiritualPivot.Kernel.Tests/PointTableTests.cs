@@ -4,6 +4,7 @@ using Microsoft.Data.Sqlite;
 using SpiritualPivot.Application.Connections;
 using SpiritualPivot.Application.Devices;
 using SpiritualPivot.Application.Topology;
+using SpiritualPivot.Drivers;
 using SpiritualPivot.Persistence;
 using Xunit;
 
@@ -197,7 +198,7 @@ public sealed class PointTableTests : IDisposable
         editor.ReplacePoints(first.Id, Sample(first.Id));
         editor.Save();
         using (var db = Connect(project))
-            db.Execute("ALTER TABLE ConnectionPoints DROP COLUMN Scale; ALTER TABLE ConnectionPoints DROP COLUMN Presets;");
+            db.Execute("ALTER TABLE ConnectionPoints DROP COLUMN Scale; ALTER TABLE ConnectionPoints DROP COLUMN Presets; ALTER TABLE ConnectionPoints DROP COLUMN Step;");
 
         var old = TopologyProject.Open(project.DatabaseFilePath);
         Assert.All(old.GetPoints(), point => Assert.Equal((1, ""), (point.Scale, point.Presets)));
@@ -326,6 +327,127 @@ public sealed class PointTableTests : IDisposable
         Assert.Equal("D1", PointTable.AddressBefore([first], first, Areas));
 
         string Before(PlcPoint point) => PointTable.AddressBefore(points, point, Areas);
+    }
+
+    [Fact]
+    public void PastedPoints_TakeTheNextFreeNumberAndName_ButKeepTheRest()
+    {
+        PlcPoint first = new(Plc, "D", 101, "L1测试电源控制", PointType.Int16, true, "说明", 1, "0=OFF;1=ON");
+        var table = new List<PlcPoint> { first, first with { Number = 102, Name = "L2测试电源控制" }, first with { Number = 104, Name = "风扇" } };
+        // 连续粘贴同一个点位，跳过已占用的编号和名称。
+        for (var i = 0; i < 3; i++) table.AddRange(PointCopy.Paste([first], table, Plc, Areas, canWrite: true));
+        Assert.Equal([first with { Number = 103, Name = "L3测试电源控制" }, first with { Number = 105, Name = "L4测试电源控制" },
+            first with { Number = 106, Name = "L5测试电源控制" }], table[3..]);
+
+        // 32 位数据占两个编号，粘贴后仍不重叠。
+        var sample = Sample(Plc);
+        var pasted = PointCopy.Paste(sample, sample, Plc, Areas, canWrite: false);
+        Assert.Equal(["D201", "D105", "D107", "D109", "D111", "M101"], pasted.Select(point => point.Address));
+        Assert.All(pasted, point => Assert.False(point.CanWrite));
+        Assert.Empty(PointTable.Parse(Plc, sample.Concat(pasted).Select(PointTable.RowOf), Areas).Errors);
+
+        // 粘贴到另一台 PLC，没有冲突时编号和名称不变。
+        var other = Guid.CreateVersion7();
+        Assert.Equal([first with { DeviceId = other }], PointCopy.Paste([first], [], other, Areas, canWrite: true));
+    }
+
+    [Theory]
+    [InlineData("温度设定", "温度设定2")]
+    [InlineData("通道09", "通道10")]
+    [InlineData("1号柜3路输出", "1号柜4路输出")]
+    [InlineData("L1测试220V", "L2测试220V")]
+    [InlineData("220V输出1", "220V输出2")]
+    [InlineData("老化85℃", "老化85℃2")]
+    [InlineData("99999999999999999999", "999999999999999999992")]
+    public void PastedName_CountsUp_ButLeavesValuesWithUnits(string name, string expected)
+    {
+        PlcPoint point = new(Plc, "D", 0, name, PointType.Int16, true, "");
+        Assert.Equal(expected, Assert.Single(PointCopy.Paste([point], [point], Plc, Areas, canWrite: true)).Name);
+    }
+
+    [Fact]
+    public void Paste_IsRejected_WhenNothingFits()
+    {
+        PlcPoint last = new(Plc, "D", 7999, "末尾", PointType.Int16, true, "");
+        Assert.Contains("没有空闲的编号", Assert.Throws<ArgumentException>(() => PointCopy.Paste([last], [last], Plc, Areas, true)).Message);
+        Assert.Contains("支持的点位区", Assert.Throws<ArgumentException>(() =>
+            PointCopy.Paste([last], [], Plc, [TestDevices.Bits], true)).Message);
+    }
+
+    [Fact]
+    public void SpacedArea_RefusesOddNumbers_AndFindsOverlapsAndFreeNumbers()
+    {
+        PointArea[] areas = [TestDevices.Vw];
+        var result = PointTable.Parse(Plc,
+        [
+            new(2, "VW100", "启动", "16位整数", "读写", ""), new(3, "vw102", "流量", "浮点", "只读", ""),
+            new(4, "VW106", "温度", "16位整数", "只读", ""), new(5, "VW101", "奇数", "16位整数", "只读", ""),
+            new(6, "VW104", "重叠", "16位整数", "只读", ""), new(7, "VW20478", "末尾", "16位整数", "只读", ""),
+            new(8, "VW20478", "越界", "浮点", "只读", ""), new(9, "VW20480", "越界2", "16位整数", "只读", "")
+        ], areas);
+        Assert.Equal(["VW100", "VW102", "VW106", "VW20478"], result.Points.Select(point => point.Address));
+        Assert.All(result.Points, point => Assert.Equal(2, point.Step));
+        Assert.Collection(result.Errors,
+            error => Assert.Contains("VW 的编号应为 2 的倍数", error), error => Assert.Contains("VW104 与 VW102“流量”重叠", error),
+            error => Assert.Contains("应为 VW0 至 VW20476", error), error => Assert.Contains("应为 VW0 至 VW20478", error));
+
+        var points = result.Points;
+        Assert.Equal("VW108", PointTable.NextAddress(points, points[0], areas));
+        Assert.Equal("VW98", PointTable.AddressBefore(points, points[0], areas));
+        Assert.Equal(["VW108", "VW110"], PointCopy.Paste([points[0], points[0]], points, Plc, areas, true).Select(point => point.Address));
+
+        // 模板里的示例也要能通过校验。
+        PointTableFile.Write(FilePath, [], areas);
+        using var book = new XLWorkbook(FilePath);
+        book.Worksheet("点表").Delete();
+        book.Save();
+        var examples = PointTable.Parse(Plc, PointTableFile.Read(FilePath), areas);
+        Assert.Empty(examples.Errors);
+        Assert.Equal(["VW100", "VW104", "VW108"], examples.Points.Select(point => point.Address));
+    }
+
+    [Fact]
+    public void Import_PicksTheModelThatHasTheAreas_OnlyWhenTheCurrentOneDoesNot()
+    {
+        var plc = DeviceDefinition.CreateMany(Guid.CreateVersion7(), TestDevices.Easy302, "PLC", 1, 1)[0];
+        var switched = Check(plc, "VW100", "VW102");
+        Assert.Equal((TestDevices.Smart, 2), (switched.NewModel, switched.Points.Count));
+        Assert.All(switched.Points, point => Assert.Equal(2, point.Step));
+        // 换了型号仍有错误时，只报真正的错误。
+        var broken = Check(plc, "VW100", "VW100", "VW103");
+        Assert.Equal(TestDevices.Smart, broken.NewModel);
+        Assert.Collection(broken.Errors, error => Assert.Contains("VW100 重复", error), error => Assert.Contains("2 的倍数", error));
+
+        Assert.Null(Check(plc, "D1", "M2").NewModel);
+        Assert.Null(Check(plc with { Model = TestDevices.Smart.Id }, "VW100").NewModel);
+        // 没有型号同时支持时，按当前型号报错。
+        foreach (var rows in new string[][] { ["X1"], ["D1", "VW2"] })
+        {
+            var refused = Check(plc, rows);
+            Assert.Null(refused.NewModel);
+            Assert.Contains("当前型号支持的点位区为 D、M", Assert.Single(refused.Errors));
+        }
+
+        // 写错的点位不影响判断型号。
+        Assert.Equal(TestDevices.Smart, Check(plc, "VW100", "", "102").NewModel);
+
+        static PointImport Check(DeviceDefinition device, params string[] addresses) => PointImport.Check(device,
+            [.. addresses.Select((address, i) => new PointRow(i + 2, address, $"名称{i}", "16位整数", "读写", ""))], TestDevices.Drivers);
+    }
+
+    [Fact]
+    public void SpacedPoints_KeepTheirSpacing_AndAreCheckedOnOpenWithoutADriver()
+    {
+        var (project, _, first, _) = CreateProject();
+        var editor = new TopologyEditor(project);
+        PlcPoint[] points = [new(first.Id, "VW", 100, "流量", PointType.Float, false, "", Step: 2), new(first.Id, "VW", 104, "启动", PointType.Int16, true, "", Step: 2)];
+        editor.ReplacePoints(first.Id, points);
+        Assert.Throws<InvalidOperationException>(() => editor.UpdatePoint(points[1], points[1] with { Number = 102 }));
+        editor.Save();
+        Assert.Equal(points, TopologyProject.Open(project.DatabaseFilePath).GetPoints());
+        using (var db = Connect(project)) db.Execute("UPDATE ConnectionPoints SET Number=102 WHERE Position=1");
+        Assert.False(TopologyProject.TryOpen(project.DatabaseFilePath, out _, out var error));
+        Assert.Contains("重叠", error);
     }
 
     [Fact]

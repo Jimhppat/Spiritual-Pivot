@@ -24,6 +24,7 @@ internal static class SqlitePointStore
             Note TEXT NOT NULL,
             Scale TEXT NOT NULL DEFAULT '1',
             Presets TEXT NOT NULL DEFAULT '',
+            Step INTEGER NOT NULL DEFAULT 1,
             PRIMARY KEY(DeviceId, Area, Number),
             UNIQUE(DeviceId, Name),
             FOREIGN KEY(DeviceId) REFERENCES ConnectionDevices(Id) DEFERRABLE INITIALLY DEFERRED
@@ -31,7 +32,8 @@ internal static class SqlitePointStore
         """;
 
     // 早期的点表没有这些列，按默认值读取，再次保存时补上。
-    private static readonly (string Name, string Default)[] AddedColumns = [("Scale", "'1'"), ("Presets", "''")];
+    private static readonly (string Name, string Type, string Default)[] AddedColumns =
+        [("Scale", "TEXT", "'1'"), ("Presets", "TEXT", "''"), ("Step", "INTEGER", "1")];
 
     public static IReadOnlyList<PlcPoint> Load(SqliteConnection connection, SqliteTransaction? transaction)
     {
@@ -45,7 +47,7 @@ internal static class SqlitePointStore
                 transaction: transaction);
             return Array.AsReadOnly(rows.Select(row => new PlcPoint(
                 row.DeviceId, row.Area, row.Number, row.Name, ParseType(row), row.CanWrite, row.Note,
-                ParseScale(row), row.Presets)).ToArray());
+                ParseScale(row), row.Presets, row.Step)).ToArray());
         }
         catch (Exception ex) when (ex is DataException or SqliteException { SqliteErrorCode: 1 })
         {
@@ -56,17 +58,17 @@ internal static class SqlitePointStore
     public static void Replace(SqliteConnection connection, SqliteTransaction transaction, IReadOnlyList<PlcPoint> points)
     {
         connection.Execute(CreateSql, transaction: transaction);
-        foreach (var (name, value) in AddedColumns.Where(column => !HasColumn(connection, transaction, column.Name)))
-            connection.Execute($"ALTER TABLE ConnectionPoints ADD COLUMN {name} TEXT NOT NULL DEFAULT {value};", transaction: transaction);
+        foreach (var (name, type, value) in AddedColumns.Where(column => !HasColumn(connection, transaction, column.Name)))
+            connection.Execute($"ALTER TABLE ConnectionPoints ADD COLUMN {name} {type} NOT NULL DEFAULT {value};", transaction: transaction);
         connection.Execute("DELETE FROM ConnectionPoints;", transaction: transaction);
         connection.Execute("""
-            INSERT INTO ConnectionPoints (DeviceId, Area, Number, Name, Position, Type, CanWrite, Note, Scale, Presets)
-            VALUES (@DeviceId, @Area, @Number, @Name, @Position, @Type, @CanWrite, @Note, @Scale, @Presets);
+            INSERT INTO ConnectionPoints (DeviceId, Area, Number, Name, Position, Type, CanWrite, Note, Scale, Presets, Step)
+            VALUES (@DeviceId, @Area, @Number, @Name, @Position, @Type, @CanWrite, @Note, @Scale, @Presets, @Step);
             """, points.Select((point, position) => new
         {
             point.DeviceId, point.Area, point.Number, point.Name, Position = position,
             Type = point.Type.ToString(), point.CanWrite, point.Note,
-            Scale = point.Scale.ToString(CultureInfo.InvariantCulture), point.Presets
+            Scale = point.Scale.ToString(CultureInfo.InvariantCulture), point.Presets, point.Step
         }), transaction);
     }
 
@@ -92,5 +94,6 @@ internal static class SqlitePointStore
         public string Note { get; init; } = string.Empty;
         public string Scale { get; init; } = string.Empty;
         public string Presets { get; init; } = string.Empty;
+        public int Step { get; init; }
     }
 }

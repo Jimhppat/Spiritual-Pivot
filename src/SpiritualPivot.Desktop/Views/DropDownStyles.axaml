@@ -1,0 +1,22 @@
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <!-- 下拉菜单直角黑框：悬停荧光黄，选中信号橙 -->
+  <Styles.Resources>
+    <CornerRadius x:Key="OverlayCornerRadius">0</CornerRadius>
+    <Thickness x:Key="ComboBoxDropdownBorderThickness">2</Thickness>
+    <SolidColorBrush x:Key="ComboBoxDropDownBorderBrush" Color="#0D0D0D" />
+    <SolidColorBrush x:Key="ComboBoxDropDownBackground" Color="#FFFFFF" />
+    <SolidColorBrush x:Key="ComboBoxItemBackgroundPointerOver" Color="#D9FF00" />
+    <SolidColorBrush x:Key="ComboBoxItemBackgroundPressed" Color="#D9FF00" />
+    <SolidColorBrush x:Key="ComboBoxItemBackgroundSelected" Color="#FF4D00" />
+    <SolidColorBrush x:Key="ComboBoxItemBackgroundSelectedPointerOver" Color="#FF4D00" />
+    <SolidColorBrush x:Key="ComboBoxItemBackgroundSelectedPressed" Color="#FF4D00" />
+    <SolidColorBrush x:Key="ComboBoxBackgroundPointerOver" Color="#D9FF00" />
+    <SolidColorBrush x:Key="ComboBoxBackgroundPressed" Color="#D9FF00" />
+    <SolidColorBrush x:Key="ComboBoxBorderBrushPointerOver" Color="#0D0D0D" />
+    <SolidColorBrush x:Key="ComboBoxBorderBrushPressed" Color="#0D0D0D" />
+  </Styles.Resources>
+  <Style Selector="ComboBox /template/ Popup#PART_Popup">
+    <Setter Property="MaxWidth" Value="{Binding $parent[ComboBox].Bounds.Width}" />
+  </Style>
+</Styles>

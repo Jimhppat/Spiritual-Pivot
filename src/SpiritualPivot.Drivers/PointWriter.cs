@@ -51,7 +51,7 @@ internal static class PointWriter
                 : plc.WriteWordsAsync(area.Name, point.Number, [unchecked((ushort)command.Value)], CancellationToken.None)).ConfigureAwait(false);
             answered = true;
         }
-        catch (DeviceLibrary.DeviceRejectedException ex) { return Result(false, $"PLC 拒绝了，没有执行。{ex.Message}"); }
+        catch (DeviceLibrary.DeviceRejectedException ex) { return Result(false, $"没有执行。{ex.Message}"); }
         catch (Exception ex) when (ex is TimeoutException or IOException or InvalidDataException or ObjectDisposedException or OperationCanceledException)
         {
             // 可能已经执行，下面读回来判断。

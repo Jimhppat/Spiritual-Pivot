@@ -24,7 +24,7 @@ internal static class PointReader
             if (result.Error is null)
             {
                 if (report([.. block.Points.Select(point => new PointSample(point,
-                    [.. result.Values.Skip(point.Number - block.Start).Take(point.Length)]))])) continue;
+                    [.. result.Values.Skip((point.Number - block.Start) / block.Area.Step).Take(point.Length)]))])) continue;
                 break;
             }
 

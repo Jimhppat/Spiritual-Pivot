@@ -8,7 +8,7 @@
 | [物理拓扑、控制组与逻辑通道设计](docs/modules/topology.md) | 可配六层物理拓扑（8 种组合）、控制组、逻辑通道、编辑器与 SQLite/JSON 持久化 |
 | [老化测试配方与脚本装载设计](docs/modules/recipes.md) | `.burnin` JSON 配方编解码、目录增删改查、外部脚本装载与默认配方目录设置 |
 | [条码配置与深度优先扫码设计](docs/modules/scanning.md) | 0–64 条码配置、前序 DFS 扫码会话、控制组扫码与独立会话 SQLite 持久化 |
-| [项目总线、模块与连接管理设计](docs/modules/connectivity.md) | 串口/TCP 总线配置、模块管理（Easy302）、独占字节管道与 Modbus RTU 读取测试 |
+| [项目总线、模块与连接管理设计](docs/modules/connectivity.md) | 串口/TCP 总线配置、模块管理、PLC 点位表、独占字节管道与读取测试 |
 | [项目总线与通讯连接 — 前端对接说明](docs/modules/connectivity-ui.md) | 前端接入 `IBusCommunicationService` 一键连接/断开、状态按钮对照、线程与无硬件 Mock 指南 |
 | [硬件接入、运行层与仿真设计](docs/modules/device-access.md) | 驱动接口、`BusWorker` 调度、`ChannelRuntime` 运行层、实机/仿真切换与安全边界 |
 | [产品监控与自适应看板设计](docs/modules/monitoring.md) | 监控投影、自适应排版计算、柜体胶囊滑块与看板交互 |
@@ -26,7 +26,7 @@
 | `src/SpiritualPivot.Application` | 应用编排、端口定义、连接管理、监控投影、总线调度、运行层与仿真 |
 | `src/SpiritualPivot.Persistence` | 项目 SQLite + `.positions.json`、扫码会话 SQLite、跨进程访问锁 |
 | `src/SpiritualPivot.Communication` | 串口与 TCP 字节管道传输适配 |
-| `src/SpiritualPivot.Drivers` | Modbus RTU 帧编解码与 `RegisterProbe` 寄存器读取测试 |
+| `src/SpiritualPivot.Drivers` | 按目录加载独立驱动库，转发点位的读写、识别和扫描，不含具体型号 |
 | `src/SpiritualPivot.Desktop` | Avalonia 桌面界面、ViewModel、自定义控件与 Serilog 日志基础设施 |
 | `tests/SpiritualPivot.Kernel.Tests` | 全层自动化单元测试与契约回归测试（xUnit） |
 

@@ -28,7 +28,8 @@ internal static class ProjectFileTransaction
         IReadOnlyList<ChannelTwin>? Channels = null,
         IReadOnlyList<BusDefinition>? Buses = null,
         IReadOnlyList<DeviceDefinition>? Devices = null,
-        IReadOnlyList<PlcPoint>? Points = null);
+        IReadOnlyList<PlcPoint>? Points = null,
+        IReadOnlyList<PointBinding>? Bindings = null);
 
     public static void ValidateProjectDirectory(string projectDirectory)
     {
@@ -90,14 +91,14 @@ internal static class ProjectFileTransaction
             var (candidate, changeResult, applyDb) = prepareChange(current.Tree, candidateDefaults);
             result = changeResult;
 
-            var (groups, channels) = ResolveDependentCollections(current, candidate, overrides);
-            ApplyDatabaseAndJsonChanges(ctx, current, candidate, applyDb, channels,
-                candidateBuses, candidateDevices, candidatePoints, baselineJson);
+            var (groups, channels, bindings) = ResolveDependentCollections(current, candidate, candidatePoints, overrides);
+            var next = new ProjectState(candidate, candidateDefaults, groups, channels,
+                candidateBuses, candidateDevices, candidatePoints, bindings, current.Version + 1);
+            ApplyDatabaseAndJsonChanges(ctx, current, next, applyDb, baselineJson);
 
             ctx.Transaction.Commit();
             ctx.DbCommitted = true;
-            commitState(new ProjectState(candidate, candidateDefaults, groups, channels,
-                candidateBuses, candidateDevices, candidatePoints, current.Version + 1));
+            commitState(next);
         }
         catch (Exception primaryEx) when (!ctx.DbCommitted)
         {
@@ -153,39 +154,48 @@ internal static class ProjectFileTransaction
         }
     }
 
-    private static (IReadOnlyList<ControlGroup> Groups, IReadOnlyList<ChannelTwin> Channels) ResolveDependentCollections(
-        ProjectState current, TopologyTree candidate, WriteOverrides? overrides)
+    private static (IReadOnlyList<ControlGroup> Groups, IReadOnlyList<ChannelTwin> Channels, IReadOnlyList<PointBinding> Bindings)
+        ResolveDependentCollections(ProjectState current, TopologyTree candidate, IReadOnlyList<PlcPoint> points, WriteOverrides? overrides)
     {
         var groups = overrides?.Groups ?? ControlGroup.RemoveMissingMembers(current.ControlGroups, candidate);
         var channels = overrides?.Channels ?? current.Channels;
         if (overrides?.Channels is null && channels.Any(c => !candidate.TryGetNode(c.NodeId, out _)))
             channels = Array.AsReadOnly(channels.Where(c => candidate.TryGetNode(c.NodeId, out _)).ToArray());
         ChannelTwin.Validate(candidate, channels);
-        return (groups, channels);
+
+        // 通道随节点删除时，绑定一并移除。
+        var bindings = overrides?.Bindings;
+        if (bindings is null)
+        {
+            var channelIds = channels.Select(channel => channel.Id).ToHashSet();
+            bindings = Array.AsReadOnly(current.Bindings.Where(binding => channelIds.Contains(binding.ChannelId)).ToArray());
+        }
+        PointBinding.Validate(bindings, channels, points);
+        return (groups, channels, bindings);
     }
 
     private static void ApplyDatabaseAndJsonChanges(
-        WriteContext ctx, ProjectState current, TopologyTree candidate,
-        Action<SqliteConnection, SqliteTransaction> applyDb,
-        IReadOnlyList<ChannelTwin> channels, IReadOnlyList<BusDefinition> buses,
-        IReadOnlyList<DeviceDefinition> devices, IReadOnlyList<PlcPoint> points, byte[] baselineJson)
+        WriteContext ctx, ProjectState current, ProjectState next,
+        Action<SqliteConnection, SqliteTransaction> applyDb, byte[] baselineJson)
     {
         if (ctx.UpdateJson)
         {
             (ctx.TempJsonPath, ctx.WrittenJsonBytes) = PhysicalPositionFile.WriteToTempFile(
-                ctx.PositionsFilePath, candidate.Root.Id, candidate.Positions);
+                ctx.PositionsFilePath, next.Tree.Root.Id, next.Tree.Positions);
             ctx.BackupJsonPath = $"{ctx.PositionsFilePath}.{Guid.NewGuid():N}.bak";
         }
 
         applyDb(ctx.Connection!, ctx.Transaction!);
-        if (!channels.SequenceEqual(current.Channels))
-            SqliteGroupChannelStore.ReplaceChannels(ctx.Connection!, ctx.Transaction!, channels);
-        if (!buses.SequenceEqual(current.Buses))
-            SqliteBusDeviceStore.ReplaceBuses(ctx.Connection!, ctx.Transaction!, buses);
-        if (!devices.SequenceEqual(current.Devices))
-            SqliteBusDeviceStore.ReplaceDevices(ctx.Connection!, ctx.Transaction!, devices);
-        if (!points.SequenceEqual(current.Points))
-            SqlitePointStore.Replace(ctx.Connection!, ctx.Transaction!, points);
+        if (!next.Channels.SequenceEqual(current.Channels))
+            SqliteGroupChannelStore.ReplaceChannels(ctx.Connection!, ctx.Transaction!, next.Channels);
+        if (!next.Buses.SequenceEqual(current.Buses))
+            SqliteBusDeviceStore.ReplaceBuses(ctx.Connection!, ctx.Transaction!, next.Buses);
+        if (!next.Devices.SequenceEqual(current.Devices))
+            SqliteBusDeviceStore.ReplaceDevices(ctx.Connection!, ctx.Transaction!, next.Devices);
+        if (!next.Points.SequenceEqual(current.Points))
+            SqlitePointStore.Replace(ctx.Connection!, ctx.Transaction!, next.Points);
+        if (!next.Bindings.SequenceEqual(current.Bindings))
+            SqlitePointBindingStore.Replace(ctx.Connection!, ctx.Transaction!, next.Bindings);
 
         if (!ctx.UpdateJson)
         {

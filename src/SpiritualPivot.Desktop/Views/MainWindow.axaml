@@ -231,12 +231,12 @@
                 <TextBlock Text="拓扑结构" VerticalAlignment="Center" />
               </StackPanel>
             </Button>
-            <Button x:Name="ChannelButton" Classes="drawerItem"
-                    AutomationProperties.Name="通道绑定" Click="OnChannelClick">
+            <Button x:Name="NodeBindingButton" Classes="drawerItem"
+                    AutomationProperties.Name="节点绑定" Click="OnNodeBindingClick">
               <StackPanel Orientation="Horizontal" Spacing="12">
                 <Path Width="20" Height="20" Stroke="{Binding $parent[Button].Foreground}"
                       StrokeThickness="1.8" Data="M1,3 H7 V9 H1 Z M13,11 H19 V17 H13 Z M7,6 H15 V8 M13,14 H5 V12" />
-                <TextBlock Text="通道绑定" VerticalAlignment="Center" />
+                <TextBlock Text="节点绑定" VerticalAlignment="Center" />
               </StackPanel>
             </Button>
             <Button x:Name="ConnectionButton" Classes="drawerItem"

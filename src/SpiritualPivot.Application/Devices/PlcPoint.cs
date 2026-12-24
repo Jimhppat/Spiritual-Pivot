@@ -3,7 +3,16 @@ using SpiritualPivot.Kernel.Topology;
 namespace SpiritualPivot.Application.Devices;
 
 /// <summary>PLC 的一个点位区，如 D、M，编号从 0 开始。</summary>
-public sealed record PointArea(string Name, bool IsBit, int Count);
+/// <param name="Count">点位的个数。</param>
+/// <param name="Step">相邻点位的编号差，由驱动决定。</param>
+public sealed record PointArea(string Name, bool IsBit, int Count, int Step = 1)
+{
+    /// <summary>最后一个点位的编号。</summary>
+    public int Last => LastFor(1);
+
+    /// <summary>占用多个点位时，最大的起始编号。</summary>
+    public int LastFor(int length) => (Count - length) * Step;
+}
 
 /// <summary>点位的数据类型，名称写入项目文件。</summary>
 public enum PointType { Bit, Int16, UInt16, Int32, Float }
@@ -11,17 +20,25 @@ public enum PointType { Bit, Int16, UInt16, Int32, Float }
 /// <summary>点表中的一个点位，属于一台 PLC。</summary>
 /// <param name="Scale">倍数，实际值等于 PLC 中的值乘以它。</param>
 /// <param name="Presets">可选的数值与名称，写法见 PointPresets。</param>
+/// <param name="Step">所在点位区的编号差，没有驱动时也能查重叠。</param>
 public sealed record PlcPoint(
     Guid DeviceId, string Area, int Number, string Name, PointType Type, bool CanWrite, string Note, decimal Scale = 1,
-    string Presets = "")
+    string Presets = "", int Step = 1)
 {
     public string Address => $"{Area}{Number}";
 
     /// <summary>开关量和配置了点表的点位直接对应名称，没有倍数。</summary>
     public bool HasScale => Type != PointType.Bit && Presets.Length == 0;
 
-    /// <summary>占用几个连续编号。</summary>
+    /// <summary>占用几个连续的点位。</summary>
     public int Length => Type is PointType.Int32 or PointType.Float ? 2 : 1;
+
+    /// <summary>占用几个连续编号。</summary>
+    internal int Span => Length * Step;
+
+    /// <summary>两个点位占用了同样的编号。</summary>
+    public bool Overlaps(PlcPoint other) =>
+        Area == other.Area && Number < (long)other.Number + other.Span && other.Number < (long)Number + Span;
 
     /// <summary>校验归属、重名和占用，不要求有驱动。</summary>
     public static void Validate(IEnumerable<PlcPoint> points, IEnumerable<DeviceDefinition> devices)
@@ -31,7 +48,7 @@ public sealed record PlcPoint(
         {
             if (!tables.TryGetValue(point.DeviceId, out var table))
                 throw new InvalidOperationException($"点位 {point.Address} 所属的模块不存在。");
-            if (string.IsNullOrWhiteSpace(point.Area) || point.Number < 0 || !Enum.IsDefined(point.Type))
+            if (string.IsNullOrWhiteSpace(point.Area) || point.Number < 0 || point.Step < 1 || !Enum.IsDefined(point.Type))
                 throw new InvalidOperationException($"模块“{table.Name}”的点位 {point.Address} 无效。");
             if (string.IsNullOrWhiteSpace(point.Name))
                 throw new InvalidOperationException($"模块“{table.Name}”的点位 {point.Address} 没有名称。");
@@ -54,15 +71,15 @@ internal sealed class PointOccupancy
     /// <summary>登记点位，有冲突时返回原因且不登记。</summary>
     public string? Add(PlcPoint point)
     {
-        for (var i = 0; i < point.Length; i++)
+        for (var i = 0; i < point.Span; i++)
         {
             if (!_numbers.TryGetValue((point.Area, (long)point.Number + i), out var other)) continue;
-            return other.Number == point.Number ? $"点位 {point.Address} 重复。"
-                : $"点位 {point.Address} 与 {other.Address}“{other.Name}”重叠，32 位数据占两个编号。";
+            return other.Number == point.Number ? $"点位 {point.Address} 重复，已用于“{other.Name}”。"
+                : $"点位 {point.Address} 与 {other.Address}“{other.Name}”重叠，32 位数据占两个点位。";
         }
 
         if (_names.TryGetValue(point.Name, out var same)) return $"名称“{point.Name}”已被点位 {same.Address} 使用。";
-        for (var i = 0; i < point.Length; i++) _numbers.Add((point.Area, (long)point.Number + i), point);
+        for (var i = 0; i < point.Span; i++) _numbers.Add((point.Area, (long)point.Number + i), point);
         _names.Add(point.Name, point);
         return null;
     }

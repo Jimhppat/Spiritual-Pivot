@@ -4,15 +4,18 @@ using SpiritualPivot.Kernel.Topology;
 
 namespace SpiritualPivot.Desktop.ViewModels;
 
-/// <summary>通道绑定页视图模型，复用拓扑节点树。</summary>
-public sealed class ChannelBindingPageViewModel : INotifyPropertyChanged
+/// <summary>节点绑定页，在通道和点位两个视图间切换。</summary>
+public sealed class NodeBindingPageViewModel : INotifyPropertyChanged
 {
     private readonly TopologyPageViewModel _topology;
     private TopologyNodeViewModel? _lastTopologySelection;
 
-    public ChannelBindingPageViewModel(TopologyPageViewModel topology)
+    public NodeBindingPageViewModel(TopologyPageViewModel topology)
     {
         _topology = topology;
+        Points = new PointBindingViewModel(topology);
+        // 绑定点位时可能新建了通道。
+        Points.Edited += () => Edited(SelectedChannel?.Id);
         topology.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName is nameof(TopologyPageViewModel.IsBusy) or nameof(TopologyPageViewModel.CanSave))
@@ -26,6 +29,25 @@ public sealed class ChannelBindingPageViewModel : INotifyPropertyChanged
     public IReadOnlyList<TopologyNodeViewModel> Roots => _topology.Roots.FirstOrDefault()?.Children ?? [];
     public bool HasNodes => Roots.Count != 0;
     public string EmptyMessage => HasProject ? "暂无物理节点" : "尚未打开项目";
+    public PointBindingViewModel Points { get; }
+
+    public IReadOnlyList<string> Views { get; } = ["通道绑定", "点位绑定"];
+
+    /// <summary>0 为通道绑定，1 为点位绑定。</summary>
+    public int ViewIndex
+    {
+        get;
+        set
+        {
+            if (field == value || value is not (0 or 1)) return;
+            field = value;
+            Notify(nameof(ViewIndex), nameof(IsChannelView), nameof(IsPointView), nameof(TreeHeader));
+        }
+    }
+
+    public bool IsChannelView => ViewIndex == 0;
+    public bool IsPointView => ViewIndex == 1;
+    public string TreeHeader => IsChannelView ? "节点 / 通道数" : "节点 / 点位数";
     public bool HasSelection => SelectedNode is not null;
     public bool HasChannels => Channels.Count != 0;
     public bool CanEditChannel => SelectedChannel is not null;
@@ -44,6 +66,7 @@ public sealed class ChannelBindingPageViewModel : INotifyPropertyChanged
             field = value;
             Notify(nameof(SelectedNode), nameof(HasSelection));
             RefreshChannels(null);
+            Points.Show(value);
         }
     }
 
@@ -75,42 +98,56 @@ public sealed class ChannelBindingPageViewModel : INotifyPropertyChanged
         for (var ancestor = preferred?.Parent; ancestor is not null; ancestor = ancestor.Parent)
             ancestor.IsExpanded = true;
         Notify(nameof(Roots), nameof(HasNodes), nameof(HasProject), nameof(EmptyMessage), nameof(CanSave));
-        if (SelectedNode == preferred) RefreshChannels(channelId);
-        else SelectedNode = preferred;
+        // 点位表可能改过，其他节点的绑定数量也会变。
+        foreach (var root in Roots) root.RefreshCounts();
+        if (SelectedNode != preferred)
+        {
+            SelectedNode = preferred;
+            return;
+        }
+        RefreshChannels(channelId);
+        Points.Show(preferred);
     }
 
     internal void CreateChannel()
     {
         if (SelectedNode is not { } node || _topology.Editor is not { } editor) return;
-        var channel = editor.CreateChannel(node.Id);
-        Edited(node, channel.Id);
+        ChannelEdited(editor.CreateChannel(node.Id).Id);
     }
 
     internal void CreateMissingChannels()
     {
         if (SelectedNode is not { } node || _topology.Editor is not { } editor) return;
         foreach (var position in PositionsWithoutChannel) editor.CreateChannel(position.Id);
-        node.RefreshChannelCounts();
-        Edited(node, SelectedChannel?.Id);
+        ChannelEdited(SelectedChannel?.Id);
     }
 
     internal void RenameChannel(ChannelTwin channel, string name)
     {
         if (SelectedNode is not { } node || _topology.Editor is not { } editor) return;
         editor.RenameChannel(node.Id, channel.Id, name);
-        Edited(node, channel.Id);
+        ChannelEdited(channel.Id);
     }
 
     internal void DeleteChannel(ChannelTwin channel)
     {
         if (SelectedNode is not { } node || _topology.Editor is not { } editor) return;
         editor.DeleteChannel(node.Id, channel.Id);
-        Edited(node, null);
+        ChannelEdited(null);
     }
 
-    private void Edited(TopologyNodeViewModel node, Guid? channelId)
+    /// <summary>删除通道会解除的点位绑定数量。</summary>
+    internal int CountBindings(ChannelTwin channel) => _topology.Editor?.GetBindings(channel.Id).Count ?? 0;
+
+    private void ChannelEdited(Guid? channelId)
     {
-        node.RefreshChannelCount();
+        Edited(channelId);
+        Points.Show(SelectedNode);
+    }
+
+    private void Edited(Guid? channelId)
+    {
+        SelectedNode?.RefreshCounts();
         RefreshChannels(channelId);
         _topology.NotifyEdited();
     }

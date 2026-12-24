@@ -17,7 +17,7 @@ public sealed class DriverLibrary
     {
         _drivers = drivers.ToDictionary(driver => driver.Info.Id);
         Models = [.. _drivers.Values.Select(driver => driver.Info)
-            .Select(info => new DeviceModel(info.Id, info.Name, info.MaxAddress))];
+            .Select(info => new DeviceModel(info.Id, info.Name, info.MaxAddress, CanConfirm: info.CanConfirm))];
     }
 
     /// <summary>尚未加载时使用。</summary>
@@ -56,7 +56,7 @@ public sealed class DriverLibrary
     /// <summary>模块可读的点位区，不是 PLC 或缺少驱动时为空。</summary>
     public IReadOnlyList<PointArea> AreasOf(DeviceDefinition device) =>
         _drivers.GetValueOrDefault(device.Model)?.Profile is DeviceLibrary.PlcProfile plc
-            ? [.. plc.Areas.Select(area => new PointArea(area.Name, area.Kind == DeviceLibrary.PointKind.Bit, area.Count))] : [];
+            ? [.. plc.Areas.Select(area => new PointArea(area.Name, area.Kind == DeviceLibrary.PointKind.Bit, area.Count, area.Step))] : [];
 
     internal async Task<DeviceLibrary.IPlcDevice> OpenPlcAsync(
         DeviceLibrary.IByteChannel channel, DeviceDefinition device, CancellationToken cancellationToken)

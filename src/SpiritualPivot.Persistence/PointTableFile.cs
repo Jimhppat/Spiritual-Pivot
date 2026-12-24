@@ -127,18 +127,19 @@ public static class PointTableFile
 
     private static PlcPoint[] Examples(IReadOnlyList<PointArea> areas) => [.. areas.SelectMany(area =>
     {
-        var range = $"可用 {area.Name}0 至 {area.Name}{area.Count - 1}";
+        var range = $"可用 {area.Name}0 至 {area.Name}{area.Last}";
         return area.IsBit
             ? new[] { Example(area, 10, "启动", PointType.Bit, true, range, presets: "0=停止;1=启动") }
             :
             [
                 Example(area, 100, "输出电压", PointType.UInt16, false, $"{range}，单位 V，PLC 中的 300 表示 30 V", 0.1m),
-                Example(area, 102, "设定电流", PointType.Float, true, $"单位 A，占用 {area.Name}102 和 {area.Name}103"),
-                Example(area, 104, "输入电压", PointType.UInt16, true, "点表写 PLC 中的参数和名称，个数不限", presets: "0=关闭;1=110V;2=220V")
+                Example(area, 100 + 2 * area.Step, "设定电流", PointType.Float, true,
+                    $"单位 A，占用 {area.Name}{100 + 2 * area.Step} 和 {area.Name}{100 + 3 * area.Step}"),
+                Example(area, 100 + 4 * area.Step, "输入电压", PointType.UInt16, true, "点表写 PLC 中的参数和名称，个数不限", presets: "0=关闭;1=110V;2=220V")
             ];
     })];
 
     private static PlcPoint Example(PointArea area, int number, string name, PointType type, bool canWrite, string note, decimal scale = 1,
         string presets = "") =>
-        new(Guid.Empty, area.Name, number, name, type, canWrite, note, scale, presets);
+        new(Guid.Empty, area.Name, number, name, type, canWrite, note, scale, presets, area.Step);
 }

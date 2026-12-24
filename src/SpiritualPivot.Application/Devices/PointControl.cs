@@ -25,6 +25,13 @@ public static class PointControl
         return Command(point, (int)Math.Round(number / point.Scale, MidpointRounding.AwayFromZero));
     }
 
+    /// <summary>把选项名称或实际值转成下发内容。</summary>
+    /// <exception cref="ArgumentException">没有这个选项，或数值不对。</exception>
+    public static PointPreset FromText(PlcPoint point, string text) =>
+        OptionsOf(point) is not { Count: > 0 } options ? FromNumber(point, text)
+            : options.FirstOrDefault(option => option.Name == text)
+                ?? throw new ArgumentException($"应为 {string.Join("、", options.Select(option => option.Name))}。");
+
     /// <summary>可以输入的实际值范围。</summary>
     public static string RangeText(PlcPoint point)
     {

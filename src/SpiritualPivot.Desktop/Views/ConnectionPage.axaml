@@ -116,7 +116,7 @@
                   </Border>
                   <TextBlock Grid.Column="1" Text="{Binding Name}" TextWrapping="Wrap" VerticalAlignment="Center"
                              Foreground="{StaticResource InkBrush}" FontWeight="Bold" />
-                  <TextBlock Grid.Column="2" Text="{Binding Model.Name}" VerticalAlignment="Center"
+                  <TextBlock Grid.Column="2" Text="{Binding ModelText}" VerticalAlignment="Center"
                              Foreground="{StaticResource InkBrush}" />
                 </Grid>
               </DataTemplate>
