@@ -1,0 +1,55 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:SpiritualPivot.Desktop.ViewModels"
+             x:Class="SpiritualPivot.Desktop.Views.ZoneParameterView"
+             x:DataType="vm:ZoneParameterViewModel" x:CompileBindings="True">
+  <Grid>
+    <Border IsVisible="{Binding !HasZones}"
+            HorizontalAlignment="Center" VerticalAlignment="Center"
+            Background="{StaticResource SurfaceBrush}"
+            BorderBrush="{StaticResource InkBrush}" BorderThickness="2.5"
+            BoxShadow="6 6 0 0 #0D0D0D" Padding="32,28" MaxWidth="460">
+      <StackPanel Spacing="18">
+        <TextBlock Text="当前项目尚未配置温区" FontSize="22" FontWeight="ExtraBold" />
+        <Button x:Name="OpenZonesButton" Classes="projectAction accent" Content="前往逻辑分区"
+                HorizontalAlignment="Center" Click="OnNavigateZonesClick" />
+      </StackPanel>
+    </Border>
+
+    <!-- 温区逐个向下排列，默认一行高，由点位撑开 -->
+    <ScrollViewer IsVisible="{Binding HasZones}" HorizontalScrollBarVisibility="Disabled">
+      <ItemsControl x:Name="ZoneCanvas" ItemsSource="{Binding Zones}" Margin="24,16,24,24" AutomationProperties.Name="温区">
+        <ItemsControl.ItemsPanel>
+          <ItemsPanelTemplate><StackPanel Spacing="16" /></ItemsPanelTemplate>
+        </ItemsControl.ItemsPanel>
+        <ItemsControl.ItemTemplate>
+          <DataTemplate DataType="vm:ZoneParameterItem">
+            <GroupBox Padding="18,12" CornerRadius="0" BorderBrush="{StaticResource InkBrush}" BorderThickness="2">
+              <GroupBox.Header>
+                <TextBlock Text="{Binding Name}" FontSize="18" FontWeight="ExtraBold" Height="24"
+                           TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}" />
+              </GroupBox.Header>
+              <ItemsControl ItemsSource="{Binding Points}" MinHeight="24">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate><UniformGrid Columns="6" ColumnSpacing="16" RowSpacing="10" /></ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate DataType="vm:PointItem">
+                    <!-- 位置不够时只截断名称，值始终完整 -->
+                    <Grid ColumnDefinitions="*,Auto,Auto" HorizontalAlignment="Left" Height="24" Background="Transparent"
+                          ToolTip.Tip="{Binding Name}">
+                      <TextBlock Text="{Binding Name}" FontWeight="Bold" TextTrimming="CharacterEllipsis" MaxLines="1"
+                                 VerticalAlignment="Center" />
+                      <TextBlock Grid.Column="1" Text="：" FontWeight="Bold" VerticalAlignment="Center" />
+                      <TextBlock Grid.Column="2" Text="{Binding Value}" FontWeight="Bold" VerticalAlignment="Center" />
+                    </Grid>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </GroupBox>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </ScrollViewer>
+  </Grid>
+</UserControl>

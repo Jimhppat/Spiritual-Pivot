@@ -17,6 +17,7 @@ public partial class MainWindow : Window
     private readonly TopologyPageViewModel _topology = new();
     private readonly MonitorPageViewModel _monitor = new();
     private readonly PartitionPageViewModel _partitions;
+    private readonly ZoneParameterViewModel _zoneParameters;
     private readonly NodeBindingPageViewModel _nodeBindings;
     private readonly ConnectionPageViewModel _connections;
     private readonly PointTablePageViewModel _points;
@@ -30,6 +31,7 @@ public partial class MainWindow : Window
 
     private MonitorPage? _monitorPage;
     private PartitionPage? _partitionPage;
+    private ParameterPage? _parameterPage;
     private NodeBindingPage? _nodeBindingPage;
     private ConnectionPage? _connectionPage;
     private PointTablePage? _pointPage;
@@ -47,6 +49,7 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         _partitions = new PartitionPageViewModel(_topology);
+        _zoneParameters = new ZoneParameterViewModel(_topology);
         _nodeBindings = new NodeBindingPageViewModel(_topology);
         _connections = new ConnectionPageViewModel(_topology, new TransportFactory());
         _points = new PointTablePageViewModel(_topology, _connections);
@@ -232,6 +235,23 @@ public partial class MainWindow : Window
         SwitchPage(_pointPage, "点位表", PointTableButton, showTopologyStatus: true);
     }
 
+    private void OnParameterClick(object? sender, RoutedEventArgs e)
+    {
+        if (_parameterPage is null)
+        {
+            _parameterPage = new ParameterPage(_topology, _zoneParameters);
+            _parameterPage.NavigateToTopologyRequested += (_, _) => ShowTopology();
+            _parameterPage.ZoneSection.NavigateToZonesRequested += (_, _) =>
+            {
+                _partitions.ShowTemperatureZones();
+                ShowPartitions();
+            };
+        }
+
+        _zoneParameters.Reload();
+        SwitchPage(_parameterPage, "参数设定", ParameterButton, showTopologyStatus: true);
+    }
+
     private void OnRecipeClick(object? sender, RoutedEventArgs e)
     {
         try { _recipes.Reload(); }
@@ -280,7 +300,7 @@ public partial class MainWindow : Window
         CurrentPageTitle.Text = title;
         TopologyStatusText.IsVisible = showTopologyStatus;
         Button[] navButtons = [MonitorButton, TopologyButton, PartitionButton, NodeBindingButton, ConnectionButton,
-            PointTableButton, RecipeButton, ScanButton, ConsoleButton, LogButton, BlackBoxButton];
+            PointTableButton, ParameterButton, RecipeButton, ScanButton, ConsoleButton, LogButton, BlackBoxButton];
         foreach (var button in navButtons) button.Classes.Set("current", ReferenceEquals(button, activeButton));
     }
 

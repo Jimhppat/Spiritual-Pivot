@@ -1,0 +1,33 @@
+<ContentPage xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:SpiritualPivot.Desktop.ViewModels"
+             xmlns:views="using:SpiritualPivot.Desktop.Views"
+             xmlns:controls="using:SpiritualPivot.Desktop.Controls"
+             x:Class="SpiritualPivot.Desktop.Views.ParameterPage"
+             x:DataType="vm:TopologyPageViewModel" x:CompileBindings="True"
+             IsEnabled="{Binding !IsBusy}"
+             Background="{StaticResource WorkspaceBrush}">
+  <Grid>
+    <Border IsVisible="{Binding !HasProject}"
+            HorizontalAlignment="Center" VerticalAlignment="Center"
+            Background="{StaticResource SurfaceBrush}"
+            BorderBrush="{StaticResource InkBrush}" BorderThickness="2.5"
+            BoxShadow="6 6 0 0 #0D0D0D" Padding="32,28" MaxWidth="460">
+      <StackPanel Spacing="18">
+        <TextBlock Text="尚未打开项目" FontSize="22" FontWeight="ExtraBold" />
+        <Button x:Name="OpenTopologyButton" Classes="projectAction accent" Content="前往拓扑结构"
+                HorizontalAlignment="Center" Click="OnNavigateTopologyClick" />
+      </StackPanel>
+    </Border>
+
+    <Grid IsVisible="{Binding HasProject}" RowDefinitions="Auto,*">
+      <Border Background="{StaticResource DeckBrush}" BorderBrush="{StaticResource InkBrush}"
+              BorderThickness="0,0,0,2.5" Padding="20,10">
+        <controls:CabinetCapsuleSlider x:Name="SectionSlider" AutomationProperties.Name="参数类别切换" />
+      </Border>
+      <Panel Grid.Row="1">
+        <views:ZoneParameterView x:Name="ZoneSection" />
+      </Panel>
+    </Grid>
+  </Grid>
+</ContentPage>

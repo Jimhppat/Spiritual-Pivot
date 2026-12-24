@@ -37,6 +37,8 @@ public sealed class PartitionPageViewModel : INotifyPropertyChanged
 
     public void ShowControlGroups() => SelectedIndex = 0;
 
+    public void ShowTemperatureZones() => SelectedIndex = 1;
+
     /// <summary>两段一起刷新，切换时保留展开与选择。</summary>
     public void Reload()
     {

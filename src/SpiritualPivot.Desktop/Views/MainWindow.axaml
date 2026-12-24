@@ -263,6 +263,14 @@
                 <TextBlock Text="点位表" VerticalAlignment="Center" />
               </StackPanel>
             </Button>
+            <Button x:Name="ParameterButton" Classes="drawerItem"
+                    AutomationProperties.Name="参数设定" Click="OnParameterClick">
+              <StackPanel Orientation="Horizontal" Spacing="12">
+                <mi:MaterialIcon Kind="TuneVertical" Width="20" Height="20"
+                                 Foreground="{Binding $parent[Button].Foreground}" />
+                <TextBlock Text="参数设定" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
             <Button x:Name="RecipeButton" Classes="drawerItem"
                     AutomationProperties.Name="测试配方" Click="OnRecipeClick">
               <StackPanel Orientation="Horizontal" Spacing="12">

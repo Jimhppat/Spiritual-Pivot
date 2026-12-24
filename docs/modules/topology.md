@@ -2,7 +2,7 @@
 
 | 项 | 内容 |
 |---|---|
-| 状态 | 核心模型、编辑会话、SQLite/JSON 持久化、拓扑/逻辑分区/节点绑定桌面页均已实现；温区还没有和点位关联 |
+| 状态 | 核心模型、编辑会话、SQLite/JSON 持久化、拓扑/逻辑分区/节点绑定桌面页均已实现；参数设定页已能列出温区，还没有可设定的参数，也没有和点位关联 |
 | 日期 | 2026-12-24 |
 | 技术栈 | .NET 10 / C# 14 / SQLite + Dapper |
 | 涉及工程 | `Kernel`、`Application`、`Persistence`、`Desktop` |
@@ -18,7 +18,7 @@
 
 ```mermaid
 flowchart LR
-    UI["Desktop (拓扑页 / 逻辑分区页 / 节点绑定页)"]
+    UI["Desktop (拓扑页 / 逻辑分区页 / 参数设定页 / 节点绑定页)"]
     Editor["Application (TopologyEditor / RegularTopologyPlan)"]
     Kernel["Kernel (TopologyTree / TopologyProfile / NodeGroup / ChannelTwin)"]
     Store["Persistence (TopologyProject / SqliteTopologyStore / PhysicalPositionFile)"]
@@ -76,6 +76,7 @@ flowchart LR
 | `TemperatureZone` 温区 | 划分哪些节点属于同一个温区；目前只有划分，不设定温度，也不关联[“温区设定”点位](functions.md) |
 
 - 两种分组都在侧边栏“逻辑分区”页配置，用胶囊切换。再次进入时保留上次的选择；从控制台进入时直接显示控制组。
+- 侧边栏“参数设定”页用胶囊切换各类参数，目前只有“温区参数”。整个页面是一块画布，逻辑分区里的每个温区（含未保存的修改）占一片区域，从上到下排列，名称在左上角的边框缺口处。区域内按“点位名称：值”显示 PLC 点位，一行六个，默认一行高，由点位撑开；温区和点位的绑定还没有做，目前是空的。温区只在逻辑分区页增删改。
 - 把若干拓扑节点连同各自的**整棵子树**打包在一起。
 - 成员只存直接加入的 `MemberIds`（按标识排序保存，顺序无关）；各成员子树互不重叠，因此每个物理节点**至多属于一个控制组、一个温区**。
 - 两种分组互不影响：同一节点可以同时属于控制组和温区，两边的划分层级也可以不同。名称只要求在同一用途内唯一。
