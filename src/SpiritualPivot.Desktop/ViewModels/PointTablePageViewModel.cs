@@ -16,7 +16,9 @@ public sealed class PointTablePageViewModel : INotifyPropertyChanged
     private readonly Func<DriverLibrary> _drivers;
     private readonly PointMonitor _monitor;
     private readonly PointSender _sender;
+    private readonly PointCellEditor _cells;
     private IReadOnlyList<PointItem> _selection = [];
+    private IReadOnlyList<PlcPoint> _copied = [];
     private Guid _deviceId;
     private bool _readOnly;
 
@@ -24,6 +26,7 @@ public sealed class PointTablePageViewModel : INotifyPropertyChanged
     {
         (_topology, _drivers) = (topology, () => connections.Drivers);
         (_monitor, _sender) = (new PointMonitor(connections), new PointSender(connections));
+        _cells = new PointCellEditor(topology, text => Report(text, []));
         topology.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName is nameof(TopologyPageViewModel.IsBusy) or nameof(TopologyPageViewModel.CanSave)) Notify(e.PropertyName);
@@ -48,6 +51,8 @@ public sealed class PointTablePageViewModel : INotifyPropertyChanged
     public bool CanFill => SelectedDevice is { Areas.Count: > 0 };
     public bool CanEdit => CanFill && _selection.Count == 1;
     public bool CanDelete => _selection.Count > 0;
+    public bool CanCopy => _selection.Count > 0;
+    public bool CanPaste => CanFill && _copied.Count > 0;
     public bool CanRead => CanFill || _monitor.IsRunning;
     public string ReadText => _monitor.IsRunning ? "停止读取" : "读取";
     public bool CanExport => SelectedDevice is not null;
@@ -118,8 +123,10 @@ public sealed class PointTablePageViewModel : INotifyPropertyChanged
 
     internal void Select(IReadOnlyList<PointItem> items)
     {
+        foreach (var item in _selection) item.IsEditing = false;
         _selection = items;
-        Notify(nameof(CanEdit), nameof(CanDelete));
+        if (CanEdit) items[0].IsEditing = true;
+        Notify(nameof(CanEdit), nameof(CanDelete), nameof(CanCopy));
     }
 
     internal void Reload() => Reload(null);
@@ -164,29 +171,50 @@ public sealed class PointTablePageViewModel : INotifyPropertyChanged
         Edited(next?.Point, null);
     }
 
-    /// <summary>在列表中边填边生效，不刷新列表；内容不对时不改动。</summary>
-    internal void SetScale(PointItem item, string? text)
+    internal void BeginEdit(PointItem item) => _cells.Begin(item);
+
+    /// <summary>列表中填写的内容立即生效，不对或重复时提示。</summary>
+    /// <returns>内容可用。</returns>
+    internal bool ApplyEdit(PointItem item, PointField field, string? text)
     {
-        if (IsBusy || !item.CanScale || !PointTable.TryParseScale(text, out var scale) || scale == item.Point.Scale) return;
-        var (editor, device) = Context();
-        var point = item.Point with { Scale = scale };
-        try { editor.UpdatePoint(item.Point, point); }
-        catch (InvalidOperationException ex)
-        {
-            Report(ex.Message, []);
-            return;
-        }
-        item.Point = point;
-        device.Points = editor.GetPoints(device.Device.Id);
-        _topology.NotifyEdited();
+        if (IsBusy || SelectedDevice is not { } device || !_cells.Apply(device, item, field, text)) return false;
+        _monitor.Restart();
+        return true;
     }
 
-    /// <summary>倍数填写结束，内容不对时恢复并提示。</summary>
-    internal void FinishScale(PointItem item, string? text)
+    internal void FinishEdit(PointItem item, PointField field, string? text)
     {
-        if (!PointTable.TryParseScale(text, out _))
-            Report($"{item.Address} 的倍数“{text}”不对，应为大于 0 的数字，已恢复为 {item.Scale}", []);
-        item.RefreshScale();
+        if (!IsBusy && SelectedDevice is { } device) _cells.Finish(device, item, field, text);
+    }
+
+    internal void CancelEdit(PointItem item)
+    {
+        if (!IsBusy && SelectedDevice is { } device) _cells.Cancel(device, item);
+    }
+
+    /// <summary>按列表顺序复制选中的点位。</summary>
+    internal void Copy()
+    {
+        if (!CanCopy) return;
+        _copied = [.. Items.Where(_selection.Contains).Select(item => item.Point)];
+        Report($"已复制 {_copied.Count} 个点位", []);
+        Notify(nameof(CanPaste));
+    }
+
+    /// <summary>粘贴到最后一个选中点位的后面，没有选中时放到末尾。</summary>
+    /// <returns>新点位所在的行。</returns>
+    internal IReadOnlyList<PointItem> Paste()
+    {
+        if (IsBusy || !CanPaste) return [];
+        var (editor, device) = Context();
+        var added = PointCopy.Paste(_copied, device.Points, device.Device.Id, device.Areas, canWrite: !_readOnly);
+        var after = Items.LastOrDefault(_selection.Contains)?.Point;
+        var table = device.Points.ToList();
+        table.InsertRange(after is null ? table.Count : table.IndexOf(after) + 1, added);
+        editor.ReplacePoints(device.Device.Id, table);
+        Edited(added[0], added.Count == 1 ? $"已粘贴为 {added[0].Address}“{added[0].Name}”"
+            : $"已粘贴 {added.Count} 个点位，{added[0].Address} 至 {added[^1].Address}");
+        return [.. Items.Where(item => added.Contains(item.Point))];
     }
 
     /// <summary>立即下发，不再确认。</summary>
@@ -318,7 +346,7 @@ public sealed class PointTablePageViewModel : INotifyPropertyChanged
             Notify(nameof(Tables));
         }
         _monitor.Restart();
-        Notify(nameof(Items), nameof(HasItems), nameof(EmptyPoints), nameof(CanFill), nameof(CanRead), nameof(CanExport), nameof(ExportText));
+        Notify(nameof(Items), nameof(HasItems), nameof(EmptyPoints), nameof(CanFill), nameof(CanPaste), nameof(CanRead), nameof(CanExport), nameof(ExportText));
         SelectedItem = Items.FirstOrDefault(item => item.Point == select);
         Select(SelectedItem is { } selected ? [selected] : []);
     }

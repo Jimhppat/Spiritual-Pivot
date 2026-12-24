@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -77,40 +78,86 @@ public partial class PointTablePage : ContentPage
         if (await ViewModel.SendAsync(item, command) is { } reason) owner.ProjectError.ShowLogged("下发没有成功", reason);
     });
 
-    // 填倍数时同时选中该行，避免“编辑”“插入”作用到别的行。
-    private void OnScaleGotFocus(object? sender, RoutedEventArgs e)
+    // 直接修改时同时选中该行，避免“编辑”“插入”作用到别的行。
+    private void OnCellGotFocus(object? sender, RoutedEventArgs e)
     {
         if (sender is not TextBox { DataContext: PointItem item } box) return;
         ViewModel.SelectedItem = item;
+        ViewModel.BeginEdit(item);
         box.SelectAll();
     }
 
-    private void OnScaleTextChanged(object? sender, TextChangedEventArgs e)
+    private void OnCellTextChanged(object? sender, TextChangedEventArgs e)
     {
-        if (sender is TextBox { IsFocused: true, DataContext: PointItem item } box) ViewModel.SetScale(item, box.Text);
+        if (sender is TextBox { IsFocused: true, DataContext: PointItem item, Tag: PointField field } box)
+            ViewModel.ApplyEdit(item, field, box.Text);
     }
 
-    private void OnScaleLostFocus(object? sender, RoutedEventArgs e)
+    private void OnCellLostFocus(object? sender, RoutedEventArgs e)
     {
-        if (sender is not TextBox { DataContext: PointItem item } box) return;
-        ViewModel.FinishScale(item, box.Text);
-        box.SetCurrentValue(TextBox.TextProperty, item.Scale);
+        if (sender is not TextBox { DataContext: PointItem item, Tag: PointField field } box) return;
+        ViewModel.FinishEdit(item, field, box.Text);
+        box.SetCurrentValue(TextBox.TextProperty, item.TextOf(field));
     }
 
-    // 回车跳到下一个倍数，方便连续填写。
-    private void OnScaleKeyDown(object? sender, KeyEventArgs e)
+    // 回车跳到下一行的同一列，内容不对时留在原处；Esc 放弃修改。
+    private void OnCellKeyDown(object? sender, KeyEventArgs e)
     {
-        if (e.Key != Key.Enter || sender is not TextBox { DataContext: PointItem item }) return;
+        if (e.Key is not (Key.Enter or Key.Escape) || sender is not TextBox { DataContext: PointItem item, Tag: PointField field } box) return;
         e.Handled = true;
-        if (ViewModel.Items.SkipWhile(other => other != item).Skip(1).FirstOrDefault(other => other.CanScale) is not { } next)
+        if (e.Key == Key.Escape)
         {
-            PointList.Focus();
+            ViewModel.CancelEdit(item);
+            box.SetCurrentValue(TextBox.TextProperty, item.TextOf(field));
+            FocusRow(item);
             return;
         }
 
-        PointList.ScrollIntoView(next);
+        if (!ViewModel.ApplyEdit(item, field, box.Text)) return;
+        if (ViewModel.Items.SkipWhile(other => other != item).Skip(1)
+            .FirstOrDefault(other => field != PointField.Scale || other.CanScale) is not { } next)
+        {
+            FocusRow(item);
+            return;
+        }
+
+        ViewModel.SelectedItem = next;
+        FocusRow(next);
+        PointList.ContainerFromItem(next)?.GetVisualDescendants().OfType<TextBox>()
+            .FirstOrDefault(cell => cell.Tag is PointField tag && tag == field)?.Focus();
+    }
+
+    // 列表刷新后焦点会丢失，放回该行才能继续用快捷键。
+    private void FocusRow(PointItem item)
+    {
+        PointList.ScrollIntoView(item);
         PointList.UpdateLayout();
-        PointList.ContainerFromItem(next)?.GetVisualDescendants().OfType<TextBox>().FirstOrDefault()?.Focus();
+        PointList.ContainerFromItem(item)?.Focus();
+    }
+
+    // 在输入框中时，仍是复制和粘贴文字。
+    private void OnPageKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.KeyModifiers != KeyModifiers.Control || e.Key is not (Key.C or Key.V) ||
+            (e.Source as Visual)?.FindAncestorOfType<TextBox>(includeSelf: true) is not null) return;
+        e.Handled = true;
+        if (e.Key == Key.C) ViewModel.Copy();
+        else Paste();
+    }
+
+    private void OnCopyClick(object? sender, RoutedEventArgs e) => ViewModel.Copy();
+    private void OnPasteClick(object? sender, RoutedEventArgs e) => Paste();
+
+    private void Paste()
+    {
+        try
+        {
+            var added = ViewModel.Paste();
+            if (added.Count == 0) return;
+            foreach (var item in added.Skip(1)) PointList.SelectedItems!.Add(item);
+            FocusRow(added[^1]);
+        }
+        catch (Exception ex) { Owner.ProjectError.Show("粘贴点位失败", ex); }
     }
 
     private async void OnCreateClick(object? sender, RoutedEventArgs e)
@@ -131,7 +178,7 @@ public partial class PointTablePage : ContentPage
 
     private async void OnPointDoubleTapped(object? sender, TappedEventArgs e)
     {
-        // 双击滚动条、空白处或倍数输入框不打开编辑。
+        // 双击滚动条、空白处或输入框不打开编辑。
         if (e.Source is Control { DataContext: PointItem } source && source.FindAncestorOfType<TextBox>(includeSelf: true) is null)
             await EditAsync();
     }

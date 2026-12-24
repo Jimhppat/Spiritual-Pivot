@@ -16,7 +16,7 @@ public sealed class PointDeviceItem(DeviceDefinition device, string busName, str
     internal IReadOnlyList<PointArea> Areas => areas;
 }
 
-/// <summary>点位列表中的一行，倍数可以直接填写。</summary>
+/// <summary>点位列表中的一行。</summary>
 public sealed class PointItem(PlcPoint point, bool canFill) : INotifyPropertyChanged
 {
     internal PlcPoint Point { get; set; } = point;
@@ -44,6 +44,18 @@ public sealed class PointItem(PlcPoint point, bool canFill) : INotifyPropertyCha
     /// <summary>有倍数的点位才能填写，缺少驱动时不能填写。</summary>
     public bool CanScale => canFill && Point.HasScale;
 
+    /// <summary>只选中这一行时，点位和名称可以直接修改。</summary>
+    public bool IsEditing
+    {
+        get;
+        internal set
+        {
+            if (field == value) return;
+            field = value;
+            PropertyChanged?.Invoke(this, new(nameof(IsEditing)));
+        }
+    }
+
     /// <summary>读写点位才能下发，上一次完成前不能再发。</summary>
     public bool CanSend => canFill && PointControl.Supports(Point);
     public bool IsIdle
@@ -59,8 +71,18 @@ public sealed class PointItem(PlcPoint point, bool canFill) : INotifyPropertyCha
     internal bool Contains(string text) =>
         new[] { Address, Name, Note }.Any(value => value.Contains(text, StringComparison.OrdinalIgnoreCase));
 
+    internal string TextOf(PointField field) => field switch
+    {
+        PointField.Address => Address,
+        PointField.Name => Name,
+        _ => Scale
+    };
+
     /// <summary>填写结束后显示规范的写法。</summary>
-    internal void RefreshScale() => PropertyChanged?.Invoke(this, new(nameof(Scale)));
+    internal void RefreshFields()
+    {
+        foreach (var field in Enum.GetNames<PointField>()) PropertyChanged?.Invoke(this, new(field));
+    }
 
     public event PropertyChangedEventHandler? PropertyChanged;
 }

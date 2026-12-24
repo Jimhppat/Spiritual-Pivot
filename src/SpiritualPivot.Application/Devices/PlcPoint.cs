@@ -23,6 +23,10 @@ public sealed record PlcPoint(
     /// <summary>占用几个连续编号。</summary>
     public int Length => Type is PointType.Int32 or PointType.Float ? 2 : 1;
 
+    /// <summary>两个点位占用了同样的编号。</summary>
+    public bool Overlaps(PlcPoint other) =>
+        Area == other.Area && Number < (long)other.Number + other.Length && other.Number < (long)Number + Length;
+
     /// <summary>校验归属、重名和占用，不要求有驱动。</summary>
     public static void Validate(IEnumerable<PlcPoint> points, IEnumerable<DeviceDefinition> devices)
     {
@@ -57,7 +61,7 @@ internal sealed class PointOccupancy
         for (var i = 0; i < point.Length; i++)
         {
             if (!_numbers.TryGetValue((point.Area, (long)point.Number + i), out var other)) continue;
-            return other.Number == point.Number ? $"点位 {point.Address} 重复。"
+            return other.Number == point.Number ? $"点位 {point.Address} 重复，已用于“{other.Name}”。"
                 : $"点位 {point.Address} 与 {other.Address}“{other.Name}”重叠，32 位数据占两个编号。";
         }
 

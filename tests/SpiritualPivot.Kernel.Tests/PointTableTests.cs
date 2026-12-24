@@ -329,6 +329,51 @@ public sealed class PointTableTests : IDisposable
     }
 
     [Fact]
+    public void PastedPoints_TakeTheNextFreeNumberAndName_ButKeepTheRest()
+    {
+        PlcPoint first = new(Plc, "D", 101, "L1测试电源控制", PointType.Int16, true, "说明", 1, "0=OFF;1=ON");
+        var table = new List<PlcPoint> { first, first with { Number = 102, Name = "L2测试电源控制" }, first with { Number = 104, Name = "风扇" } };
+        // 连续粘贴同一个点位，跳过已占用的编号和名称。
+        for (var i = 0; i < 3; i++) table.AddRange(PointCopy.Paste([first], table, Plc, Areas, canWrite: true));
+        Assert.Equal([first with { Number = 103, Name = "L3测试电源控制" }, first with { Number = 105, Name = "L4测试电源控制" },
+            first with { Number = 106, Name = "L5测试电源控制" }], table[3..]);
+
+        // 32 位数据占两个编号，粘贴后仍不重叠。
+        var sample = Sample(Plc);
+        var pasted = PointCopy.Paste(sample, sample, Plc, Areas, canWrite: false);
+        Assert.Equal(["D201", "D105", "D107", "D109", "D111", "M101"], pasted.Select(point => point.Address));
+        Assert.All(pasted, point => Assert.False(point.CanWrite));
+        Assert.Empty(PointTable.Parse(Plc, sample.Concat(pasted).Select(PointTable.RowOf), Areas).Errors);
+
+        // 粘贴到另一台 PLC，没有冲突时编号和名称不变。
+        var other = Guid.CreateVersion7();
+        Assert.Equal([first with { DeviceId = other }], PointCopy.Paste([first], [], other, Areas, canWrite: true));
+    }
+
+    [Theory]
+    [InlineData("温度设定", "温度设定2")]
+    [InlineData("通道09", "通道10")]
+    [InlineData("1号柜3路输出", "1号柜4路输出")]
+    [InlineData("L1测试220V", "L2测试220V")]
+    [InlineData("220V输出1", "220V输出2")]
+    [InlineData("老化85℃", "老化85℃2")]
+    [InlineData("99999999999999999999", "999999999999999999992")]
+    public void PastedName_CountsUp_ButLeavesValuesWithUnits(string name, string expected)
+    {
+        PlcPoint point = new(Plc, "D", 0, name, PointType.Int16, true, "");
+        Assert.Equal(expected, Assert.Single(PointCopy.Paste([point], [point], Plc, Areas, canWrite: true)).Name);
+    }
+
+    [Fact]
+    public void Paste_IsRejected_WhenNothingFits()
+    {
+        PlcPoint last = new(Plc, "D", 7999, "末尾", PointType.Int16, true, "");
+        Assert.Contains("没有空闲的编号", Assert.Throws<ArgumentException>(() => PointCopy.Paste([last], [last], Plc, Areas, true)).Message);
+        Assert.Contains("支持的点位区", Assert.Throws<ArgumentException>(() =>
+            PointCopy.Paste([last], [], Plc, [TestDevices.Bits], true)).Message);
+    }
+
+    [Fact]
     public void TypedPoint_ReportsEveryMistakeWithoutARowNumber()
     {
         var point = Sample(Plc)[1];
