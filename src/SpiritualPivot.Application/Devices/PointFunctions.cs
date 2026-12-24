@@ -41,11 +41,19 @@ public static class PointFunctions
             .Select(point => Misfit(point) is null ? point : point with { Function = PointFunction.None })];
     }
 
-    /// <summary>换成新的点位后，会失去功能的点位数量。</summary>
+    /// <summary>表格不含温区，沿用同编号点位的绑定。</summary>
+    public static IReadOnlyList<PlcPoint> KeepZones(IReadOnlyList<PlcPoint> next, IReadOnlyList<PlcPoint> current)
+    {
+        var zones = current.ToDictionary(point => (point.Area, point.Number), point => point.ZoneId);
+        return [.. next.Select(point => point with { ZoneId = zones.GetValueOrDefault((point.Area, point.Number)) })];
+    }
+
+    /// <summary>换成新的点位后，会失去功能或温区的点位数量。</summary>
     public static int CountLost(IReadOnlyList<PlcPoint> next, IReadOnlyList<PlcPoint> current)
     {
-        var kept = next.Select(point => (point.Area, point.Number, point.Function)).ToHashSet();
-        return current.Count(point => point.Function != PointFunction.None && !kept.Contains((point.Area, point.Number, point.Function)));
+        var kept = next.Select(point => (point.Area, point.Number, point.Function, point.ZoneId)).ToHashSet();
+        return current.Count(point => (point.Function != PointFunction.None || point.ZoneId is not null) &&
+            !kept.Contains((point.Area, point.Number, point.Function, point.ZoneId)));
     }
 
     private static PointPreset? OptionOf(PlcPoint point, int value) =>

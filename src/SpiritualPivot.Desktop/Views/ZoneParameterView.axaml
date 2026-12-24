@@ -17,39 +17,50 @@
     </Border>
 
     <!-- 温区逐个向下排列，默认一行高，由点位撑开 -->
-    <ScrollViewer IsVisible="{Binding HasZones}" HorizontalScrollBarVisibility="Disabled">
-      <ItemsControl x:Name="ZoneCanvas" ItemsSource="{Binding Zones}" Margin="24,16,24,24" AutomationProperties.Name="温区">
-        <ItemsControl.ItemsPanel>
-          <ItemsPanelTemplate><StackPanel Spacing="16" /></ItemsPanelTemplate>
-        </ItemsControl.ItemsPanel>
-        <ItemsControl.ItemTemplate>
-          <DataTemplate DataType="vm:ZoneParameterItem">
-            <GroupBox Padding="18,12" CornerRadius="0" BorderBrush="{StaticResource InkBrush}" BorderThickness="2">
-              <GroupBox.Header>
-                <TextBlock Text="{Binding Name}" FontSize="18" FontWeight="ExtraBold" Height="24"
-                           TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}" />
-              </GroupBox.Header>
-              <ItemsControl ItemsSource="{Binding Points}" MinHeight="24">
-                <ItemsControl.ItemsPanel>
-                  <ItemsPanelTemplate><UniformGrid Columns="6" ColumnSpacing="16" RowSpacing="10" /></ItemsPanelTemplate>
-                </ItemsControl.ItemsPanel>
-                <ItemsControl.ItemTemplate>
-                  <DataTemplate DataType="vm:PointItem">
-                    <!-- 位置不够时只截断名称，值始终完整 -->
-                    <Grid ColumnDefinitions="*,Auto,Auto" HorizontalAlignment="Left" Height="24" Background="Transparent"
-                          ToolTip.Tip="{Binding Name}">
-                      <TextBlock Text="{Binding Name}" FontWeight="Bold" TextTrimming="CharacterEllipsis" MaxLines="1"
-                                 VerticalAlignment="Center" />
-                      <TextBlock Grid.Column="1" Text="：" FontWeight="Bold" VerticalAlignment="Center" />
-                      <TextBlock Grid.Column="2" Text="{Binding Value}" FontWeight="Bold" VerticalAlignment="Center" />
-                    </Grid>
-                  </DataTemplate>
-                </ItemsControl.ItemTemplate>
-              </ItemsControl>
-            </GroupBox>
-          </DataTemplate>
-        </ItemsControl.ItemTemplate>
-      </ItemsControl>
-    </ScrollViewer>
+    <Grid IsVisible="{Binding HasZones}" RowDefinitions="Auto,*">
+      <Border IsVisible="{Binding HasStatus}" Background="{StaticResource DeckBrush}" Padding="24,8"
+              BorderBrush="{StaticResource InkBrush}" BorderThickness="0,0,0,2">
+        <TextBlock Text="{Binding Status}" FontWeight="Bold" TextWrapping="Wrap" AutomationProperties.Name="读取状态" />
+      </Border>
+      <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
+        <ItemsControl x:Name="ZoneCanvas" ItemsSource="{Binding Zones}" Margin="24,16,24,24" AutomationProperties.Name="温区">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate><StackPanel Spacing="16" /></ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate DataType="vm:ZoneParameterItem">
+              <GroupBox Padding="18,12" CornerRadius="0" BorderBrush="{StaticResource InkBrush}" BorderThickness="2">
+                <GroupBox.Header>
+                  <TextBlock Text="{Binding Name}" FontSize="18" FontWeight="ExtraBold" Height="24"
+                             TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}" />
+                </GroupBox.Header>
+                <ItemsControl ItemsSource="{Binding Points}" MinHeight="24">
+                  <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate><UniformGrid Columns="6" ColumnSpacing="16" RowSpacing="10" /></ItemsPanelTemplate>
+                  </ItemsControl.ItemsPanel>
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate DataType="vm:PointItem">
+                      <!-- 位置不够时只截断名称，值始终完整 -->
+                      <Grid ColumnDefinitions="*,Auto,Auto" HorizontalAlignment="Left" Height="24" Background="Transparent"
+                            ToolTip.Tip="{Binding Name}">
+                        <TextBlock Text="{Binding Name}" FontWeight="Bold" TextTrimming="CharacterEllipsis" MaxLines="1"
+                                   VerticalAlignment="Center" />
+                        <TextBlock Grid.Column="1" Text="：" FontWeight="Bold" VerticalAlignment="Center" />
+                        <TextBlock Grid.Column="2" Text="{Binding Value}" IsVisible="{Binding !CanSend}" FontWeight="Bold"
+                                   VerticalAlignment="Center" />
+                        <!-- 可读写的点位点击数值下发 -->
+                        <Button Grid.Column="2" Classes="projectAction" Content="{Binding Value}" IsVisible="{Binding CanSend}"
+                                IsEnabled="{Binding IsIdle}" MinWidth="48" MinHeight="0" Height="24" Padding="8,0" Margin="0,0,3,0"
+                                Click="OnValueClick" AutomationProperties.Name="{Binding Name}" />
+                      </Grid>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </GroupBox>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </ScrollViewer>
+    </Grid>
   </Grid>
 </UserControl>

@@ -49,9 +49,9 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         _partitions = new PartitionPageViewModel(_topology);
-        _zoneParameters = new ZoneParameterViewModel(_topology);
         _nodeBindings = new NodeBindingPageViewModel(_topology);
         _connections = new ConnectionPageViewModel(_topology, new TransportFactory());
+        _zoneParameters = new ZoneParameterViewModel(_topology, _connections);
         _points = new PointTablePageViewModel(_topology, _connections);
         _recipes = new RecipePageViewModel(new BurnInRecipeStore(), _settings.RecipeDirectory);
         _connections.ServiceChanged += _power.Attach;
@@ -336,6 +336,7 @@ public partial class MainWindow : Window
             _console.Attach(_topology.Project as TopologyProject);
             _connections.Reload();
             _points.Reload();
+            _zoneParameters.Reload();
             if (library.Failures.Count > 0)
                 ProjectError.ShowLogged("部分驱动没有加载", string.Join('\n', library.Failures));
             else if (library.Models.Count == 0) ProjectError.Show("没有加载到驱动", _settings.DriverDirectory);

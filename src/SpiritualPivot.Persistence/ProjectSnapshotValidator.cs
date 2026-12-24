@@ -112,6 +112,7 @@ internal static class ProjectSnapshotValidator
             ChannelTwin.Validate(tree, channels);
             DeviceDefinition.Validate(devices, buses);
             PlcPoint.Validate(points, devices);
+            PlcPoint.ValidateZones(points, temperatureZones);
         }
         catch (InvalidOperationException ex) { throw new InvalidDataException($"项目配置非法：{ex.Message}", ex); }
 

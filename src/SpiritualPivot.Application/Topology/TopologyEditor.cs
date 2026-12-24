@@ -155,7 +155,11 @@ public sealed class TopologyEditor
     public NodeGroup CreateGroup(NodeGroupKind kind, string? name = null) => Edit(() => Draft(kind).Create(name));
     public void RenameGroup(NodeGroupKind kind, Guid groupId, string name) =>
         EditIfChanged(() => Draft(kind).Rename(groupId, name));
-    public void DeleteGroup(NodeGroupKind kind, Guid groupId) => Edit(() => Draft(kind).Delete(groupId));
+    public void DeleteGroup(NodeGroupKind kind, Guid groupId) => Edit(() =>
+    {
+        Draft(kind).Delete(groupId);
+        if (kind == NodeGroupKind.TemperatureZone) _busDevices.ReleaseZone(groupId);
+    });
     public int AddToGroup(NodeGroupKind kind, Guid groupId, IEnumerable<Guid> nodeIds) =>
         EditCount(() => Draft(kind).AddNodes(groupId, nodeIds));
     public int RemoveFromGroup(NodeGroupKind kind, IEnumerable<Guid> nodeIds) =>
@@ -189,6 +193,13 @@ public sealed class TopologyEditor
     public IReadOnlyList<PlcPoint> GetPoints(Guid deviceId) => _busDevices.GetPoints(deviceId);
     public void AddPoint(PlcPoint point, PlcPoint? before = null) => EditIfChanged(() => _busDevices.AddPoint(point, before));
     public void UpdatePoint(PlcPoint current, PlcPoint next) => EditIfChanged(() => _busDevices.UpdatePoint(current, next));
+    /// <summary>把点位绑定到温区，为空时解除。</summary>
+    /// <returns>更新后的点位。</returns>
+    public PlcPoint SetPointZone(PlcPoint point, Guid? zoneId) => Edit(() =>
+    {
+        if (zoneId is Guid id) _temperatureZones.GetNodes(id);
+        return _busDevices.SetZone(point, zoneId);
+    });
     public void DeletePoints(Guid deviceId, IReadOnlyCollection<PlcPoint> points) =>
         EditIfChanged(() => _busDevices.DeletePoints(deviceId, points));
     /// <summary>整表替换一台 PLC 的点表。</summary>

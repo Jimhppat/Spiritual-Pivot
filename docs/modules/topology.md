@@ -2,7 +2,7 @@
 
 | 项 | 内容 |
 |---|---|
-| 状态 | 核心模型、编辑会话、SQLite/JSON 持久化、拓扑/逻辑分区/节点绑定桌面页均已实现；参数设定页已能列出温区，还没有可设定的参数，也没有和点位关联 |
+| 状态 | 核心模型、编辑会话、SQLite/JSON 持久化、拓扑/逻辑分区/节点绑定桌面页均已实现；温区可以绑定 PLC 点位，在参数设定页读取和下发 |
 | 日期 | 2026-12-24 |
 | 技术栈 | .NET 10 / C# 14 / SQLite + Dapper |
 | 涉及工程 | `Kernel`、`Application`、`Persistence`、`Desktop` |
@@ -73,16 +73,24 @@ flowchart LR
 | 用途 | 作用 |
 |---|---|
 | `Control` 控制组 | 供控制台统一启停和按组扫码 |
-| `TemperatureZone` 温区 | 划分哪些节点属于同一个温区；目前只有划分，不设定温度，也不关联[“温区设定”点位](functions.md) |
+| `TemperatureZone` 温区 | 划分哪些节点属于同一个温区，并绑定这个温区的 PLC 点位 |
 
 - 两种分组都在侧边栏“逻辑分区”页配置，用胶囊切换。再次进入时保留上次的选择；从控制台进入时直接显示控制组。
-- 侧边栏“参数设定”页用胶囊切换各类参数，目前只有“温区参数”。整个页面是一块画布，逻辑分区里的每个温区（含未保存的修改）占一片区域，从上到下排列，名称在左上角的边框缺口处。区域内按“点位名称：值”显示 PLC 点位，一行六个，默认一行高，由点位撑开；温区和点位的绑定还没有做，目前是空的。温区只在逻辑分区页增删改。
+- 温区可以绑定点位和“参数设定”页，见 [3.2](#32-温区的点位)。
 - 把若干拓扑节点连同各自的**整棵子树**打包在一起。
 - 成员只存直接加入的 `MemberIds`（按标识排序保存，顺序无关）；各成员子树互不重叠，因此每个物理节点**至多属于一个控制组、一个温区**。
 - 两种分组互不影响：同一节点可以同时属于控制组和温区，两边的划分层级也可以不同。名称只要求在同一用途内唯一。
 - 拓扑节点被删除时，对应成员自动清理或校验拦截，确保不残留悬空引用。
 
-### 3.2 逻辑通道（`ChannelTwin`）
+### 3.2 温区的点位
+- 在“逻辑分区”的温区中切换到“点位”，勾选[点位表](connectivity.md)中的点位绑定到当前温区。列表含全部 PLC，可以搜索；已属于其他温区的点位显示那个温区的名称，勾选后移过来。
+- 一个点位至多属于一个温区，一个温区可以有多个点位，只读点位也能绑定。
+- 归属记在点位上（`PlcPoint.ZoneId`），内核不知道点位地址。点位改名、改地址后绑定还在；删除点位时一起消失；删除温区时点位保留，变为未绑定；导入点位表时相同编号的点位保留绑定；粘贴出的点位不带绑定。
+- 侧边栏“参数设定”页用胶囊切换各类参数，目前只有“温区参数”。每个温区占一片区域，从上到下排列，名称在左上角的边框缺口处。区域内按“点位名称：值”显示绑定的点位，一行六个，默认一行高，由点位撑开。
+- 页面显示时每秒读取一次，离开就停止。每台 PLC 各读各的，一台出错不影响其他，原因显示在页面上方；没有读到的值留空，不显示旧值。
+- 可读写的点位点击数值就能下发，规则与[点位表的下发](connectivity.md)相同。
+
+### 3.3 逻辑通道（`ChannelTwin`）
 - 挂在非根物理节点（柜体至产品位）上的独立逻辑通道，由 `(Id, NodeId, Name)` 组成。
 - 名称在同一物理节点下唯一，可改名；`Id` 不随显示顺序或改名变化。
 - 桌面端“节点绑定”页复用拓扑页的惰性节点树，节点旁的数字是通道数。支持单节点新增/改名/删除通道，以及为选中范围内缺少通道的产品位一键补齐。
@@ -148,5 +156,5 @@ public interface ITopologyProject
 ## 6. 验证
 
 ```powershell
-dotnet test tests/SpiritualPivot.Kernel.Tests/SpiritualPivot.Kernel.Tests.csproj --filter "FullyQualifiedName~TopologyTreeTests|FullyQualifiedName~TopologyProfileTests|FullyQualifiedName~TopologyEditorTests|FullyQualifiedName~TopologyProjectPersistenceTests|FullyQualifiedName~ControlGroupTests|FullyQualifiedName~TemperatureZoneTests|FullyQualifiedName~ChannelTwinTests|FullyQualifiedName~PointFunctionTests|FullyQualifiedName~T001"
+dotnet test tests/SpiritualPivot.Kernel.Tests/SpiritualPivot.Kernel.Tests.csproj --filter "FullyQualifiedName~TopologyTreeTests|FullyQualifiedName~TopologyProfileTests|FullyQualifiedName~TopologyEditorTests|FullyQualifiedName~TopologyProjectPersistenceTests|FullyQualifiedName~ControlGroupTests|FullyQualifiedName~TemperatureZoneTests|FullyQualifiedName~ZonePointTests|FullyQualifiedName~ChannelTwinTests|FullyQualifiedName~PointFunctionTests|FullyQualifiedName~T001"
 ```

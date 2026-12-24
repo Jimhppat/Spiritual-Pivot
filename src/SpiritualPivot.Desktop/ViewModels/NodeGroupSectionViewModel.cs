@@ -19,6 +19,7 @@ public sealed class NodeGroupSectionViewModel : INotifyPropertyChanged
         CreateText = $"新建{noun}";
         DeleteText = $"删除{noun}";
         _topology = topology;
+        if (kind == NodeGroupKind.TemperatureZone) Points = new ZonePointsViewModel(topology);
         // 保存期间整页禁用，保存按钮跟随拓扑页的可保存状态。
         topology.PropertyChanged += (_, e) =>
         {
@@ -33,6 +34,25 @@ public sealed class NodeGroupSectionViewModel : INotifyPropertyChanged
     public string DeleteText { get; }
     public string NameText => $"{Label}名称";
     public string EmptyText => $"暂无{Label}";
+
+    /// <summary>温区可以绑定的点位，控制组没有。</summary>
+    public ZonePointsViewModel? Points { get; }
+    public bool CanBindPoints => Points is not null;
+    public IReadOnlyList<string> Views { get; } = ["节点", "点位"];
+
+    /// <summary>0 勾选节点，1 勾选点位。</summary>
+    public int ViewIndex
+    {
+        get;
+        set
+        {
+            if (field == value || value is not (0 or 1)) return;
+            field = value;
+            Notify(nameof(ViewIndex), nameof(ShowPoints));
+        }
+    }
+
+    public bool ShowPoints => ViewIndex == 1;
 
     /// <summary>当前是否显示这一段。</summary>
     public bool IsActive
@@ -162,6 +182,7 @@ public sealed class NodeGroupSectionViewModel : INotifyPropertyChanged
 
         SelectedGroup = Groups.FirstOrDefault(item => item.Id == selectId) ?? Groups.FirstOrDefault();
         UpdateMembership();
+        Points?.Reload(SelectedGroup?.Id);
         Notify(nameof(HasGroups));
     }
 
@@ -169,6 +190,7 @@ public sealed class NodeGroupSectionViewModel : INotifyPropertyChanged
     {
         CurrentMembership = Membership.From(Editor?.GetGroups(_kind) ?? [], SelectedGroup?.Id);
         foreach (var root in Roots) root.Update();
+        Points?.Select(SelectedGroup?.Id);
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;

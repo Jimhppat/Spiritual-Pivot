@@ -96,6 +96,7 @@ internal static class ProjectFileTransaction
                 ResolveGroups(NodeGroupKind.TemperatureZone, current.TemperatureZones, overrides?.TemperatureZones, candidate),
                 ResolveChannels(current.Channels, overrides?.Channels, candidate),
                 candidateBuses, candidateDevices, candidatePoints, current.Version + 1);
+            PlcPoint.ValidateZones(next.Points, next.TemperatureZones);
             ApplyDatabaseAndJsonChanges(ctx, current, next, applyDb, baselineJson);
 
             ctx.Transaction.Commit();
