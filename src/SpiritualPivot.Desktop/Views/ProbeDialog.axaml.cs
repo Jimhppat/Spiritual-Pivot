@@ -48,7 +48,7 @@ public partial class ProbeDialog : Window
     {
         Status.Text = status;
         Status.IsVisible = true;
-        Values.ItemsSource = values.Select((value, i) => $"{area.Name + (start + i),-7}" +
+        Values.ItemsSource = values.Select((value, i) => $"{area.Name + (start + i * area.Step),-7}" +
             (area.IsBit ? value == 0 ? "OFF" : "ON" : $"{(short)value,8}   0x{value:X4}")).ToArray();
         ValuesBox.IsVisible = values.Count > 0;
     }

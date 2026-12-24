@@ -52,6 +52,16 @@ public sealed class PointWriterTests : IAsyncDisposable
         Assert.Equal(_requests.First(), result.Sent);
     }
 
+    [Fact]
+    public async Task SpacedArea_WritesItsOwnRegister_AndReadsBack()
+    {
+        await _service.ConnectAllAsync();
+        PlcPoint point = new(_plc.Id, "VW", 336, "故障复位", PointType.Int16, true, "", 1, "0=OFF;1=ON", Step: 2);
+        var result = await Access.WriteAsync(_plc with { Model = TestDevices.Smart.Id }, point, new PointPreset(1, "ON"));
+        Assert.True(result.IsConfirmed, result.Message);
+        Assert.Equal(1, _memory[168]);
+    }
+
     [Theory]
     [InlineData("D", PointType.Int16, "-1=反转;0=停", "反转", 0xFFFF)]
     [InlineData("D", PointType.UInt16, "65535=全开", "全开", 0xFFFF)]

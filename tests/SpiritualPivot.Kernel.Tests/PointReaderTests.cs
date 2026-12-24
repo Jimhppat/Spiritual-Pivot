@@ -95,6 +95,27 @@ public sealed class PointReaderTests : IAsyncDisposable
     }
 
     [Fact]
+    public void Plan_CountsPointsNotNumbers_WhenTheAreaIsSpaced()
+    {
+        PlcPoint[] points = [Vw(100), Vw(102), Vw(104, PointType.Float), Vw(140), Vw(176), .. Enumerable.Range(0, 130).Select(i => Vw(1000 + i * 2))];
+        // VW104 的浮点占到 VW106，与 VW140 隔 16 个字可以合并；VW176 隔 17 个就分开。
+        Assert.Equal([(100, 21), (176, 1), (1000, 125), (1250, 5)],
+            PointReading.Plan(points, [TestDevices.Vw], 125).Select(block => (block.Start, block.Count)));
+    }
+
+    [Fact]
+    public async Task SpacedArea_ReadsEachPointFromItsOwnRegister()
+    {
+        await _service.ConnectAllAsync();
+        var texts = new List<PointSample>();
+        Assert.Null(await Access.ReadAsync(_plc with { Model = TestDevices.Smart.Id }, [Vw(358), Vw(372), Vw(100)],
+            part => { texts.AddRange(part); return true; }, default));
+        // 虚拟从站每个寄存器的值就是寄存器编号，应为 VW 编号的一半。
+        Assert.Equal([("VW100", "50"), ("VW358", "179"), ("VW372", "186")], texts.Select(item => (item.Point.Address, item.Text!)));
+        Assert.Equal([(50, 1), (179, 8)], _requests);
+    }
+
+    [Fact]
     public async Task ClosedBus_IsNotOpened()
     {
         Assert.Contains("总线没有打开", (await Assert.ThrowsAsync<InvalidOperationException>(() => ReadAsync(Point("D", 1)))).Message);
@@ -154,6 +175,8 @@ public sealed class PointReaderTests : IAsyncDisposable
 
     private PlcPoint Point(string area, int number, PointType type = PointType.Int16) =>
         new(_plc?.Id ?? Guid.Empty, area, number, $"{area}{number}", type, false, "");
+
+    private PlcPoint Vw(int number, PointType type = PointType.Int16) => Point("VW", number, type) with { Step = 2 };
 
     private static byte[] Values(int start, int count) =>
         [7, 3, (byte)(count * 2), .. Enumerable.Range(start, count).SelectMany(value => new[] { (byte)(value >> 8), (byte)value })];

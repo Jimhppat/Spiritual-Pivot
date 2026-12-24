@@ -50,7 +50,7 @@ public static class PointTable
         foreach (var row in rows)
         {
             var reasons = new List<string>();
-            var point = ParseRow(deviceId, row, reasons);
+            var point = ParseRow(deviceId, row, areas, reasons);
             if (point is not null && (Misfit(point, areas) ?? used.Add(point)) is { } reason) reasons.Add(reason);
             if (reasons.Count > 0) errors.Add($"第 {row.Number} 行：{string.Concat(reasons)}");
             else points.Add(point!);
@@ -63,7 +63,7 @@ public static class PointTable
     public static PlcPoint ParseOne(Guid deviceId, PointRow row, IReadOnlyList<PointArea> areas)
     {
         var reasons = new List<string>();
-        var point = ParseRow(deviceId, row, reasons);
+        var point = ParseRow(deviceId, row, areas, reasons);
         if (point is not null && Misfit(point, areas) is { } reason) reasons.Add(reason);
         return reasons.Count == 0 ? point! : throw new ArgumentException(string.Concat(reasons));
     }
@@ -75,11 +75,12 @@ public static class PointTable
         var area = after is null ? areas.FirstOrDefault() : areas.FirstOrDefault(item => item.Name == after.Area);
         if (area is null) return "";
         var length = after?.Length ?? 1;
+        var span = length * area.Step;
         var used = points.Where(point => point.Area == area.Name)
-            .SelectMany(point => Enumerable.Range(point.Number, point.Length)).ToHashSet();
-        for (var number = after is null ? 0 : after.Number + length; number <= area.Count - length; number++)
+            .SelectMany(point => Enumerable.Range(point.Number, point.Span)).ToHashSet();
+        for (var number = after is null ? 0 : after.Number + span; number <= area.LastFor(length); number += area.Step)
         {
-            if (!used.Contains(number) && !used.Contains(number + length - 1)) return $"{area.Name}{number}";
+            if (!used.Contains(number) && !used.Contains(number + span - 1)) return $"{area.Name}{number}";
         }
 
         return "";
@@ -88,9 +89,9 @@ public static class PointTable
     /// <summary>紧挨在点位前面的编号，被占用时改取后面的空闲点位。</summary>
     public static string AddressBefore(IReadOnlyList<PlcPoint> points, PlcPoint before, IReadOnlyList<PointArea> areas)
     {
-        var number = before.Number - before.Length;
+        var number = before.Number - before.Span;
         var free = number >= 0 && !points.Any(point => point.Area == before.Area &&
-            point.Number < before.Number && point.Number + point.Length > number);
+            point.Number < before.Number && point.Number + point.Span > number);
         return free ? $"{before.Area}{number}" : NextAddress(points, before, areas);
     }
 
@@ -106,14 +107,15 @@ public static class PointTable
     {
         if (areas.Count == 0) return "该型号没有点位。";
         if (areas.FirstOrDefault(item => item.Name == point.Area) is not { } area)
-            return $"点位 {point.Address} 不可用，支持的点位区为 {string.Join("、", areas.Select(item => item.Name))}。";
+            return $"点位 {point.Address} 不可用，当前型号支持的点位区为 {string.Join("、", areas.Select(item => item.Name))}。";
         if (area.IsBit != (point.Type == PointType.Bit))
             return area.IsBit ? $"{area.Name} 是开关量，数据类型只能是“位”。" : $"{area.Name} 是 16 位的字，数据类型不能是“位”。";
-        return point.Number > area.Count - point.Length
-            ? $"点位 {point.Address} 超出范围，{TextOf(point.Type)}应为 {area.Name}0 至 {area.Name}{area.Count - point.Length}。" : null;
+        if (point.Number > area.LastFor(point.Length))
+            return $"点位 {point.Address} 超出范围，{TextOf(point.Type)}应为 {area.Name}0 至 {area.Name}{area.LastFor(point.Length)}。";
+        return point.Number % area.Step == 0 ? null : $"点位 {point.Address} 不可用，{area.Name} 的编号应为 {area.Step} 的倍数。";
     }
 
-    private static PlcPoint? ParseRow(Guid deviceId, PointRow row, List<string> reasons)
+    private static PlcPoint? ParseRow(Guid deviceId, PointRow row, IReadOnlyList<PointArea> areas, List<string> reasons)
     {
         var address = row.Address.Trim().ToUpperInvariant();
         var digits = address.AsSpan().TrimStart("ABCDEFGHIJKLMNOPQRSTUVWXYZ");
@@ -141,7 +143,8 @@ public static class PointTable
         if (access is not (ReadOnly or ReadWrite)) reasons.Add(Unknown("读写", access, [ReadOnly, ReadWrite]));
 
         return reasons.Count > 0 ? null
-            : new PlcPoint(deviceId, area, number, name, type.Type, access == ReadWrite, row.Note.Trim(), scale, PointPresets.Format(presets));
+            : new PlcPoint(deviceId, area, number, name, type.Type, access == ReadWrite, row.Note.Trim(), scale, PointPresets.Format(presets),
+                areas.FirstOrDefault(item => item.Name == area)?.Step ?? 1);
     }
 
     private static string Unknown(string column, string text, IEnumerable<string> allowed) =>

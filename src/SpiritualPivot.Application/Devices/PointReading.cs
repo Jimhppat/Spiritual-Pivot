@@ -2,7 +2,7 @@ using System.Globalization;
 
 namespace SpiritualPivot.Application.Devices;
 
-/// <summary>一次请求读取的连续编号，以及落在其中的点位。</summary>
+/// <summary>一次请求读取的连续点位，Count 是个数，不是编号差。</summary>
 public sealed record PointBlock(PointArea Area, int Start, int Count, IReadOnlyList<PlcPoint> Points);
 
 /// <summary>按点位表安排读取，并把原始值换算成实际值。</summary>
@@ -21,7 +21,8 @@ public static class PointReading
             var current = new List<PlcPoint>();
             foreach (var point in group.OrderBy(point => point.Number))
             {
-                if (current.Count > 0 && (point.Number - End(current) > MaxGap || point.Number + point.Length - current[0].Number > maxCount))
+                if (current.Count > 0 && (point.Number - End(current) > MaxGap * area.Step ||
+                    point.Number + point.Length * area.Step - current[0].Number > maxCount * area.Step))
                 {
                     blocks.Add(Block(area, current));
                     current = [];
@@ -52,8 +53,8 @@ public static class PointReading
         _ => $"0x{raw[0]:X4} {raw[1]:X4}"
     };
 
-    private static int End(List<PlcPoint> points) => points[^1].Number + points[^1].Length;
+    private static int End(List<PlcPoint> points) => points[^1].Number + points[^1].Span;
 
     private static PointBlock Block(PointArea area, List<PlcPoint> points) =>
-        new(area, points[0].Number, End(points) - points[0].Number, points.AsReadOnly());
+        new(area, points[0].Number, (End(points) - points[0].Number) / area.Step, points.AsReadOnly());
 }

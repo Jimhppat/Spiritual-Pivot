@@ -68,7 +68,7 @@ public static class PointProbe
         DeviceLibrary.DeviceRejectedException => $"从站 {station} 有应答，线路已经通了，但它拒绝读取这个地址。{error.Message}",
         InvalidDataException => BadReply,
         TimeoutException or OperationCanceledException => received ? BadReply
-            : $"从站 {station} 没有应答。请检查接线和从站号，确认模块正在运行，并且它的串口已设为 Modbus-RTU 从站、波特率与总线一致。",
+            : $"从站 {station} 没有应答。请检查接线和从站号，确认模块正在运行，并且它的通信设置与总线一致。",
         _ => error.Message
     };
 
@@ -76,8 +76,9 @@ public static class PointProbe
 
     private static void CheckRange(PointArea area, int start, int count)
     {
-        if (count is < 1 or > MaxCount || start < 0 || start > area.Count - count)
-            throw new ArgumentException($"点位应在 {area.Name}0 至 {area.Name}{area.Count - 1} 之间，一次最多读 {MaxCount} 个。");
+        if (count is < 1 or > MaxCount || start < 0 || start > area.LastFor(count))
+            throw new ArgumentException($"点位应在 {area.Name}0 至 {area.Name}{area.Last} 之间，一次最多读 {MaxCount} 个。");
+        if (start % area.Step != 0) throw new ArgumentException($"{area.Name} 的编号应为 {area.Step} 的倍数。");
     }
 
     /// <summary>记下原始收发字节，供日志排查。</summary>

@@ -18,7 +18,11 @@ public static partial class PointCopy
         foreach (var source in copied)
         {
             if (PointTable.Misfit(source, areas) is { } reason) throw new ArgumentException(reason);
-            var point = source with { DeviceId = deviceId, CanWrite = canWrite, Name = FreeName(source.Name, names) };
+            var point = source with
+            {
+                DeviceId = deviceId, CanWrite = canWrite, Name = FreeName(source.Name, names),
+                Step = areas.First(area => area.Name == source.Area).Step
+            };
             if (all.Any(point.Overlaps)) point = point with { Number = FreeNumber(all, source, areas) };
             names.Add(point.Name);
             all.Add(point);

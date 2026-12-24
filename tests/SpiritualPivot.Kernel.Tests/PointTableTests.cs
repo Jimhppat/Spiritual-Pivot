@@ -197,7 +197,7 @@ public sealed class PointTableTests : IDisposable
         editor.ReplacePoints(first.Id, Sample(first.Id));
         editor.Save();
         using (var db = Connect(project))
-            db.Execute("ALTER TABLE ConnectionPoints DROP COLUMN Scale; ALTER TABLE ConnectionPoints DROP COLUMN Presets;");
+            db.Execute("ALTER TABLE ConnectionPoints DROP COLUMN Scale; ALTER TABLE ConnectionPoints DROP COLUMN Presets; ALTER TABLE ConnectionPoints DROP COLUMN Step;");
 
         var old = TopologyProject.Open(project.DatabaseFilePath);
         Assert.All(old.GetPoints(), point => Assert.Equal((1, ""), (point.Scale, point.Presets)));
@@ -371,6 +371,53 @@ public sealed class PointTableTests : IDisposable
         Assert.Contains("没有空闲的编号", Assert.Throws<ArgumentException>(() => PointCopy.Paste([last], [last], Plc, Areas, true)).Message);
         Assert.Contains("支持的点位区", Assert.Throws<ArgumentException>(() =>
             PointCopy.Paste([last], [], Plc, [TestDevices.Bits], true)).Message);
+    }
+
+    [Fact]
+    public void SpacedArea_RefusesOddNumbers_AndFindsOverlapsAndFreeNumbers()
+    {
+        PointArea[] areas = [TestDevices.Vw];
+        var result = PointTable.Parse(Plc,
+        [
+            new(2, "VW100", "启动", "16位整数", "读写", ""), new(3, "vw102", "流量", "浮点", "只读", ""),
+            new(4, "VW106", "温度", "16位整数", "只读", ""), new(5, "VW101", "奇数", "16位整数", "只读", ""),
+            new(6, "VW104", "重叠", "16位整数", "只读", ""), new(7, "VW20478", "末尾", "16位整数", "只读", ""),
+            new(8, "VW20478", "越界", "浮点", "只读", ""), new(9, "VW20480", "越界2", "16位整数", "只读", "")
+        ], areas);
+        Assert.Equal(["VW100", "VW102", "VW106", "VW20478"], result.Points.Select(point => point.Address));
+        Assert.All(result.Points, point => Assert.Equal(2, point.Step));
+        Assert.Collection(result.Errors,
+            error => Assert.Contains("VW 的编号应为 2 的倍数", error), error => Assert.Contains("VW104 与 VW102“流量”重叠", error),
+            error => Assert.Contains("应为 VW0 至 VW20476", error), error => Assert.Contains("应为 VW0 至 VW20478", error));
+
+        var points = result.Points;
+        Assert.Equal("VW108", PointTable.NextAddress(points, points[0], areas));
+        Assert.Equal("VW98", PointTable.AddressBefore(points, points[0], areas));
+        Assert.Equal(["VW108", "VW110"], PointCopy.Paste([points[0], points[0]], points, Plc, areas, true).Select(point => point.Address));
+
+        // 模板里的示例也要能通过校验。
+        PointTableFile.Write(FilePath, [], areas);
+        using var book = new XLWorkbook(FilePath);
+        book.Worksheet("点表").Delete();
+        book.Save();
+        var examples = PointTable.Parse(Plc, PointTableFile.Read(FilePath), areas);
+        Assert.Empty(examples.Errors);
+        Assert.Equal(["VW100", "VW104", "VW108"], examples.Points.Select(point => point.Address));
+    }
+
+    [Fact]
+    public void SpacedPoints_KeepTheirSpacing_AndAreCheckedOnOpenWithoutADriver()
+    {
+        var (project, _, first, _) = CreateProject();
+        var editor = new TopologyEditor(project);
+        PlcPoint[] points = [new(first.Id, "VW", 100, "流量", PointType.Float, false, "", Step: 2), new(first.Id, "VW", 104, "启动", PointType.Int16, true, "", Step: 2)];
+        editor.ReplacePoints(first.Id, points);
+        Assert.Throws<InvalidOperationException>(() => editor.UpdatePoint(points[1], points[1] with { Number = 102 }));
+        editor.Save();
+        Assert.Equal(points, TopologyProject.Open(project.DatabaseFilePath).GetPoints());
+        using (var db = Connect(project)) db.Execute("UPDATE ConnectionPoints SET Number=102 WHERE Position=1");
+        Assert.False(TopologyProject.TryOpen(project.DatabaseFilePath, out _, out var error));
+        Assert.Contains("重叠", error);
     }
 
     [Fact]
