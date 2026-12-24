@@ -1,12 +1,14 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using SpiritualPivot.Application.Auth;
 using SpiritualPivot.Application.BlackBox;
 using SpiritualPivot.Communication;
 using SpiritualPivot.Desktop.Controls;
 using SpiritualPivot.Desktop.Logging;
 using SpiritualPivot.Desktop.ViewModels;
 using SpiritualPivot.Drivers;
+using SpiritualPivot.Kernel.Auth;
 using SpiritualPivot.Kernel.BlackBox;
 using SpiritualPivot.Persistence;
 
@@ -14,6 +16,7 @@ namespace SpiritualPivot.Desktop.Views;
 
 public partial class MainWindow : Window
 {
+    private readonly AuthSession? _auth;
     private readonly TopologyPageViewModel _topology = new();
     private readonly MonitorPageViewModel _monitor = new();
     private readonly PartitionPageViewModel _partitions;
@@ -28,26 +31,20 @@ public partial class MainWindow : Window
     private readonly ConsolePageViewModel _console;
     private readonly LogPageViewModel _log = new(AppLog.Recent);
     private readonly StartupSettings _settings = StartupSettings.ForCurrentUser();
-
-    private MonitorPage? _monitorPage;
-    private PartitionPage? _partitionPage;
-    private ParameterPage? _parameterPage;
-    private NodeBindingPage? _nodeBindingPage;
-    private ConnectionPage? _connectionPage;
-    private PointTablePage? _pointPage;
-    private RecipePage? _recipePage;
-    private ScanPage? _scanPage;
-    private ConsolePage? _consolePage;
-    private LogPage? _logPage;
-    private BlackBoxPage? _blackBoxPage;
+    private readonly MainPages _pages;
     private bool _confirmingClose;
     private bool _allowClose;
 
     internal string ProjectDirectory => _settings.ProjectDirectory;
 
-    public MainWindow()
+    public MainWindow() : this(null)
+    {
+    }
+
+    internal MainWindow(AuthSession? auth)
     {
         InitializeComponent();
+        _auth = auth;
         _partitions = new PartitionPageViewModel(_topology);
         _nodeBindings = new NodeBindingPageViewModel(_topology);
         _connections = new ConnectionPageViewModel(_topology, new TransportFactory());
@@ -58,11 +55,25 @@ public partial class MainWindow : Window
         PowerPanel.DataContext = _power;
         _run = new RunModeSwitch(_topology, _connections);
         _console = new ConsolePageViewModel(_run, _connections);
+        _pages = new MainPages(
+            _topology, _monitor, _partitions, _zoneParameters, _nodeBindings,
+            _connections, _points, _recipes, _scan, _console, _log,
+            ShowTopology, ShowPartitions, ShowConnections, () => Topology.TrySaveAsync(this));
+
         ModeSlider.Items = ["实机", "仿真"];
         ModeSlider.SelectedIndex = 0;
         ModeSlider.PropertyChanged += OnModeSliderChanged;
         Topology.DataContext = _topology;
         DataContext = _topology;
+
+        AccountButton.IsVisible = _auth is not null;
+        AccountDivider.IsVisible = _auth is not null;
+        if (_auth is not null)
+        {
+            _auth.CurrentUserChanged += OnCurrentUserChanged;
+            UpdateAccountBadge(_auth.CurrentUser);
+        }
+
         ShowTopology();
         Opened += OnOpened;
 
@@ -90,6 +101,17 @@ public partial class MainWindow : Window
             _monitor.Attach(_topology.Project);
             SyncRuntime();
         };
+    }
+
+    private void OnCurrentUserChanged(UserAccount? user) => UpdateAccountBadge(user);
+
+    private void UpdateAccountBadge(UserAccount? user) =>
+        CurrentUserText.Text = user?.DisplayLabel ?? "未登录";
+
+    private async void OnSwitchAccountClick(object? sender, RoutedEventArgs e)
+    {
+        if (_auth is null) return;
+        await new LoginWindow(_auth, isSwitchMode: true).ShowDialog(this);
     }
 
     private async void OnOpened(object? sender, EventArgs e)
@@ -164,99 +186,25 @@ public partial class MainWindow : Window
         ShowMonitor();
     }
 
-    private void ShowMonitor()
-    {
-        if (_monitorPage is null)
-        {
-            _monitorPage = new MonitorPage { DataContext = _monitor };
-            _monitorPage.NavigateToTopologyRequested += (_, _) => ShowTopology();
-        }
-
-        SwitchPage(_monitorPage, "产品监控", MonitorButton, showTopologyStatus: false);
-    }
-
+    private void ShowMonitor() => SwitchPage(_pages.Monitor(), "产品监控", MonitorButton, showTopologyStatus: false);
     private void OnTopologyClick(object? sender, RoutedEventArgs e) => ShowTopology();
-
     private void ShowTopology() => SwitchPage(Topology, "拓扑结构", TopologyButton, showTopologyStatus: true);
-
     private void OnPartitionClick(object? sender, RoutedEventArgs e) => ShowPartitions();
-
-    private void ShowPartitions()
-    {
-        if (_partitionPage is null)
-        {
-            _partitionPage = new PartitionPage { DataContext = _partitions };
-            _partitionPage.NavigateToTopologyRequested += (_, _) => ShowTopology();
-            _partitionPage.SaveRequested += async (_, _) => { await Topology.TrySaveAsync(this); _partitions.Reload(); };
-        }
-
-        _partitions.Reload();
-        SwitchPage(_partitionPage, "逻辑分区", PartitionButton, showTopologyStatus: true);
-    }
-
-    private void OnNodeBindingClick(object? sender, RoutedEventArgs e)
-    {
-        if (_nodeBindingPage is null)
-        {
-            _nodeBindingPage = new NodeBindingPage { DataContext = _nodeBindings };
-            _nodeBindingPage.NavigateToTopologyRequested += (_, _) => ShowTopology();
-            _nodeBindingPage.SaveRequested += async (_, _) => { await Topology.TrySaveAsync(this); _nodeBindings.Reload(); };
-        }
-
-        _nodeBindings.Reload();
-        SwitchPage(_nodeBindingPage, "节点绑定", NodeBindingButton, showTopologyStatus: true);
-    }
-
+    private void ShowPartitions() => SwitchPage(_pages.Partitions(), "逻辑分区", PartitionButton, showTopologyStatus: true);
+    private void OnNodeBindingClick(object? sender, RoutedEventArgs e) =>
+        SwitchPage(_pages.NodeBindings(), "节点绑定", NodeBindingButton, showTopologyStatus: true);
     private void OnConnectionClick(object? sender, RoutedEventArgs e) => ShowConnections();
-
-    private void ShowConnections()
-    {
-        if (_connectionPage is null)
-        {
-            _connectionPage = new ConnectionPage { DataContext = _connections };
-            _connectionPage.NavigateToTopologyRequested += (_, _) => ShowTopology();
-            _connectionPage.SaveRequested += async (_, _) => await Topology.TrySaveAsync(this);
-        }
-
-        _connections.Reload();
-        SwitchPage(_connectionPage, "连接管理", ConnectionButton, showTopologyStatus: true);
-    }
-
-    private void OnPointTableClick(object? sender, RoutedEventArgs e)
-    {
-        if (_pointPage is null)
-        {
-            _pointPage = new PointTablePage { DataContext = _points };
-            _pointPage.NavigateRequested += (_, _) => { if (_points.HasProject) ShowConnections(); else ShowTopology(); };
-            _pointPage.SaveRequested += async (_, _) => { await Topology.TrySaveAsync(this); _points.Reload(); };
-        }
-
-        _points.Reload();
-        SwitchPage(_pointPage, "点位表", PointTableButton, showTopologyStatus: true);
-    }
-
-    private void OnParameterClick(object? sender, RoutedEventArgs e)
-    {
-        if (_parameterPage is null)
-        {
-            _parameterPage = new ParameterPage(_topology, _zoneParameters);
-            _parameterPage.NavigateToTopologyRequested += (_, _) => ShowTopology();
-            _parameterPage.ZoneSection.NavigateToZonesRequested += (_, _) =>
-            {
-                _partitions.ShowTemperatureZones();
-                ShowPartitions();
-            };
-        }
-
-        _zoneParameters.Reload();
-        SwitchPage(_parameterPage, "参数设定", ParameterButton, showTopologyStatus: true);
-    }
+    private void ShowConnections() => SwitchPage(_pages.Connections(), "连接管理", ConnectionButton, showTopologyStatus: true);
+    private void OnPointTableClick(object? sender, RoutedEventArgs e) =>
+        SwitchPage(_pages.Points(), "点位表", PointTableButton, showTopologyStatus: true);
+    private void OnParameterClick(object? sender, RoutedEventArgs e) =>
+        SwitchPage(_pages.Parameters(), "参数设定", ParameterButton, showTopologyStatus: true);
 
     private void OnRecipeClick(object? sender, RoutedEventArgs e)
     {
         try { _recipes.Reload(); }
         catch (Exception ex) { ProjectError.Show("读取配方目录失败", ex); }
-        SwitchPage(_recipePage ??= new RecipePage { DataContext = _recipes }, "测试配方", RecipeButton, showTopologyStatus: false);
+        SwitchPage(_pages.Recipes(), "测试配方", RecipeButton, showTopologyStatus: false);
     }
 
     private async void OnScanClick(object? sender, RoutedEventArgs e)
@@ -264,7 +212,7 @@ public partial class MainWindow : Window
         MainContent.IsPaneOpen = false;
         if (!await Topology.CanLeaveProjectAsync(this)) return;
         _scan.Attach(_topology.Project as TopologyProject, _topology.SelectedNode?.Id);
-        SwitchPage(_scanPage ??= new ScanPage { DataContext = _scan }, "条码扫描", ScanButton, showTopologyStatus: false);
+        SwitchPage(_pages.Scan(), "条码扫描", ScanButton, showTopologyStatus: false);
     }
 
     private async void OnConsoleClick(object? sender, RoutedEventArgs e)
@@ -272,26 +220,14 @@ public partial class MainWindow : Window
         MainContent.IsPaneOpen = false;
         if (!await Topology.CanLeaveProjectAsync(this)) return;
         _console.Attach(_topology.Project as TopologyProject);
-        if (_consolePage is null)
-        {
-            _consolePage = new ConsolePage { DataContext = _console };
-            _consolePage.NavigateToTopologyRequested += (_, _) => ShowTopology();
-            _consolePage.NavigateToControlGroupsRequested += (_, _) =>
-            {
-                _partitions.ShowControlGroups();
-                ShowPartitions();
-            };
-        }
-
-        SwitchPage(_consolePage, "控制台", ConsoleButton, showTopologyStatus: false);
+        SwitchPage(_pages.Console(), "控制台", ConsoleButton, showTopologyStatus: false);
     }
 
     private void OnLogClick(object? sender, RoutedEventArgs e) =>
-        SwitchPage(_logPage ??= new LogPage { DataContext = _log }, "日志", LogButton, showTopologyStatus: false);
+        SwitchPage(_pages.Log(), "日志", LogButton, showTopologyStatus: false);
 
     private void OnBlackBoxClick(object? sender, RoutedEventArgs e) =>
-        SwitchPage(_blackBoxPage ??= new BlackBoxPage(new BlackBoxPageViewModel(AppBlackBox.QueryService)),
-            "黑匣子", BlackBoxButton, showTopologyStatus: false);
+        SwitchPage(_pages.BlackBox(), "黑匣子", BlackBoxButton, showTopologyStatus: false);
 
     private void SwitchPage(Control page, string title, Button activeButton, bool showTopologyStatus)
     {
@@ -308,7 +244,7 @@ public partial class MainWindow : Window
     {
         MainContent.IsPaneOpen = false;
         var currentPath = (_topology.Project as TopologyProject)?.DatabaseFilePath;
-        var settings = new SettingsWindow(_settings, currentPath);
+        var settings = new SettingsWindow(_settings, currentPath, _auth);
         if (Screens.ScreenFromWindow(this) is { } screen)
         {
             var area = screen.WorkingArea.Size.ToSize(screen.Scaling);
@@ -376,6 +312,7 @@ public partial class MainWindow : Window
 
     protected override void OnClosed(EventArgs e)
     {
+        if (_auth is not null) _auth.CurrentUserChanged -= OnCurrentUserChanged;
         _scan.Close();
         base.OnClosed(e);
     }

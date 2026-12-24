@@ -71,7 +71,8 @@ flowchart LR
 
 | 来源 | 动作标识 | 级别 |
 |---|---|---|
-| `Program` / `AppBlackBox` | `System.Start`、`System.Exit`、`System.UnhandledException` | `Info` / `Critical` |
+| `Program` / `App` / `AppBlackBox` | `System.Start`、`System.Exit`、`System.UnhandledException`、`Auth.StoreFailed` | `Info` / `Critical` |
+| `AuthSession` | `Auth.Login`、`Auth.Switched`、`Auth.LoginFailed`、`Auth.UserCreated`、`Auth.UserUpdated`、`Auth.UserDeleted` | `Info` / `Warning` |
 | `RunModeSwitch` | `System.ModeSwitched` | `Info` |
 | `ConnectionPageViewModel` / `MainWindow` | `System.DriversLoaded`、`System.DriversLoadFailed` | `Info` / `Warning` / `Fault` |
 | `MainWindow` / `ConnectionPageViewModel` | `Project.Opened`、`Project.Saved`、`Project.DevicesAdded` | `Info` |

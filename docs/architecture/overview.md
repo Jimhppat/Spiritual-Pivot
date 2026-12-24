@@ -51,15 +51,16 @@ flowchart LR
 | 产品监控与自适应看板 | [docs/modules/monitoring.md](../modules/monitoring.md) | 柜体胶囊滑块、按物理顺序展平的自适应看板已实现；产品格当前为“空闲”占位，**实时工况显示待接入** |
 | 日志与故障诊断 | [docs/modules/logging.md](../modules/logging.md) | Serilog 按天滚动落盘、内存最近 1000 条缓冲、`TraceBridge`、`BusStateLogger` 与日志页均已实现 |
 | 黑匣子引擎 | [docs/modules/blackbox.md](../modules/blackbox.md) | 内核模型与环形窗、`BlackBoxEngine`、按天 SQLite 存储、全业务采集适配、[回放查询与 JSON/CSV 导出前端接口](../modules/blackbox-ui.md) 与侧边栏查看页均已实现 |
+| 离线登录与角色分级 | [docs/modules/auth.md](../modules/auth.md) | 四级角色、内置无密码开发者账号 `Jimhppat`、本机 SQLite 多账号与 PBKDF2 密码存储、启动登录框、记住账号/密码、运行期切换账号与设置页账号管理均已实现；**具体页面权限分配待后续接入** |
 | 桌面端 UI 视觉规范 | [docs/ui/visual-style.md](../ui/visual-style.md) | 工业新野兽派 v2.1 已定档，全项目主窗体、页面与对话框统一遵循 |
 
 ## 4. 工程划分与技术栈
 
 - **技术栈**：`.NET 10`、`C# 14`、`Avalonia 12`、`Material.Icons.Avalonia`、`Microsoft.Data.Sqlite` + `Dapper`、`ClosedXML`、`System.IO.Ports`、`Serilog`、`xUnit`。
 - **代码目录**：
-  - `src/SpiritualPivot.Kernel`：纯领域内核（拓扑、节点分组、通道、老化配方、扫码、黑匣子模型）
-  - `src/SpiritualPivot.Application`：应用编排、端口定义、配方契约、连接管理、监控投影、总线调度与仿真
-  - `src/SpiritualPivot.Persistence`：项目 SQLite + `.positions.json`、`.burnin` 配方文件存储、扫码会话 SQLite、点位表 Excel、跨进程访问锁
+  - `src/SpiritualPivot.Kernel`：纯领域内核（拓扑、节点分组、通道、老化配方、扫码、角色账号、黑匣子模型）
+  - `src/SpiritualPivot.Application`：应用编排、端口定义、认证会话、配方契约、连接管理、监控投影、总线调度与仿真
+  - `src/SpiritualPivot.Persistence`：项目 SQLite + `.positions.json`、本机账号库 `auth.db` 与登录缓存、`.burnin` 配方文件存储、扫码会话 SQLite、点位表 Excel、跨进程访问锁
   - `src/SpiritualPivot.Communication`：串口与 TCP 传输适配
   - `src/SpiritualPivot.Drivers`：驱动库加载适配、`PointProbe` 读取测试、`PointAccess` 按点位表读取与下发、扫描设备
   - `src/SpiritualPivot.Functions`：功能库，程序自动执行的动作

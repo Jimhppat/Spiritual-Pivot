@@ -1,0 +1,93 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:SpiritualPivot.Desktop.ViewModels"
+        xmlns:mi="using:Material.Icons.Avalonia"
+        x:Class="SpiritualPivot.Desktop.Views.LoginWindow"
+        x:DataType="vm:LoginViewModel" x:CompileBindings="True"
+        Title="{Binding WindowTitle}" Width="432" SizeToContent="Height" CanResize="False"
+        WindowStartupLocation="CenterScreen" FontFamily="Microsoft YaHei UI"
+        Background="{StaticResource SurfaceBrush}" Foreground="{StaticResource InkBrush}">
+  <Window.Resources>
+    <CornerRadius x:Key="OverlayCornerRadius">0</CornerRadius>
+    <Thickness x:Key="CheckBoxBorderThemeThickness">2</Thickness>
+    <SolidColorBrush x:Key="CheckBoxCheckBackgroundStrokeUnchecked" Color="#0D0D0D" />
+    <SolidColorBrush x:Key="CheckBoxCheckBackgroundStrokeUncheckedPointerOver" Color="#0D0D0D" />
+    <SolidColorBrush x:Key="CheckBoxCheckBackgroundFillUncheckedPointerOver" Color="#D9FF00" />
+    <SolidColorBrush x:Key="CheckBoxCheckBackgroundStrokeChecked" Color="#0D0D0D" />
+    <SolidColorBrush x:Key="CheckBoxCheckBackgroundStrokeCheckedPointerOver" Color="#0D0D0D" />
+    <SolidColorBrush x:Key="CheckBoxCheckBackgroundFillChecked" Color="#FF4D00" />
+    <SolidColorBrush x:Key="CheckBoxCheckBackgroundFillCheckedPointerOver" Color="#FF4D00" />
+  </Window.Resources>
+  <Window.Styles>
+    <Style Selector="TextBlock.field">
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="FontWeight" Value="Bold" />
+    </Style>
+    <Style Selector="CheckBox">
+      <Setter Property="CornerRadius" Value="0" />
+      <Setter Property="FontWeight" Value="Bold" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+  </Window.Styles>
+
+  <Border BorderBrush="{StaticResource InkBrush}" BorderThickness="2.5" Background="{StaticResource SurfaceBrush}">
+    <Grid RowDefinitions="Auto,*,Auto">
+      <Border Background="{StaticResource InkBrush}" Height="52" Padding="24,0"
+              IsVisible="{Binding !IsSwitchMode}">
+        <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+          <Grid Width="56" Height="16">
+            <Rectangle Height="1.2" Fill="{StaticResource AcidBrush}" />
+            <Path Fill="{StaticResource AcidBrush}"
+                  Data="M6,16 L16,0 h3 L9,16 Z M14,16 L24,0 h3 L17,16 Z
+                        M22,16 L32,0 h3 L25,16 Z M30,16 L40,0 h3 L33,16 Z
+                        M38,16 L48,0 h3 L41,16 Z" />
+          </Grid>
+          <TextBlock Text="SPIRITUAL PIVOT" VerticalAlignment="Center"
+                     FontFamily="Bahnschrift, Segoe UI" FontSize="18" FontWeight="ExtraBold"
+                     LetterSpacing="0.8" Foreground="#FFFFFF" />
+        </StackPanel>
+      </Border>
+
+      <StackPanel Grid.Row="1" Margin="24,22,24,18" Spacing="14">
+        <Grid ColumnDefinitions="64,*">
+          <TextBlock Classes="field" Text="账号" />
+          <Grid Grid.Column="1" x:Name="UsernameRow" ColumnDefinitions="*,Auto">
+            <TextBox x:Name="UsernameBox" Height="38" VerticalContentAlignment="Center"
+                     Text="{Binding Username, Mode=TwoWay}" AutomationProperties.Name="账号" />
+            <Button Grid.Column="1" x:Name="PickAccountButton" Classes="projectAction"
+                    Width="38" Height="38" Padding="0" Margin="6,0,0,0"
+                    IsVisible="{Binding HasAccounts}" Click="OnPickAccountClick"
+                    AutomationProperties.Name="选择已有账号" ToolTip.Tip="选择已有账号">
+              <mi:MaterialIcon Kind="ChevronDown" Width="20" Height="20" />
+            </Button>
+          </Grid>
+        </Grid>
+
+        <Grid ColumnDefinitions="64,*">
+          <TextBlock Classes="field" Text="密码" />
+          <TextBox Grid.Column="1" x:Name="PasswordBox" Height="38" VerticalContentAlignment="Center"
+                   PasswordChar="●" Text="{Binding Password, Mode=TwoWay}"
+                   PlaceholderText="{Binding PasswordPlaceholder}" AutomationProperties.Name="密码" />
+        </Grid>
+
+        <Grid ColumnDefinitions="64,*">
+          <CheckBox Grid.Column="1" x:Name="RememberCheck" Content="记住密码"
+                    IsChecked="{Binding RememberPassword, Mode=TwoWay}" />
+        </Grid>
+
+        <TextBlock x:Name="ErrorText" IsVisible="{Binding HasError}" Text="{Binding ErrorMessage}"
+                   TextWrapping="Wrap" FontWeight="Bold" Foreground="{StaticResource LinkBadBrush}" />
+      </StackPanel>
+
+      <Border Grid.Row="2" Background="{StaticResource DeckBrush}" BorderBrush="{StaticResource InkBrush}"
+              BorderThickness="0,2.5,0,0" Padding="24,14">
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="12">
+          <Button x:Name="CancelButton" Classes="projectAction" Content="{Binding CancelText}"
+                  IsCancel="True" Click="OnCancelClick" MinWidth="88" />
+          <Button x:Name="LoginButton" Classes="projectAction accent" Content="登录"
+                  IsDefault="True" IsEnabled="{Binding CanLogin}" Click="OnLoginClick" MinWidth="104" />
+        </StackPanel>
+      </Border>
+    </Grid>
+  </Border>
+</Window>

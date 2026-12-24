@@ -1,0 +1,78 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:SpiritualPivot.Desktop.ViewModels"
+             x:Class="SpiritualPivot.Desktop.Views.UserManagementView"
+             x:DataType="vm:UserManagementViewModel" x:CompileBindings="True"
+             Background="{StaticResource WorkspaceBrush}">
+  <UserControl.Styles>
+    <Style Selector="Border.columns TextBlock">
+      <Setter Property="Foreground" Value="{StaticResource SurfaceBrush}" />
+      <Setter Property="FontWeight" Value="Bold" />
+      <Setter Property="FontSize" Value="13" />
+    </Style>
+    <Style Selector="ListBoxItem">
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="Padding" Value="16,10" />
+      <Setter Property="BorderBrush" Value="{StaticResource SubtleDividerBrush}" />
+      <Setter Property="BorderThickness" Value="0,0,0,1" />
+    </Style>
+    <Style Selector="ListBoxItem:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{StaticResource AcidBrush}" />
+      <Setter Property="BorderBrush" Value="{StaticResource InkBrush}" />
+    </Style>
+    <Style Selector="ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{StaticResource SignalBrush}" />
+      <Setter Property="BorderBrush" Value="{StaticResource InkBrush}" />
+    </Style>
+    <Style Selector="ListBoxItem TextBlock">
+      <Setter Property="Foreground" Value="{StaticResource InkBrush}" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+      <Setter Property="MaxLines" Value="1" />
+    </Style>
+    <Style Selector="ListBoxItem:selected TextBlock">
+      <Setter Property="Foreground" Value="#FFFFFF" />
+    </Style>
+  </UserControl.Styles>
+
+  <Grid RowDefinitions="Auto,Auto,*">
+    <Border Background="{StaticResource DeckBrush}" BorderBrush="{StaticResource InkBrush}"
+            BorderThickness="0,0,0,2.5" Padding="20,12">
+      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+        <WrapPanel ItemSpacing="10" LineSpacing="8">
+          <Button x:Name="CreateUserButton" Classes="projectAction accent" Content="新建账号" Click="OnCreateClick" />
+          <Button x:Name="EditUserButton" Classes="projectAction" Content="编辑"
+                  IsEnabled="{Binding HasSelection}" Click="OnEditClick" />
+          <Button x:Name="DeleteUserButton" Classes="projectAction" Content="删除"
+                  IsEnabled="{Binding CanDelete}" Click="OnDeleteClick" />
+        </WrapPanel>
+        <TextBlock Grid.Column="1" Text="{Binding StatusText}" FontWeight="Bold" VerticalAlignment="Center" />
+      </Grid>
+    </Border>
+
+    <Border Grid.Row="1" Classes="columns" Background="{StaticResource InkBrush}" Padding="16,8">
+      <Grid ColumnDefinitions="2.5*,1.5*,1.5*,2*" ColumnSpacing="14">
+        <TextBlock Text="账号" />
+        <TextBlock Grid.Column="1" Text="角色级别" />
+        <TextBlock Grid.Column="2" Text="密码状态" />
+        <TextBlock Grid.Column="3" Text="状态" />
+      </Grid>
+    </Border>
+
+    <ListBox x:Name="UserList" Grid.Row="2" ItemsSource="{Binding Items}"
+             SelectedItem="{Binding SelectedItem, Mode=TwoWay}" DoubleTapped="OnUserDoubleTapped"
+             Background="{StaticResource SurfaceBrush}" Padding="0" AutomationProperties.Name="离线账号列表"
+             ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+      <ListBox.ItemTemplate>
+        <DataTemplate x:DataType="vm:UserAccountRow">
+          <Grid ColumnDefinitions="2.5*,1.5*,1.5*,2*" ColumnSpacing="14" Background="Transparent">
+            <TextBlock Text="{Binding Username}" FontWeight="Bold" ToolTip.Tip="{Binding Username}" />
+            <TextBlock Grid.Column="1" Text="{Binding RoleText}" FontWeight="SemiBold" />
+            <TextBlock Grid.Column="2" Text="{Binding PasswordText}" />
+            <TextBlock Grid.Column="3" Text="{Binding StateText}" FontWeight="Bold" />
+          </Grid>
+        </DataTemplate>
+      </ListBox.ItemTemplate>
+    </ListBox>
+  </Grid>
+</UserControl>

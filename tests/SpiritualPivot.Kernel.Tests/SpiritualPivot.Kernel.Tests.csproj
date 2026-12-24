@@ -22,6 +22,8 @@
     <Compile Include="..\..\src\SpiritualPivot.Desktop\Logging\*.cs" LinkBase="Logging" />
     <Compile Include="..\..\src\SpiritualPivot.Desktop\StartupSettings.cs" Link="Desktop\StartupSettings.cs" />
     <Compile Include="..\..\src\SpiritualPivot.Desktop\ViewModels\RecipePageViewModel.cs" Link="Desktop\RecipePageViewModel.cs" />
+    <Compile Include="..\..\src\SpiritualPivot.Desktop\ViewModels\LoginViewModel.cs" Link="Desktop\LoginViewModel.cs" />
+    <Compile Include="..\..\src\SpiritualPivot.Desktop\ViewModels\UserManagementViewModel.cs" Link="Desktop\UserManagementViewModel.cs" />
   </ItemGroup>
 
   <ItemGroup>
