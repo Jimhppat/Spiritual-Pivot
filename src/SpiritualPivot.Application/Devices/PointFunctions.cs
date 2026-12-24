@@ -1,7 +1,7 @@
 namespace SpiritualPivot.Application.Devices;
 
 /// <summary>点位的功能，名称写入项目文件。</summary>
-public enum PointFunction { None, StartStop }
+public enum PointFunction { None, StartStop, ZoneTemperature }
 
 /// <summary>功能的写法，以及对点位的要求。</summary>
 public static class PointFunctions
@@ -11,7 +11,7 @@ public static class PointFunctions
 
     /// <summary>功能在表格和界面上的写法。</summary>
     public static IReadOnlyList<(PointFunction Function, string Text)> All { get; } =
-        [(PointFunction.None, "无"), (PointFunction.StartStop, "启停")];
+        [(PointFunction.None, "无"), (PointFunction.StartStop, "启停"), (PointFunction.ZoneTemperature, "温区设定")];
 
     public static string TextOf(PointFunction function) => All.First(item => item.Function == function).Text;
 
@@ -24,10 +24,12 @@ public static class PointFunctions
     /// <summary>点位不适合所选功能时返回原因。</summary>
     public static string? Misfit(PlcPoint point) => point.Function switch
     {
-        PointFunction.None => null,
-        _ when !PointControl.Supports(point) => $"功能“{TextOf(point.Function)}”只能用于读写的开关量或 16 位整数。",
-        _ when StartOf(point) is null || StopOf(point) is null =>
-            $"功能“{TextOf(point.Function)}”需要点表有参数 1（开始）和 0（停止）。",
+        PointFunction.StartStop when !PointControl.Supports(point) => "功能“启停”只能用于读写的开关量或 16 位整数。",
+        PointFunction.StartStop when StartOf(point) is null || StopOf(point) is null =>
+            "功能“启停”需要点表有参数 1（开始）和 0（停止）。",
+        // 温度直接填数值，不能是开关或选项。
+        PointFunction.ZoneTemperature when !PointControl.Supports(point) || !point.HasScale =>
+            "功能“温区设定”只能用于读写的 16 位整数，并且不能配置点表。",
         _ => null
     };
 
@@ -39,11 +41,19 @@ public static class PointFunctions
             .Select(point => Misfit(point) is null ? point : point with { Function = PointFunction.None })];
     }
 
-    /// <summary>换成新的点位后，会失去功能的点位数量。</summary>
+    /// <summary>表格不含温区，沿用同编号点位的绑定。</summary>
+    public static IReadOnlyList<PlcPoint> KeepZones(IReadOnlyList<PlcPoint> next, IReadOnlyList<PlcPoint> current)
+    {
+        var zones = current.ToDictionary(point => (point.Area, point.Number), point => point.ZoneId);
+        return [.. next.Select(point => point with { ZoneId = zones.GetValueOrDefault((point.Area, point.Number)) })];
+    }
+
+    /// <summary>换成新的点位后，会失去功能或温区的点位数量。</summary>
     public static int CountLost(IReadOnlyList<PlcPoint> next, IReadOnlyList<PlcPoint> current)
     {
-        var kept = next.Select(point => (point.Area, point.Number, point.Function)).ToHashSet();
-        return current.Count(point => point.Function != PointFunction.None && !kept.Contains((point.Area, point.Number, point.Function)));
+        var kept = next.Select(point => (point.Area, point.Number, point.Function, point.ZoneId)).ToHashSet();
+        return current.Count(point => (point.Function != PointFunction.None || point.ZoneId is not null) &&
+            !kept.Contains((point.Area, point.Number, point.Function, point.ZoneId)));
     }
 
     private static PointPreset? OptionOf(PlcPoint point, int value) =>

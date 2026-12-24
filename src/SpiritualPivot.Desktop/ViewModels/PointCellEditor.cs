@@ -52,7 +52,7 @@ internal sealed class PointCellEditor(TopologyPageViewModel topology, Action<str
         };
         try
         {
-            Replace(device, item, PointTable.ParseOne(device.Device.Id, row, device.Areas));
+            Replace(device, item, PointTable.ParseOne(device.Device.Id, row, device.Areas) with { ZoneId = item.Point.ZoneId });
             return null;
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException) { return ex.Message; }

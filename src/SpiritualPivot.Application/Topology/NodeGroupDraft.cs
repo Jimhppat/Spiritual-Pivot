@@ -2,27 +2,30 @@ using SpiritualPivot.Kernel.Topology;
 
 namespace SpiritualPivot.Application.Topology;
 
-/// <summary>拓扑编辑会话中的控制组草稿。</summary>
-internal sealed class ControlGroupDraft
+/// <summary>拓扑编辑会话中同一用途的分组草稿。</summary>
+internal sealed class NodeGroupDraft
 {
-    private const string NamePrefix = "控制组";
+    private readonly NodeGroupKind _kind;
+    private readonly string _label;
     private readonly TopologyTree _snapshot;
-    private readonly List<ControlGroup> _groups;
+    private readonly List<NodeGroup> _groups;
 
-    public ControlGroupDraft(TopologyTree snapshot, IReadOnlyList<ControlGroup> initial)
+    public NodeGroupDraft(NodeGroupKind kind, TopologyTree snapshot, IReadOnlyList<NodeGroup> initial)
     {
+        _kind = kind;
+        _label = NodeGroup.LabelOf(kind);
         _snapshot = snapshot;
         _groups = [.. initial];
-        ControlGroup.Validate(_snapshot, _groups);
+        NodeGroup.Validate(_snapshot, kind, _groups);
     }
 
-    public IReadOnlyList<ControlGroup> Groups => [.. _groups];
+    public IReadOnlyList<NodeGroup> Groups => [.. _groups];
 
-    public ControlGroup Create(string? name)
+    public NodeGroup Create(string? name)
     {
-        var groupName = name is null ? NextName() : ControlGroup.NormalizeName(name, nameof(name));
+        var groupName = name is null ? NextName() : NodeGroup.NormalizeName(_kind, name, nameof(name));
         EnsureNameAvailable(groupName, exceptGroupId: null);
-        var group = new ControlGroup(Guid.CreateVersion7(), groupName, []);
+        var group = new NodeGroup(_kind, Guid.CreateVersion7(), groupName, []);
         _groups.Add(group);
         return group;
     }
@@ -31,11 +34,11 @@ internal sealed class ControlGroupDraft
     {
         var index = GetIndex(groupId);
         var group = _groups[index];
-        var groupName = ControlGroup.NormalizeName(name, nameof(name));
+        var groupName = NodeGroup.NormalizeName(_kind, name, nameof(name));
         if (TopologyTree.NameComparer.Equals(group.Name, groupName)) return false;
 
         EnsureNameAvailable(groupName, groupId);
-        _groups[index] = new ControlGroup(group.Id, groupName, group.MemberIds);
+        _groups[index] = group.With(groupName, group.MemberIds);
         return true;
     }
 
@@ -46,7 +49,7 @@ internal sealed class ControlGroupDraft
         var targetIndex = GetIndex(groupId);
         var targets = nodeIds.Distinct().Select(_snapshot.GetNode).ToArray();
         if (targets.Any(static node => node.Type == NodeType.Project))
-            throw new ArgumentException("项目根节点不能加入控制组。", nameof(nodeIds));
+            throw new ArgumentException($"项目根节点不能加入{_label}。", nameof(nodeIds));
 
         var added = CollectNewMembers(targetIndex, targets);
         if (added.Count == 0) return 0;
@@ -57,7 +60,7 @@ internal sealed class ControlGroupDraft
             var group = _groups[i];
             var members = group.MemberIds.Where(id => !absorbed.Contains(id));
             if (i == targetIndex) members = members.Concat(added);
-            _groups[i] = new ControlGroup(group.Id, group.Name, members);
+            _groups[i] = group.With(group.Name, members);
         }
 
         return added.Count;
@@ -82,13 +85,13 @@ internal sealed class ControlGroupDraft
         {
             var group = _groups[i];
             if (group.MemberIds.Any(removed.Contains))
-                _groups[i] = new ControlGroup(group.Id, group.Name, group.MemberIds.Where(id => !removed.Contains(id)));
+                _groups[i] = group.With(group.Name, group.MemberIds.Where(id => !removed.Contains(id)));
         }
 
         return removed.Count;
     }
 
-    public ControlGroup? FindByNode(Guid nodeId)
+    public NodeGroup? FindByNode(Guid nodeId)
     {
         _snapshot.GetNode(nodeId);
         var owners = GetOwners();
@@ -99,7 +102,7 @@ internal sealed class ControlGroupDraft
 
     public void PruneMissing()
     {
-        var pruned = ControlGroup.RemoveMissingMembers(_groups, _snapshot);
+        var pruned = NodeGroup.RemoveMissingMembers(_groups, _snapshot);
         if (ReferenceEquals(pruned, _groups)) return;
         _groups.Clear();
         _groups.AddRange(pruned);
@@ -119,7 +122,7 @@ internal sealed class ControlGroupDraft
             {
                 if (owners[ancestorId] == targetIndex) continue;
                 throw new InvalidOperationException(
-                    $"{DescribeNode(node.Id)} 已随 {DescribeNode(ancestorId)} 属于{_groups[owners[ancestorId]].Name}，请先将 {DescribeNode(ancestorId)} 移出该组。");
+                    $"{DescribeNode(node.Id)} 已随 {DescribeNode(ancestorId)} 属于{_groups[owners[ancestorId]].Name}，请先将 {DescribeNode(ancestorId)} 移出该{_label}。");
             }
 
             added.Add(node.Id);
@@ -131,7 +134,7 @@ internal sealed class ControlGroupDraft
     private int GetIndex(Guid groupId)
     {
         var index = _groups.FindIndex(group => group.Id == groupId);
-        return index >= 0 ? index : throw new KeyNotFoundException($"未找到指定控制组：{groupId:D}。");
+        return index >= 0 ? index : throw new KeyNotFoundException($"未找到指定{_label}：{groupId:D}。");
     }
 
     private Dictionary<Guid, int> GetOwners()
@@ -158,7 +161,7 @@ internal sealed class ControlGroupDraft
     private void EnsureNameAvailable(string name, Guid? exceptGroupId)
     {
         if (_groups.Any(g => g.Id != exceptGroupId && TopologyTree.NameComparer.Equals(g.Name, name)))
-            throw new InvalidOperationException($"已存在同名控制组 \"{name}\"。");
+            throw new InvalidOperationException($"已存在同名{_label} \"{name}\"。");
     }
 
     private string NextName()
@@ -166,7 +169,7 @@ internal sealed class ControlGroupDraft
         var names = _groups.Select(static group => group.Name).ToHashSet(TopologyTree.NameComparer);
         for (var sequence = 1; ; sequence++)
         {
-            var name = $"{NamePrefix}{sequence:D2}";
+            var name = $"{_label}{sequence:D2}";
             if (!names.Contains(name)) return name;
         }
     }

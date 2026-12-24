@@ -16,7 +16,8 @@ public partial class MainWindow : Window
 {
     private readonly TopologyPageViewModel _topology = new();
     private readonly MonitorPageViewModel _monitor = new();
-    private readonly ControlGroupPageViewModel _controlGroups;
+    private readonly PartitionPageViewModel _partitions;
+    private readonly ZoneParameterViewModel _zoneParameters;
     private readonly NodeBindingPageViewModel _nodeBindings;
     private readonly ConnectionPageViewModel _connections;
     private readonly PointTablePageViewModel _points;
@@ -29,7 +30,8 @@ public partial class MainWindow : Window
     private readonly StartupSettings _settings = StartupSettings.ForCurrentUser();
 
     private MonitorPage? _monitorPage;
-    private ControlGroupPage? _controlGroupPage;
+    private PartitionPage? _partitionPage;
+    private ParameterPage? _parameterPage;
     private NodeBindingPage? _nodeBindingPage;
     private ConnectionPage? _connectionPage;
     private PointTablePage? _pointPage;
@@ -46,9 +48,10 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
-        _controlGroups = new ControlGroupPageViewModel(_topology);
+        _partitions = new PartitionPageViewModel(_topology);
         _nodeBindings = new NodeBindingPageViewModel(_topology);
         _connections = new ConnectionPageViewModel(_topology, new TransportFactory());
+        _zoneParameters = new ZoneParameterViewModel(_topology, _connections);
         _points = new PointTablePageViewModel(_topology, _connections);
         _recipes = new RecipePageViewModel(new BurnInRecipeStore(), _settings.RecipeDirectory);
         _connections.ServiceChanged += _power.Attach;
@@ -176,6 +179,21 @@ public partial class MainWindow : Window
 
     private void ShowTopology() => SwitchPage(Topology, "拓扑结构", TopologyButton, showTopologyStatus: true);
 
+    private void OnPartitionClick(object? sender, RoutedEventArgs e) => ShowPartitions();
+
+    private void ShowPartitions()
+    {
+        if (_partitionPage is null)
+        {
+            _partitionPage = new PartitionPage { DataContext = _partitions };
+            _partitionPage.NavigateToTopologyRequested += (_, _) => ShowTopology();
+            _partitionPage.SaveRequested += async (_, _) => { await Topology.TrySaveAsync(this); _partitions.Reload(); };
+        }
+
+        _partitions.Reload();
+        SwitchPage(_partitionPage, "逻辑分区", PartitionButton, showTopologyStatus: true);
+    }
+
     private void OnNodeBindingClick(object? sender, RoutedEventArgs e)
     {
         if (_nodeBindingPage is null)
@@ -217,19 +235,21 @@ public partial class MainWindow : Window
         SwitchPage(_pointPage, "点位表", PointTableButton, showTopologyStatus: true);
     }
 
-    private void OnControlGroupClick(object? sender, RoutedEventArgs e) => ShowControlGroups();
-
-    private void ShowControlGroups()
+    private void OnParameterClick(object? sender, RoutedEventArgs e)
     {
-        if (_controlGroupPage is null)
+        if (_parameterPage is null)
         {
-            _controlGroupPage = new ControlGroupPage { DataContext = _controlGroups };
-            _controlGroupPage.NavigateToTopologyRequested += (_, _) => ShowTopology();
-            _controlGroupPage.SaveRequested += async (_, _) => { await Topology.TrySaveAsync(this); _controlGroups.Reload(); };
+            _parameterPage = new ParameterPage(_topology, _zoneParameters);
+            _parameterPage.NavigateToTopologyRequested += (_, _) => ShowTopology();
+            _parameterPage.ZoneSection.NavigateToZonesRequested += (_, _) =>
+            {
+                _partitions.ShowTemperatureZones();
+                ShowPartitions();
+            };
         }
 
-        _controlGroups.Reload();
-        SwitchPage(_controlGroupPage, "控制分组", ControlGroupButton, showTopologyStatus: true);
+        _zoneParameters.Reload();
+        SwitchPage(_parameterPage, "参数设定", ParameterButton, showTopologyStatus: true);
     }
 
     private void OnRecipeClick(object? sender, RoutedEventArgs e)
@@ -256,7 +276,11 @@ public partial class MainWindow : Window
         {
             _consolePage = new ConsolePage { DataContext = _console };
             _consolePage.NavigateToTopologyRequested += (_, _) => ShowTopology();
-            _consolePage.NavigateToControlGroupsRequested += (_, _) => ShowControlGroups();
+            _consolePage.NavigateToControlGroupsRequested += (_, _) =>
+            {
+                _partitions.ShowControlGroups();
+                ShowPartitions();
+            };
         }
 
         SwitchPage(_consolePage, "控制台", ConsoleButton, showTopologyStatus: false);
@@ -275,8 +299,8 @@ public partial class MainWindow : Window
         MainContent.Content = page;
         CurrentPageTitle.Text = title;
         TopologyStatusText.IsVisible = showTopologyStatus;
-        Button[] navButtons = [MonitorButton, TopologyButton, NodeBindingButton, ConnectionButton,
-            PointTableButton, ControlGroupButton, RecipeButton, ScanButton, ConsoleButton, LogButton, BlackBoxButton];
+        Button[] navButtons = [MonitorButton, TopologyButton, PartitionButton, NodeBindingButton, ConnectionButton,
+            PointTableButton, ParameterButton, RecipeButton, ScanButton, ConsoleButton, LogButton, BlackBoxButton];
         foreach (var button in navButtons) button.Classes.Set("current", ReferenceEquals(button, activeButton));
     }
 
@@ -312,6 +336,7 @@ public partial class MainWindow : Window
             _console.Attach(_topology.Project as TopologyProject);
             _connections.Reload();
             _points.Reload();
+            _zoneParameters.Reload();
             if (library.Failures.Count > 0)
                 ProjectError.ShowLogged("部分驱动没有加载", string.Join('\n', library.Failures));
             else if (library.Models.Count == 0) ProjectError.Show("没有加载到驱动", _settings.DriverDirectory);

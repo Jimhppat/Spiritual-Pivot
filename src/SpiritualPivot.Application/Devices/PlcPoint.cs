@@ -22,9 +22,11 @@ public enum PointType { Bit, Int16, UInt16, Int32, Float }
 /// <param name="Presets">可选的数值与名称，写法见 PointPresets。</param>
 /// <param name="Step">所在点位区的编号差，没有驱动时也能查重叠。</param>
 /// <param name="Function">程序用它来做什么，见 PointFunctions。</param>
+/// <param name="ZoneId">所属温区，未绑定时为空。</param>
 public sealed record PlcPoint(
     Guid DeviceId, string Area, int Number, string Name, PointType Type, bool CanWrite, string Note, decimal Scale = 1,
-    string Presets = "", int Step = 1, PointFunction Function = PointFunction.None)
+    string Presets = "", int Step = 1, PointFunction Function = PointFunction.None,
+    Guid? ZoneId = null)
 {
     public string Address => $"{Area}{Number}";
 
@@ -62,6 +64,14 @@ public sealed record PlcPoint(
             if (table.Used.Add(point) is { } conflict)
                 throw new InvalidOperationException($"模块“{table.Name}”的{conflict}");
         }
+    }
+
+    /// <summary>校验点位绑定的温区都存在。</summary>
+    public static void ValidateZones(IEnumerable<PlcPoint> points, IEnumerable<NodeGroup> zones)
+    {
+        var ids = zones.Select(zone => zone.Id).ToHashSet();
+        if (points.FirstOrDefault(point => point.ZoneId is Guid id && !ids.Contains(id)) is { } point)
+            throw new InvalidOperationException($"点位 {point.Address}“{point.Name}”绑定的温区不存在。");
     }
 }
 

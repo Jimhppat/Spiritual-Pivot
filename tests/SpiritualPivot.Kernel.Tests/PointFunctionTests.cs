@@ -40,7 +40,12 @@ public sealed class PointFunctionTests : IDisposable
     [InlineData("D1", "浮点", "读写", "", "启停", "只能用于读写")]
     [InlineData("D1", "16位整数", "读写", "", "启停", "参数 1（开始）和 0（停止）")]
     [InlineData("D1", "16位整数", "读写", "1=复位", "启停", "参数 1（开始）和 0（停止）")]
-    [InlineData("D1", "16位整数", "读写", "", "加热", "功能“加热”不对，应为 无、启停")]
+    [InlineData("D1", "16位整数", "读写", "", "加热", "功能“加热”不对，应为 无、启停、温区设定")]
+    [InlineData("D1", "16位整数", "读写", "", "温区设定", null)]
+    [InlineData("D1", "16位整数", "只读", "", "温区设定", "只能用于读写的 16 位整数")]
+    [InlineData("D1", "16位整数", "读写", "0=OFF;1=ON", "温区设定", "不能配置点表")]
+    [InlineData("D1", "浮点", "读写", "", "温区设定", "只能用于读写的 16 位整数")]
+    [InlineData("M1", "位", "读写", "", "温区设定", "只能用于读写的 16 位整数")]
     public void Function_IsCheckedAgainstThePoint(string address, string type, string access, string presets, string function, string? reason)
     {
         PointRow row = new(1, address, "名", type, access, "", "", presets, function);
@@ -58,9 +63,11 @@ public sealed class PointFunctionTests : IDisposable
         Assert.Throws<InvalidOperationException>(() => editor.UpdatePoint(started, started with { Presets = "0=OFF" }));
         // 改编号和名称时功能跟着走。
         var moved = started with { Number = 200, Name = "整机启动" };
+        var heat = _voltage with { Presets = "", Scale = 0.1m, Function = PointFunction.ZoneTemperature };
+        editor.UpdatePoint(_voltage, heat);
         editor.UpdatePoint(started, moved);
         editor.Save();
-        Assert.Equal([moved, _output, _voltage], TopologyProject.Open(_project.DatabaseFilePath).GetPoints());
+        Assert.Equal([moved, _output, heat], TopologyProject.Open(_project.DatabaseFilePath).GetPoints());
 
         Damage("UPDATE ConnectionPoints SET Function='x' WHERE Number=200");
         Assert.False(TopologyProject.TryOpen(_project.DatabaseFilePath, out _, out var error));

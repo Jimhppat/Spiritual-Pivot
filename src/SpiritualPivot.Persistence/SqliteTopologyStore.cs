@@ -77,7 +77,7 @@ internal static class SqliteTopologyStore
     {
         connection.Execute(CreateSchemaSql, transaction: transaction);
         connection.Execute(CreateSettingsSchemaSql, transaction: transaction);
-        SqliteGroupChannelStore.CreateControlGroupTables(connection, transaction);
+        SqliteGroupChannelStore.CreateGroupTables(connection, transaction);
 
         InsertTreeBreadthFirst(connection, transaction, tree);
         connection.Execute(CreateProfileSql, new

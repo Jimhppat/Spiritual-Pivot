@@ -71,7 +71,7 @@ public partial class ProjectDialog : Window
         await new ProjectDialog("确认缩减拓扑", message, "确认移除").ShowDialog<Choice>(owner) == Choice.Accept;
 
     /// <summary>说明导入后失去功能的点位，没有时为空。</summary>
-    internal static string LostFunctions(int count) => count == 0 ? "" : $"\n\n{count} 个点位的功能会一起去掉。";
+    internal static string LostFunctions(int count) => count == 0 ? "" : $"\n\n{count} 个点位的功能或温区绑定会一起去掉。";
 
     internal static async Task<bool> ConfirmAsync(Window owner, string title, string message, string action) =>
         await new ProjectDialog(title, message, action).ShowDialog<Choice>(owner) == Choice.Accept;

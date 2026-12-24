@@ -5,7 +5,7 @@
 | 文档 | 说明 |
 |---|---|
 | [架构与当前进度](docs/architecture/overview.md) | 分层依赖方向与全项目模块当前进度 |
-| [物理拓扑、控制组与逻辑通道设计](docs/modules/topology.md) | 可配六层物理拓扑（8 种组合）、控制组、逻辑通道、编辑器与 SQLite/JSON 持久化 |
+| [物理拓扑、节点分组与逻辑通道设计](docs/modules/topology.md) | 可配六层物理拓扑（8 种组合）、控制组、温区、逻辑通道、编辑器与 SQLite/JSON 持久化 |
 | [老化测试配方与脚本装载设计](docs/modules/recipes.md) | `.burnin` JSON 配方编解码、目录增删改查、外部脚本装载与默认配方目录设置 |
 | [条码配置与深度优先扫码设计](docs/modules/scanning.md) | 0–64 条码配置、前序 DFS 扫码会话、控制组扫码与独立会话 SQLite 持久化 |
 | [项目总线、模块与连接管理设计](docs/modules/connectivity.md) | 串口/TCP 总线配置、模块管理、PLC 点位表、独占字节管道与读取测试 |
@@ -23,7 +23,7 @@
 
 | 目录 | 内容 |
 |---|---|
-| `src/SpiritualPivot.Kernel` | 纯领域内核（物理拓扑、控制组、逻辑通道、通道状态机、扫码会话模型） |
+| `src/SpiritualPivot.Kernel` | 纯领域内核（物理拓扑、节点分组、逻辑通道、通道状态机、扫码会话模型） |
 | `src/SpiritualPivot.Application` | 应用编排、端口定义、连接管理、监控投影、总线调度、运行层与仿真 |
 | `src/SpiritualPivot.Persistence` | 项目 SQLite + `.positions.json`、扫码会话 SQLite、跨进程访问锁 |
 | `src/SpiritualPivot.Communication` | 串口与 TCP 字节管道传输适配 |

@@ -181,6 +181,22 @@ public sealed class PointWriterTests : IAsyncDisposable
         Assert.Empty(_requests);
     }
 
+    /// <summary>等总线静默时断开，原因要用中文说清楚。</summary>
+    [Fact]
+    public async Task BusClosedBeforeSending_SaysSo_AndSendsNothing()
+    {
+        await _service.ConnectAllAsync();
+        var write = SendAsync(_voltage, "380V");
+        await _service.DisconnectBusAsync(_bus.Id);
+        Assert.Equal("没有下发，总线已断开。", (await Assert.ThrowsAsync<InvalidOperationException>(() => write)).Message);
+
+        await _service.ConnectBusAsync(_bus.Id);
+        var read = Access.ReadAsync(_plc, [_voltage], _ => true, CancellationToken.None);
+        await _service.DisconnectBusAsync(_bus.Id);
+        Assert.Equal("总线已断开，读取没有完成。", (await Assert.ThrowsAsync<InvalidOperationException>(() => read)).Message);
+        Assert.Empty(_requests);
+    }
+
     /// <summary>开关功能经真实连接写入、读取，断线后恢复。</summary>
     [Fact]
     public async Task Switch_WritesOnce_FollowsThePlc_AndRecovers()

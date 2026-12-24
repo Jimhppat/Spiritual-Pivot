@@ -113,6 +113,21 @@ internal sealed class BusDeviceDraft
         return ReplacePoints(deviceId, [.. GetPoints(deviceId).Where(point => !removed.Contains(point))]);
     }
 
+    /// <summary>绑定到温区，为空时解除。</summary>
+    /// <returns>更新后的点位。</returns>
+    public PlcPoint SetZone(PlcPoint point, Guid? zoneId)
+    {
+        var index = FindPoint(_points, point);
+        return _points[index] = point with { ZoneId = zoneId };
+    }
+
+    /// <summary>温区删除后，点位保留并解除绑定。</summary>
+    public void ReleaseZone(Guid zoneId)
+    {
+        for (var i = 0; i < _points.Count; i++)
+            if (_points[i].ZoneId == zoneId) _points[i] = _points[i] with { ZoneId = null };
+    }
+
     public List<PlcPoint> GetPoints(Guid deviceId) => [.. _points.Where(point => point.DeviceId == deviceId)];
 
     // 改动的点位最后校验，报错时指出占用它的其他点位。

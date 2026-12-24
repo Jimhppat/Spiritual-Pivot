@@ -45,7 +45,7 @@ public partial class PointTablePage : ContentPage
     }
 
     // 宽度固定下来，表头和各行的列才能对齐。
-    private void OnTableSizeChanged(object? sender, SizeChangedEventArgs e) => Table.Width = Math.Max(908, e.NewSize.Width);
+    private void OnTableSizeChanged(object? sender, SizeChangedEventArgs e) => Table.Width = Math.Max(920, e.NewSize.Width);
 
     private void OnSelectionChanged(object? sender, SelectionChangedEventArgs e) =>
         ViewModel.Select([.. PointList.SelectedItems!.OfType<PointItem>()]);
@@ -55,22 +55,7 @@ public partial class PointTablePage : ContentPage
     {
         if (sender is not Button { DataContext: PointItem { CanSend: true } item } button) return;
         ViewModel.SelectedItem = item;
-        var options = PointControl.OptionsOf(item.Point);
-        if (options.Count == 0)
-        {
-            new PointValueFlyout(item.Point, command => Send(item, command)).ShowAt(button);
-            return;
-        }
-
-        var menu = new MenuFlyout { Placement = PlacementMode.BottomEdgeAlignedLeft };
-        foreach (var command in options)
-        {
-            var option = new MenuItem { Header = new TextBlock { Text = command.Name, FontWeight = FontWeight.Bold } };
-            option.Click += (_, _) => Send(item, command);
-            menu.Items.Add(option);
-        }
-
-        menu.ShowAt(button);
+        PointSendFlyout.Show(button, item.Point, command => Send(item, command));
     }
 
     private async void Send(PointItem item, PointPreset command) => await RunAsync("下发失败", async owner =>

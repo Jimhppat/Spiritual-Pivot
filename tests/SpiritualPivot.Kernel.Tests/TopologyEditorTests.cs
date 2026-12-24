@@ -98,7 +98,7 @@ public sealed class TopologyEditorTests : IDisposable
         var profile = new TopologyProfile(false, true, false);
         var project = new SpyTopologyProject(TopologyTree.CreateProject("取消生成", profile));
         var editor = new TopologyEditor(project);
-        var group = editor.CreateControlGroup("待保存");
+        var group = editor.CreateGroup(NodeGroupKind.Control, "待保存");
         var defaults = new BarcodeDefaultProfile(0, 0, 3, 0, 1);
         editor.SetBarcodeDefaults(defaults);
         var plan = new RegularTopologyPlan(profile, [1, 2, 3]);
@@ -669,11 +669,14 @@ public sealed class TopologyEditorTests : IDisposable
             return LastCheckedOutSnapshot;
         }
 
-        public IReadOnlyList<ControlGroup> ControlGroups { get; private set; } = [];
+        public IReadOnlyList<NodeGroup> ControlGroups { get; private set; } = [];
 
         public BarcodeDefaultProfile GetBarcodeDefaults() => BarcodeDefaults;
 
-        public IReadOnlyList<ControlGroup> GetControlGroups() => ControlGroups;
+        public IReadOnlyList<NodeGroup> GetControlGroups() => ControlGroups;
+
+        private IReadOnlyList<NodeGroup> _temperatureZones = [];
+        public IReadOnlyList<NodeGroup> GetTemperatureZones() => _temperatureZones;
 
         public IReadOnlyList<ChannelTwin> GetChannels() => Channels;
 
@@ -687,10 +690,12 @@ public sealed class TopologyEditorTests : IDisposable
         public IReadOnlyList<PlcPoint> GetPoints() => _points;
 
         public void Save(TopologyTree tree, BarcodeDefaultProfile barcodeDefaults,
-            IReadOnlyList<ControlGroup> controlGroups, IReadOnlyList<ChannelTwin> channels, IReadOnlyList<BusDefinition> buses,
+            IReadOnlyList<NodeGroup> controlGroups, IReadOnlyList<NodeGroup> temperatureZones,
+            IReadOnlyList<ChannelTwin> channels, IReadOnlyList<BusDefinition> buses,
             IReadOnlyList<DeviceDefinition> devices, IReadOnlyList<PlcPoint> points)
         {
             Save(tree, barcodeDefaults, controlGroups, channels);
+            _temperatureZones = temperatureZones;
             _buses = buses;
             _devices = devices;
             _points = points;
@@ -700,11 +705,11 @@ public sealed class TopologyEditorTests : IDisposable
 
         public void Save(TopologyTree tree) => Save(tree, BarcodeDefaults, ControlGroups);
 
-        public void Save(TopologyTree tree, BarcodeDefaultProfile barcodeDefaults, IReadOnlyList<ControlGroup> controlGroups) =>
+        public void Save(TopologyTree tree, BarcodeDefaultProfile barcodeDefaults, IReadOnlyList<NodeGroup> controlGroups) =>
             Save(tree, barcodeDefaults, controlGroups, Channels);
 
         public void Save(TopologyTree tree, BarcodeDefaultProfile barcodeDefaults,
-            IReadOnlyList<ControlGroup> controlGroups, IReadOnlyList<ChannelTwin> channels)
+            IReadOnlyList<NodeGroup> controlGroups, IReadOnlyList<ChannelTwin> channels)
         {
             SaveCallCount++;
             LastSavedSnapshot = tree;

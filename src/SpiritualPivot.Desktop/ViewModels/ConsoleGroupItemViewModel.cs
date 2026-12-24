@@ -13,7 +13,7 @@ public sealed class ConsoleGroupItemViewModel : ConsoleItemViewModel
     private readonly Guid[] _channels;
     private readonly ChannelRuntime? _runtime;
 
-    internal ConsoleGroupItemViewModel(ControlGroup group, IReadOnlyList<TopologyNode> nodes,
+    internal ConsoleGroupItemViewModel(NodeGroup group, IReadOnlyList<TopologyNode> nodes,
         ILookup<Guid, Guid> channelsByNode, ChannelRuntime? runtime) : base(group.Id, group.Name,
             nodes.Count == 0 ? "无节点" : nodes.Any(node => channelsByNode.Contains(node.Id)) ? "未接入设备" : "无通道")
     {

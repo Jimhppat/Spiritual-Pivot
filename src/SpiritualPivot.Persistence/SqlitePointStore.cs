@@ -26,6 +26,7 @@ internal static class SqlitePointStore
             Presets TEXT NOT NULL DEFAULT '',
             Step INTEGER NOT NULL DEFAULT 1,
             Function TEXT NOT NULL DEFAULT 'None',
+            ZoneId TEXT NULL REFERENCES TemperatureZones(Id) DEFERRABLE INITIALLY DEFERRED,
             PRIMARY KEY(DeviceId, Area, Number),
             UNIQUE(DeviceId, Name),
             FOREIGN KEY(DeviceId) REFERENCES ConnectionDevices(Id) DEFERRABLE INITIALLY DEFERRED
@@ -33,8 +34,12 @@ internal static class SqlitePointStore
         """;
 
     // 早期的点表没有这些列，按默认值读取，再次保存时补上。
-    private static readonly (string Name, string Type, string Default)[] AddedColumns =
-        [("Scale", "TEXT", "'1'"), ("Presets", "TEXT", "''"), ("Step", "INTEGER", "1"), ("Function", "TEXT", "'None'")];
+    private static readonly (string Name, string Definition, string Default)[] AddedColumns =
+    [
+        ("Scale", "TEXT NOT NULL DEFAULT '1'", "'1'"), ("Presets", "TEXT NOT NULL DEFAULT ''", "''"),
+        ("Step", "INTEGER NOT NULL DEFAULT 1", "1"), ("Function", "TEXT NOT NULL DEFAULT 'None'", "'None'"),
+        ("ZoneId", "TEXT NULL REFERENCES TemperatureZones(Id) DEFERRABLE INITIALLY DEFERRED", "NULL")
+    ];
 
     public static IReadOnlyList<PlcPoint> Load(SqliteConnection connection, SqliteTransaction? transaction)
     {
@@ -48,7 +53,7 @@ internal static class SqlitePointStore
                 transaction: transaction);
             return LegacyPointBindings.Apply(connection, transaction, Array.AsReadOnly(rows.Select(row => new PlcPoint(
                 row.DeviceId, row.Area, row.Number, row.Name, Parse<PointType>(row, "数据类型", row.Type), row.CanWrite, row.Note,
-                ParseScale(row), row.Presets, row.Step, Parse<PointFunction>(row, "功能", row.Function))).ToArray()));
+                ParseScale(row), row.Presets, row.Step, Parse<PointFunction>(row, "功能", row.Function), row.ZoneId)).ToArray()));
         }
         catch (Exception ex) when (ex is DataException or SqliteException { SqliteErrorCode: 1 })
         {
@@ -59,19 +64,21 @@ internal static class SqlitePointStore
     public static void Replace(SqliteConnection connection, SqliteTransaction transaction, IReadOnlyList<PlcPoint> points)
     {
         LegacyPointBindings.Drop(connection, transaction);
+        // 点位引用温区，温区表要先存在。
+        SqliteGroupChannelStore.CreateGroupTables(connection, transaction);
         connection.Execute(CreateSql, transaction: transaction);
-        foreach (var (name, type, value) in AddedColumns.Where(column => !HasColumn(connection, transaction, column.Name)))
-            connection.Execute($"ALTER TABLE ConnectionPoints ADD COLUMN {name} {type} NOT NULL DEFAULT {value};", transaction: transaction);
+        foreach (var (name, definition, _) in AddedColumns.Where(column => !HasColumn(connection, transaction, column.Name)))
+            connection.Execute($"ALTER TABLE ConnectionPoints ADD COLUMN {name} {definition};", transaction: transaction);
         connection.Execute("DELETE FROM ConnectionPoints;", transaction: transaction);
         connection.Execute("""
-            INSERT INTO ConnectionPoints (DeviceId, Area, Number, Name, Position, Type, CanWrite, Note, Scale, Presets, Step, Function)
-            VALUES (@DeviceId, @Area, @Number, @Name, @Position, @Type, @CanWrite, @Note, @Scale, @Presets, @Step, @Function);
+            INSERT INTO ConnectionPoints (DeviceId, Area, Number, Name, Position, Type, CanWrite, Note, Scale, Presets, Step, Function, ZoneId)
+            VALUES (@DeviceId, @Area, @Number, @Name, @Position, @Type, @CanWrite, @Note, @Scale, @Presets, @Step, @Function, @ZoneId);
             """, points.Select((point, position) => new
         {
             point.DeviceId, point.Area, point.Number, point.Name, Position = position,
             Type = point.Type.ToString(), point.CanWrite, point.Note,
             Scale = point.Scale.ToString(CultureInfo.InvariantCulture), point.Presets, point.Step,
-            Function = point.Function.ToString()
+            Function = point.Function.ToString(), point.ZoneId
         }), transaction);
     }
 
@@ -100,5 +107,6 @@ internal static class SqlitePointStore
         public string Presets { get; init; } = string.Empty;
         public int Step { get; init; }
         public string Function { get; init; } = string.Empty;
+        public Guid? ZoneId { get; init; }
     }
 }

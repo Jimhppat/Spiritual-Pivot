@@ -17,7 +17,7 @@ internal sealed class PointSender(ConnectionPageViewModel connections)
         try { result = await connections.PointsFor(device).WriteAsync(device, point, command); }
         catch (InvalidOperationException ex)
         {
-            result = new(false, ex is ObjectDisposedException ? "没有下发，总线已断开。" : ex.Message, [], []);
+            result = new(false, ex.Message, [], []);
         }
 
         AppLog.For("连接").Write(result.IsConfirmed ? LogEventLevel.Information : LogEventLevel.Warning,

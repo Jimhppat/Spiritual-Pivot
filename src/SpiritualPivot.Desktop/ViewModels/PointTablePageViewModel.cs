@@ -136,7 +136,7 @@ public sealed class PointTablePageViewModel : INotifyPropertyChanged
     internal void Save(PlcPoint? current, PointRow row, PlcPoint? before = null)
     {
         var (editor, device) = Context();
-        var point = PointTable.ParseOne(device.Device.Id, row, device.Areas);
+        var point = PointTable.ParseOne(device.Device.Id, row, device.Areas) with { ZoneId = current?.ZoneId };
         if (current is null) editor.AddPoint(point, before);
         else editor.UpdatePoint(current, point);
         Edited(point, null);
@@ -247,7 +247,7 @@ public sealed class PointTablePageViewModel : INotifyPropertyChanged
             });
         }
         // 总线断开、切换项目或仿真都会走到这里。
-        catch (InvalidOperationException ex) { reason = ex is ObjectDisposedException ? "总线已断开，读取已停止" : ex.Message; }
+        catch (InvalidOperationException ex) { reason = ex.Message; }
         finally
         {
             foreach (var item in Items) item.Value = null;
@@ -257,7 +257,7 @@ public sealed class PointTablePageViewModel : INotifyPropertyChanged
     }
 
     /// <summary>整表导入，有任何错误都不改动现有点位。</summary>
-    /// <param name="confirm">已有点位或要换型号时，用新型号和现有、新的、失去功能的数量询问。</param>
+    /// <param name="confirm">已有点位或要换型号时，用新型号和现有、新的、失去功能或温区的数量询问。</param>
     internal Task ImportAsync(string path, Func<string?, int, int, int, Task<bool>> confirm) => _topology.RunExclusiveAsync(async () =>
     {
         // 执行期间锁定整个项目，不会换到另一台 PLC。
@@ -269,7 +269,8 @@ public sealed class PointTablePageViewModel : INotifyPropertyChanged
             var rows = PointTableFile.Read(path);
             var result = PointImport.Check(device.Device, rows, drivers);
             // 厂家的表格没有功能列，已分配的功能要留下。
-            return rows.All(row => row.Function is null) ? result with { Points = PointFunctions.Keep(result.Points, device.Points) } : result;
+            if (rows.All(row => row.Function is null)) result = result with { Points = PointFunctions.Keep(result.Points, device.Points) };
+            return result with { Points = PointFunctions.KeepZones(result.Points, device.Points) };
         });
         var file = Path.GetFileName(path);
         if (errors.Count > 0)

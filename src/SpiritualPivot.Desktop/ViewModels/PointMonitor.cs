@@ -50,10 +50,17 @@ internal sealed class PointMonitor(ConnectionPageViewModel connections)
 
     private Task<string?> ReadAsync(DeviceDefinition device, IReadOnlyList<PointItem> items, CancellationToken cancellationToken)
     {
-        var access = connections.PointsFor(device);
-        var rows = items.ToDictionary(item => item.Point);
         _items = items;
-        return access.ReadAsync(device, [.. rows.Keys], samples =>
+        return ReadAsync(connections, device, items, () => ReferenceEquals(_items, items), cancellationToken);
+    }
+
+    /// <summary>读一轮并更新显示的值。</summary>
+    /// <param name="isCurrent">返回 false 时提前结束本轮。</param>
+    internal static Task<string?> ReadAsync(ConnectionPageViewModel connections, DeviceDefinition device,
+        IReadOnlyList<PointItem> items, Func<bool> isCurrent, CancellationToken cancellationToken)
+    {
+        var rows = items.ToDictionary(item => item.Point);
+        return connections.PointsFor(device).ReadAsync(device, [.. rows.Keys], samples =>
         {
             Dispatcher.UIThread.Post(() =>
             {
@@ -64,7 +71,7 @@ internal sealed class PointMonitor(ConnectionPageViewModel connections)
                     if (rows[sample.Point] is var item && item.Point == sample.Point) item.Value = sample.Text;
                 }
             });
-            return ReferenceEquals(_items, items);
+            return isCurrent();
         }, cancellationToken);
     }
 }

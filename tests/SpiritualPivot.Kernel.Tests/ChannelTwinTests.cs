@@ -113,8 +113,8 @@ public sealed class ChannelTwinTests : IDisposable
         Assert.Empty(reopened.GetChannels());
         var editor = new TopologyEditor(reopened);
         var channel = editor.CreateChannel(product);
-        var group = editor.CreateControlGroup();
-        editor.AddToControlGroup(group.Id, [cabinet]);
+        var group = editor.CreateGroup(NodeGroupKind.Control);
+        editor.AddToGroup(NodeGroupKind.Control, group.Id, [cabinet]);
         editor.SetBarcodeCount(product, 3);
         editor.Save();
 
@@ -122,7 +122,7 @@ public sealed class ChannelTwinTests : IDisposable
         reopened.Save(reopened.SnapshotTree(), reopened.GetBarcodeDefaults(), reopened.GetControlGroups());
         reopened.RenameNode(cabinet, "柜体A");
         var after = new TopologyEditor(TopologyProject.Open(project.DatabaseFilePath));
-        Assert.Equal(group.Id, after.FindControlGroup(product)?.Id);
+        Assert.Equal(group.Id, after.FindGroup(NodeGroupKind.Control, product)?.Id);
         Assert.Equal(3, after.GetNode(product).BarcodeCount);
         Assert.Equal(channel, Assert.Single(after.GetChannels(product)));
         Assert.Empty(after.GetChannels(cabinet));

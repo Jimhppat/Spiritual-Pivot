@@ -11,14 +11,15 @@ namespace SpiritualPivot.Persistence;
 internal sealed record ProjectState(
     TopologyTree Tree,
     BarcodeDefaultProfile BarcodeDefaults,
-    IReadOnlyList<ControlGroup> ControlGroups,
+    IReadOnlyList<NodeGroup> ControlGroups,
+    IReadOnlyList<NodeGroup> TemperatureZones,
     IReadOnlyList<ChannelTwin> Channels,
     IReadOnlyList<BusDefinition> Buses,
     IReadOnlyList<DeviceDefinition> Devices,
     IReadOnlyList<PlcPoint> Points,
     long Version)
 {
-    public static ProjectState Create(TopologyTree tree) => new(tree, BarcodeDefaultProfile.Empty, [], [], [], [], [], Version: 1);
+    public static ProjectState Create(TopologyTree tree) => new(tree, BarcodeDefaultProfile.Empty, [], [], [], [], [], [], Version: 1);
 }
 
 /// <summary>项目快照、基线一致性与配置校验。</summary>
@@ -98,21 +99,24 @@ internal static class ProjectSnapshotValidator
     {
         using var connection = SqliteDatabase.OpenConnection(databaseFilePath, SqliteOpenMode.ReadOnly);
         var defaults = SqliteTopologyStore.LoadBarcodeDefaults(connection, null, tree.Root.Id);
-        var controlGroups = SqliteGroupChannelStore.LoadControlGroups(connection, null);
+        var controlGroups = SqliteGroupChannelStore.LoadGroups(connection, null, NodeGroupKind.Control);
+        var temperatureZones = SqliteGroupChannelStore.LoadGroups(connection, null, NodeGroupKind.TemperatureZone);
         var channels = SqliteGroupChannelStore.LoadChannels(connection, null);
         var buses = SqliteBusDeviceStore.LoadBuses(connection, null);
         var devices = SqliteBusDeviceStore.LoadDevices(connection, null);
         var points = SqlitePointStore.Load(connection, null);
         try
         {
-            ControlGroup.Validate(tree, controlGroups);
+            NodeGroup.Validate(tree, NodeGroupKind.Control, controlGroups);
+            NodeGroup.Validate(tree, NodeGroupKind.TemperatureZone, temperatureZones);
             ChannelTwin.Validate(tree, channels);
             DeviceDefinition.Validate(devices, buses);
             PlcPoint.Validate(points, devices);
+            PlcPoint.ValidateZones(points, temperatureZones);
         }
         catch (InvalidOperationException ex) { throw new InvalidDataException($"项目配置非法：{ex.Message}", ex); }
 
-        return new(tree, defaults, controlGroups, channels, buses, devices, points, version);
+        return new(tree, defaults, controlGroups, temperatureZones, channels, buses, devices, points, version);
     }
 
     private static void VerifyPersistedExtras(SqliteConnection connection, SqliteTransaction transaction, ProjectState expected)
@@ -120,9 +124,8 @@ internal static class ProjectSnapshotValidator
         if (SqliteTopologyStore.LoadBarcodeDefaults(connection, transaction, expected.Tree.Root.Id) != expected.BarcodeDefaults)
             throw new InvalidOperationException(
                 "当前项目实例状态已过期（磁盘上的条码默认值已被其他实例或进程修改），请先调用 Reload() 重新加载后再执行写入。");
-        if (!SqliteGroupChannelStore.LoadControlGroups(connection, transaction).SequenceEqual(expected.ControlGroups))
-            throw new InvalidOperationException(
-                "当前项目实例状态已过期（磁盘上的控制组已被其他实例或进程修改），请先调用 Reload() 重新加载后再执行写入。");
+        VerifyPersistedGroups(connection, transaction, NodeGroupKind.Control, expected.ControlGroups);
+        VerifyPersistedGroups(connection, transaction, NodeGroupKind.TemperatureZone, expected.TemperatureZones);
         if (!SqliteGroupChannelStore.LoadChannels(connection, transaction).SequenceEqual(expected.Channels))
             throw new InvalidOperationException("当前项目实例状态已过期，磁盘上的通道已发生修改，请重新加载项目后再保存。");
         if (!SqliteBusDeviceStore.LoadBuses(connection, transaction).SequenceEqual(expected.Buses))
@@ -131,6 +134,14 @@ internal static class ProjectSnapshotValidator
             throw new InvalidOperationException("当前项目实例状态已过期，磁盘上的总线模块已发生修改，请重新加载项目后再保存。");
         if (!SqlitePointStore.Load(connection, transaction).SequenceEqual(expected.Points))
             throw new InvalidOperationException("当前项目实例状态已过期，磁盘上的点位表已发生修改，请重新加载项目后再保存。");
+    }
+
+    private static void VerifyPersistedGroups(
+        SqliteConnection connection, SqliteTransaction transaction, NodeGroupKind kind, IReadOnlyList<NodeGroup> expected)
+    {
+        if (!SqliteGroupChannelStore.LoadGroups(connection, transaction, kind).SequenceEqual(expected))
+            throw new InvalidOperationException(
+                $"当前项目实例状态已过期（磁盘上的{NodeGroup.LabelOf(kind)}已被其他实例或进程修改），请先调用 Reload() 重新加载后再执行写入。");
     }
 
     private static bool HaveSameNodes(TopologyTree expected, TopologyTree actual)

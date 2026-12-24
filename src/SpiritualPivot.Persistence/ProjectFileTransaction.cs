@@ -24,7 +24,8 @@ internal static class ProjectFileTransaction
 
     internal sealed record WriteOverrides(
         BarcodeDefaultProfile? Defaults = null,
-        IReadOnlyList<ControlGroup>? Groups = null,
+        IReadOnlyList<NodeGroup>? ControlGroups = null,
+        IReadOnlyList<NodeGroup>? TemperatureZones = null,
         IReadOnlyList<ChannelTwin>? Channels = null,
         IReadOnlyList<BusDefinition>? Buses = null,
         IReadOnlyList<DeviceDefinition>? Devices = null,
@@ -90,9 +91,12 @@ internal static class ProjectFileTransaction
             var (candidate, changeResult, applyDb) = prepareChange(current.Tree, candidateDefaults);
             result = changeResult;
 
-            var (groups, channels) = ResolveDependentCollections(current, candidate, overrides);
-            var next = new ProjectState(candidate, candidateDefaults, groups, channels,
+            var next = new ProjectState(candidate, candidateDefaults,
+                ResolveGroups(NodeGroupKind.Control, current.ControlGroups, overrides?.ControlGroups, candidate),
+                ResolveGroups(NodeGroupKind.TemperatureZone, current.TemperatureZones, overrides?.TemperatureZones, candidate),
+                ResolveChannels(current.Channels, overrides?.Channels, candidate),
                 candidateBuses, candidateDevices, candidatePoints, current.Version + 1);
+            PlcPoint.ValidateZones(next.Points, next.TemperatureZones);
             ApplyDatabaseAndJsonChanges(ctx, current, next, applyDb, baselineJson);
 
             ctx.Transaction.Commit();
@@ -153,15 +157,22 @@ internal static class ProjectFileTransaction
         }
     }
 
-    private static (IReadOnlyList<ControlGroup> Groups, IReadOnlyList<ChannelTwin> Channels)
-        ResolveDependentCollections(ProjectState current, TopologyTree candidate, WriteOverrides? overrides)
+    private static IReadOnlyList<NodeGroup> ResolveGroups(
+        NodeGroupKind kind, IReadOnlyList<NodeGroup> current, IReadOnlyList<NodeGroup>? replacement, TopologyTree candidate)
     {
-        var groups = overrides?.Groups ?? ControlGroup.RemoveMissingMembers(current.ControlGroups, candidate);
-        var channels = overrides?.Channels ?? current.Channels;
-        if (overrides?.Channels is null && channels.Any(c => !candidate.TryGetNode(c.NodeId, out _)))
+        var groups = replacement ?? NodeGroup.RemoveMissingMembers(current, candidate);
+        NodeGroup.Validate(candidate, kind, groups);
+        return groups;
+    }
+
+    private static IReadOnlyList<ChannelTwin> ResolveChannels(
+        IReadOnlyList<ChannelTwin> current, IReadOnlyList<ChannelTwin>? replacement, TopologyTree candidate)
+    {
+        var channels = replacement ?? current;
+        if (replacement is null && channels.Any(c => !candidate.TryGetNode(c.NodeId, out _)))
             channels = Array.AsReadOnly(channels.Where(c => candidate.TryGetNode(c.NodeId, out _)).ToArray());
         ChannelTwin.Validate(candidate, channels);
-        return (groups, channels);
+        return channels;
     }
 
     private static void ApplyDatabaseAndJsonChanges(
@@ -176,6 +187,8 @@ internal static class ProjectFileTransaction
         }
 
         applyDb(ctx.Connection!, ctx.Transaction!);
+        SqliteGroupChannelStore.SyncGroups(ctx.Connection!, ctx.Transaction!, NodeGroupKind.Control, next.ControlGroups);
+        SqliteGroupChannelStore.SyncGroups(ctx.Connection!, ctx.Transaction!, NodeGroupKind.TemperatureZone, next.TemperatureZones);
         if (!next.Channels.SequenceEqual(current.Channels))
             SqliteGroupChannelStore.ReplaceChannels(ctx.Connection!, ctx.Transaction!, next.Channels);
         if (!next.Buses.SequenceEqual(current.Buses))
