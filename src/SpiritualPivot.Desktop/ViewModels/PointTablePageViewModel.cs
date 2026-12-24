@@ -148,6 +148,13 @@ public sealed class PointTablePageViewModel : INotifyPropertyChanged
             type == PointType.Bit ? "" : "1");
     }
 
+    /// <summary>删除选中点位会解除的绑定数量。</summary>
+    internal int LostBindings()
+    {
+        var (editor, device) = Context();
+        return editor.CountLostBindings(device.Device.Id, [.. device.Points.Except(Selection)]);
+    }
+
     internal void DeleteSelected()
     {
         var (editor, device) = Context();
@@ -163,7 +170,12 @@ public sealed class PointTablePageViewModel : INotifyPropertyChanged
         if (IsBusy || !item.CanScale || !PointTable.TryParseScale(text, out var scale) || scale == item.Point.Scale) return;
         var (editor, device) = Context();
         var point = item.Point with { Scale = scale };
-        editor.UpdatePoint(item.Point, point);
+        try { editor.UpdatePoint(item.Point, point); }
+        catch (InvalidOperationException ex)
+        {
+            Report(ex.Message, []);
+            return;
+        }
         item.Point = point;
         device.Points = editor.GetPoints(device.Device.Id);
         _topology.NotifyEdited();
@@ -224,8 +236,8 @@ public sealed class PointTablePageViewModel : INotifyPropertyChanged
     }
 
     /// <summary>整表导入，有任何错误都不改动现有点位。</summary>
-    /// <param name="confirm">已有点位时，用现有和新的数量询问是否替换。</param>
-    internal Task ImportAsync(string path, Func<int, int, Task<bool>> confirm) => _topology.RunExclusiveAsync(async () =>
+    /// <param name="confirm">已有点位时，用现有、新的和解除绑定的数量询问。</param>
+    internal Task ImportAsync(string path, Func<int, int, int, Task<bool>> confirm) => _topology.RunExclusiveAsync(async () =>
     {
         // 执行期间锁定整个项目，不会换到另一台 PLC。
         var (editor, device) = Context();
@@ -245,7 +257,7 @@ public sealed class PointTablePageViewModel : INotifyPropertyChanged
             return;
         }
 
-        if (device.Count > 0 && !await confirm(device.Count, points.Count)) return;
+        if (device.Count > 0 && !await confirm(device.Count, points.Count, editor.CountLostBindings(device.Device.Id, points))) return;
         editor.ReplacePoints(device.Device.Id, points);
         if (points.Count > 0 && !points.Any(InTable)) TableIndex = 1 - TableIndex;
         Edited(null, points.Count == 0 ? "已清空" : $"已导入 {points.Count} 个点位");

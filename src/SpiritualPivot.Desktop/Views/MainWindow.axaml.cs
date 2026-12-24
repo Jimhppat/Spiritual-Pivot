@@ -17,7 +17,7 @@ public partial class MainWindow : Window
     private readonly TopologyPageViewModel _topology = new();
     private readonly MonitorPageViewModel _monitor = new();
     private readonly ControlGroupPageViewModel _controlGroups;
-    private readonly ChannelBindingPageViewModel _channels;
+    private readonly NodeBindingPageViewModel _nodeBindings;
     private readonly ConnectionPageViewModel _connections;
     private readonly PointTablePageViewModel _points;
     private readonly BusPowerViewModel _power = new();
@@ -29,7 +29,7 @@ public partial class MainWindow : Window
 
     private MonitorPage? _monitorPage;
     private ControlGroupPage? _controlGroupPage;
-    private ChannelBindingPage? _channelPage;
+    private NodeBindingPage? _nodeBindingPage;
     private ConnectionPage? _connectionPage;
     private PointTablePage? _pointPage;
     private ScanPage? _scanPage;
@@ -45,7 +45,7 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         _controlGroups = new ControlGroupPageViewModel(_topology);
-        _channels = new ChannelBindingPageViewModel(_topology);
+        _nodeBindings = new NodeBindingPageViewModel(_topology);
         _connections = new ConnectionPageViewModel(_topology, new TransportFactory());
         _points = new PointTablePageViewModel(_topology, _connections);
         _connections.ServiceChanged += _power.Attach;
@@ -172,17 +172,17 @@ public partial class MainWindow : Window
 
     private void ShowTopology() => SwitchPage(Topology, "拓扑结构", TopologyButton, showTopologyStatus: true);
 
-    private void OnChannelClick(object? sender, RoutedEventArgs e)
+    private void OnNodeBindingClick(object? sender, RoutedEventArgs e)
     {
-        if (_channelPage is null)
+        if (_nodeBindingPage is null)
         {
-            _channelPage = new ChannelBindingPage { DataContext = _channels };
-            _channelPage.NavigateToTopologyRequested += (_, _) => ShowTopology();
-            _channelPage.SaveRequested += async (_, _) => { await Topology.TrySaveAsync(this); _channels.Reload(); };
+            _nodeBindingPage = new NodeBindingPage { DataContext = _nodeBindings };
+            _nodeBindingPage.NavigateToTopologyRequested += (_, _) => ShowTopology();
+            _nodeBindingPage.SaveRequested += async (_, _) => { await Topology.TrySaveAsync(this); _nodeBindings.Reload(); };
         }
 
-        _channels.Reload();
-        SwitchPage(_channelPage, "通道绑定", ChannelButton, showTopologyStatus: true);
+        _nodeBindings.Reload();
+        SwitchPage(_nodeBindingPage, "节点绑定", NodeBindingButton, showTopologyStatus: true);
     }
 
     private void OnConnectionClick(object? sender, RoutedEventArgs e) => ShowConnections();
@@ -264,7 +264,7 @@ public partial class MainWindow : Window
         MainContent.Content = page;
         CurrentPageTitle.Text = title;
         TopologyStatusText.IsVisible = showTopologyStatus;
-        Button[] navButtons = [MonitorButton, TopologyButton, ChannelButton, ConnectionButton,
+        Button[] navButtons = [MonitorButton, TopologyButton, NodeBindingButton, ConnectionButton,
             PointTableButton, ControlGroupButton, ScanButton, ConsoleButton, LogButton, BlackBoxButton];
         foreach (var button in navButtons) button.Classes.Set("current", ReferenceEquals(button, activeButton));
     }

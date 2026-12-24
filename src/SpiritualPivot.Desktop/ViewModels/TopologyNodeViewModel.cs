@@ -7,7 +7,7 @@ namespace SpiritualPivot.Desktop.ViewModels;
 public sealed class TopologyNodeViewModel(
     TopologyNode node, Func<Guid, IReadOnlyList<TopologyNode>> readChildren,
     TopologyNodeViewModel? parent = null, TopologyProfile? profile = null,
-    Func<Guid, int>? readChannelCount = null) : INotifyPropertyChanged
+    Func<Guid, int>? readChannelCount = null, Func<Guid, int>? readPointCount = null) : INotifyPropertyChanged
 {
     private TopologyProfile Profile { get; } = parent?.Profile ?? profile ?? TopologyProfile.Full;
     private ObservableCollection<TopologyNodeViewModel>? _children;
@@ -15,13 +15,14 @@ public sealed class TopologyNodeViewModel(
     public Guid Id => node.Id;
     internal TopologyNodeViewModel? Parent => parent;
     public int ChannelCount => readChannelCount?.Invoke(Id) ?? 0;
-    internal void RefreshChannelCount() => PropertyChanged?.Invoke(this, new(nameof(ChannelCount)));
+    public int PointCount => readPointCount?.Invoke(Id) ?? 0;
 
-    /// <summary>刷新已展开子树的通道计数。</summary>
-    internal void RefreshChannelCounts()
+    /// <summary>刷新已展开子树的通道和点位计数。</summary>
+    internal void RefreshCounts()
     {
-        RefreshChannelCount();
-        foreach (var child in _children ?? []) child.RefreshChannelCounts();
+        PropertyChanged?.Invoke(this, new(nameof(ChannelCount)));
+        PropertyChanged?.Invoke(this, new(nameof(PointCount)));
+        foreach (var child in _children ?? []) child.RefreshCounts();
     }
 
     public string Name => node.Name;
@@ -46,7 +47,7 @@ public sealed class TopologyNodeViewModel(
         _children ??= new(readChildren(Id).Select(CreateChild));
 
     private TopologyNodeViewModel CreateChild(TopologyNode child) =>
-        new(child, readChildren, this, readChannelCount: readChannelCount);
+        new(child, readChildren, this, readChannelCount: readChannelCount, readPointCount: readPointCount);
 
     internal void RefreshChildren()
     {

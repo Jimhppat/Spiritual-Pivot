@@ -4,14 +4,14 @@ using SpiritualPivot.Desktop.ViewModels;
 
 namespace SpiritualPivot.Desktop.Views;
 
-public partial class ChannelBindingPage : ContentPage
+public partial class NodeBindingPage : ContentPage
 {
     public event EventHandler? NavigateToTopologyRequested;
     public event EventHandler? SaveRequested;
 
-    public ChannelBindingPage() => InitializeComponent();
+    public NodeBindingPage() => InitializeComponent();
 
-    private ChannelBindingPageViewModel? ViewModel => DataContext as ChannelBindingPageViewModel;
+    private NodeBindingPageViewModel? ViewModel => DataContext as NodeBindingPageViewModel;
     private MainWindow? Owner => TopLevel.GetTopLevel(this) as MainWindow;
 
     private void OnChannelListSizeChanged(object? sender, SizeChangedEventArgs e) =>
@@ -42,12 +42,12 @@ public partial class ChannelBindingPage : ContentPage
 
     private async void OnDeleteClick(object? sender, RoutedEventArgs e)
     {
-        if (ViewModel is not { SelectedChannel: { } channel, SelectedNode: { } node } || Owner is not { } owner) return;
-        if (await ProjectDialog.ConfirmAsync(owner, "删除通道", $"{node.Path}\n\n确认删除通道“{channel.Name}”？", "删除"))
+        if (ViewModel is not { SelectedChannel: { } channel, SelectedNode: { } node } vm || Owner is not { } owner) return;
+        if (await ProjectDialog.ConfirmAsync(owner, "删除通道", $"{node.Path}\n\n确认删除通道“{channel.Name}”？{ProjectDialog.LostBindings(vm.CountBindings(channel))}", "删除"))
             Run("删除通道失败", vm => vm.DeleteChannel(channel));
     }
 
-    private void Run(string title, Action<ChannelBindingPageViewModel> action)
+    private void Run(string title, Action<NodeBindingPageViewModel> action)
     {
         if (ViewModel is not { IsBusy: false } vm) return;
         try

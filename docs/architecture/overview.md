@@ -42,7 +42,7 @@ flowchart LR
 | 物理拓扑、控制组与逻辑通道 | [docs/modules/topology.md](../modules/topology.md) | 最高六层可配拓扑（8 种组合）、控制组、逻辑通道、编辑器、SQLite/JSON 持久化与桌面端页面均已实现 |
 | 条码配置与深度优先扫码 | [docs/modules/scanning.md](../modules/scanning.md) | 0–64 条码配置、前序 DFS 扫码会话、按控制组扫码、实机/仿真分目录独立 SQLite 持久化与扫码页均已实现 |
 | 项目总线、模块与连接管理 | [docs/modules/connectivity.md](../modules/connectivity.md) | 串口/TCP 总线与模块持久化、从独立驱动库读取型号、PLC 点位表页（增删改查、Excel 导入导出、读取实际值与下发）、单会话独占管道、`PointProbe` 读取测试、扫描设备与控制栏 [开机、关机、指示灯与应答延迟](../modules/connectivity-ui.md) 已就绪；待真机联调 |
-| 硬件接入、运行层与仿真 | [docs/modules/device-access.md](../modules/device-access.md) | 内核通道契约、驱动接口、`BusWorker`、`ChannelRuntime`、12V/10Ω 虚拟仿真与控制台启停已实现；**通道↔模块绑定、多总线装配与真实驱动待实现** |
+| 硬件接入、运行层与仿真 | [docs/modules/device-access.md](../modules/device-access.md) | 内核通道契约、驱动接口、`BusWorker`、`ChannelRuntime`、12V/10Ω 虚拟仿真与控制台启停、通道与 PLC 点位的绑定配置已实现；**按绑定写入 PLC、多总线装配与真实驱动待实现** |
 | 产品监控与自适应看板 | [docs/modules/monitoring.md](../modules/monitoring.md) | 柜体胶囊滑块、按物理顺序展平的自适应看板已实现；产品格当前为“空闲”占位，**实时工况显示待接入** |
 | 日志与故障诊断 | [docs/modules/logging.md](../modules/logging.md) | Serilog 按天滚动落盘、内存最近 1000 条缓冲、`TraceBridge`、`BusStateLogger` 与日志页均已实现 |
 | 黑匣子引擎 | [docs/modules/blackbox.md](../modules/blackbox.md) | 内核模型与环形窗、`BlackBoxEngine`、按天 SQLite 存储、全业务采集适配、[回放查询与 JSON/CSV 导出前端接口](../modules/blackbox-ui.md) 与侧边栏查看页均已实现 |

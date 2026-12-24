@@ -223,6 +223,11 @@ public sealed class ConnectionPageViewModel : INotifyPropertyChanged, IAsyncDisp
         Reload(device.BusId, device.Id);
     }
 
+    /// <summary>删除模块或总线会解除的点位绑定数量。</summary>
+    internal int CountBindings(Guid deviceOrBusId) => _topology.Editor is not { } editor ? 0
+        : editor.GetDevices().Where(device => device.Id == deviceOrBusId || device.BusId == deviceOrBusId)
+            .Sum(device => editor.CountLostBindings(device.Id, []));
+
     internal void DeleteDevice(Guid id)
     {
         if (IsBusy || _topology.Editor is not { } editor) return;
