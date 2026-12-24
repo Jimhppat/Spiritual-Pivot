@@ -209,9 +209,12 @@ public partial class PointTablePage : ContentPage
         });
         if (files.Count == 0) return;
         using var file = files[0];
-        await ViewModel.ImportAsync(LocalPath(file), (current, next, lost) => ProjectDialog.ConfirmAsync(
-            owner, "替换点位表", (next == 0 ? $"表格中没有点位，确认清空现有的 {current} 个点位？"
-                : $"确认用“{file.Name}”替换现有点位？\n\n现有 {current} 个，替换后 {next} 个。") + ProjectDialog.LostBindings(lost), next == 0 ? "清空" : "替换"));
+        await ViewModel.ImportAsync(LocalPath(file), (model, current, next, lost) => ProjectDialog.ConfirmAsync(
+            owner, model is null ? "替换点位表" : "切换型号并导入", (model is not null
+                ? $"表格中的点位适用于“{model}”，与模块现在的型号不同。\n\n确认把型号改为“{model}”，并导入 {next} 个点位？" +
+                    (current == 0 ? "" : $"\n\n现有的 {current} 个点位会被替换。")
+                : next == 0 ? $"表格中没有点位，确认清空现有的 {current} 个点位？"
+                : $"确认用“{file.Name}”替换现有点位？\n\n现有 {current} 个，替换后 {next} 个。") + ProjectDialog.LostBindings(lost), model is not null ? "切换并导入" : next == 0 ? "清空" : "替换"));
     });
 
     private async void OnExportClick(object? sender, RoutedEventArgs e) => await RunAsync("导出点位表失败", async owner =>

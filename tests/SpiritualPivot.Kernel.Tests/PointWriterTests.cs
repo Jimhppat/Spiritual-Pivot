@@ -128,7 +128,7 @@ public sealed class PointWriterTests : IAsyncDisposable
     {
         await _service.ConnectAllAsync();
         _memory[500] = 1;
-        await Expect("拒绝了，没有执行", request => ModbusRtu.Seal([request[0], 0x86, 3]));
+        await Expect("没有执行。", request => ModbusRtu.Seal([request[0], 0x86, 3]));
         await Expect("已应答，但读回的是“110V”", request => request);
         await Expect("没有正常应答，读回的是“110V”，没有生效", _ => null);
         // 执行了但应答丢失，读回一致就算成功。

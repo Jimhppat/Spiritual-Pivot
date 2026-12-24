@@ -264,18 +264,19 @@ public sealed class PointTablePageViewModel : INotifyPropertyChanged
     }
 
     /// <summary>整表导入，有任何错误都不改动现有点位。</summary>
-    /// <param name="confirm">已有点位时，用现有、新的和解除绑定的数量询问。</param>
-    internal Task ImportAsync(string path, Func<int, int, int, Task<bool>> confirm) => _topology.RunExclusiveAsync(async () =>
+    /// <param name="confirm">已有点位或要换型号时，用新型号和现有、新的、解除绑定的数量询问。</param>
+    internal Task ImportAsync(string path, Func<string?, int, int, int, Task<bool>> confirm) => _topology.RunExclusiveAsync(async () =>
     {
         // 执行期间锁定整个项目，不会换到另一台 PLC。
         var (editor, device) = Context();
         Report(null, []);
-        var (points, errors) = await Task.Run(() => PointTable.Parse(device.Device.Id, PointTableFile.Read(path), device.Areas));
+        var drivers = _drivers();
+        var (points, errors, model) = await Task.Run(() => PointImport.Check(device.Device, PointTableFile.Read(path), drivers));
         var file = Path.GetFileName(path);
         if (errors.Count > 0)
         {
-            Report($"没有导入，{errors.Count} 行有错误", errors);
-            Record(BlackBoxSeverity.Warning, device, $"模块“{device.Name}”没有导入点位表“{file}”，{errors.Count} 行有错误");
+            Report($"没有导入，{errors.Count} 处有错误" + (model is null ? "" : $"。已按“{model.Name}”检查，改好后再导入"), errors);
+            Record(BlackBoxSeverity.Warning, device, $"模块“{device.Name}”没有导入点位表“{file}”，{errors.Count} 处有错误");
             return;
         }
 
@@ -285,11 +286,12 @@ public sealed class PointTablePageViewModel : INotifyPropertyChanged
             return;
         }
 
-        if (device.Count > 0 && !await confirm(device.Count, points.Count, editor.CountLostBindings(device.Device.Id, points))) return;
+        if ((device.Count > 0 || model is not null) && !await confirm(model?.Name, device.Count, points.Count, editor.CountLostBindings(device.Device.Id, points))) return;
         editor.ReplacePoints(device.Device.Id, points);
+        if (model is not null) editor.UpdateDevice(device.Device with { Model = model.Id });
         if (points.Count > 0 && !points.Any(InTable)) TableIndex = 1 - TableIndex;
-        Edited(null, points.Count == 0 ? "已清空" : $"已导入 {points.Count} 个点位");
-        Record(BlackBoxSeverity.Info, device, $"模块“{device.Name}”从“{file}”导入 {points.Count} 个点位");
+        Edited(null, points.Count == 0 ? "已清空" : $"已导入 {points.Count} 个点位{(model is null ? "" : $"，型号已改为“{model.Name}”")}");
+        Record(BlackBoxSeverity.Info, device, $"模块“{device.Name}”从“{file}”导入 {points.Count} 个点位{(model is null ? "" : $"，型号改为“{model.Name}”")}");
     });
 
     /// <summary>始终导出整张表，不受筛选影响。</summary>

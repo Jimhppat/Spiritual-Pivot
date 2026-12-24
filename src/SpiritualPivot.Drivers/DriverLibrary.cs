@@ -17,7 +17,7 @@ public sealed class DriverLibrary
     {
         _drivers = drivers.ToDictionary(driver => driver.Info.Id);
         Models = [.. _drivers.Values.Select(driver => driver.Info)
-            .Select(info => new DeviceModel(info.Id, info.Name, info.MaxAddress))];
+            .Select(info => new DeviceModel(info.Id, info.Name, info.MaxAddress, CanConfirm: info.CanConfirm))];
     }
 
     /// <summary>尚未加载时使用。</summary>

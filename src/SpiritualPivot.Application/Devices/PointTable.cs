@@ -98,9 +98,13 @@ public static class PointTable
     /// <summary>点位所在的点位区，写法不对或不存在时为空。</summary>
     public static PointArea? AreaOf(string? address, IReadOnlyList<PointArea> areas)
     {
-        var name = (address ?? "").Trim().ToUpperInvariant().TrimEnd("0123456789".ToCharArray());
+        var name = AreaNameOf(address);
         return areas.FirstOrDefault(area => area.Name == name);
     }
+
+    /// <summary>点位中编号之前的部分，如 D100 为 D。</summary>
+    public static string AreaNameOf(string? address) =>
+        (address ?? "").Trim().ToUpperInvariant().TrimEnd("0123456789".ToCharArray());
 
     /// <summary>点位不适用于这些点位区时返回原因。</summary>
     public static string? Misfit(PlcPoint point, IReadOnlyList<PointArea> areas)

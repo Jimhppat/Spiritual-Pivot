@@ -4,6 +4,7 @@ using Microsoft.Data.Sqlite;
 using SpiritualPivot.Application.Connections;
 using SpiritualPivot.Application.Devices;
 using SpiritualPivot.Application.Topology;
+using SpiritualPivot.Drivers;
 using SpiritualPivot.Persistence;
 using Xunit;
 
@@ -403,6 +404,35 @@ public sealed class PointTableTests : IDisposable
         var examples = PointTable.Parse(Plc, PointTableFile.Read(FilePath), areas);
         Assert.Empty(examples.Errors);
         Assert.Equal(["VW100", "VW104", "VW108"], examples.Points.Select(point => point.Address));
+    }
+
+    [Fact]
+    public void Import_PicksTheModelThatHasTheAreas_OnlyWhenTheCurrentOneDoesNot()
+    {
+        var plc = DeviceDefinition.CreateMany(Guid.CreateVersion7(), TestDevices.Easy302, "PLC", 1, 1)[0];
+        var switched = Check(plc, "VW100", "VW102");
+        Assert.Equal((TestDevices.Smart, 2), (switched.NewModel, switched.Points.Count));
+        Assert.All(switched.Points, point => Assert.Equal(2, point.Step));
+        // 换了型号仍有错误时，只报真正的错误。
+        var broken = Check(plc, "VW100", "VW100", "VW103");
+        Assert.Equal(TestDevices.Smart, broken.NewModel);
+        Assert.Collection(broken.Errors, error => Assert.Contains("VW100 重复", error), error => Assert.Contains("2 的倍数", error));
+
+        Assert.Null(Check(plc, "D1", "M2").NewModel);
+        Assert.Null(Check(plc with { Model = TestDevices.Smart.Id }, "VW100").NewModel);
+        // 没有型号同时支持时，按当前型号报错。
+        foreach (var rows in new string[][] { ["X1"], ["D1", "VW2"] })
+        {
+            var refused = Check(plc, rows);
+            Assert.Null(refused.NewModel);
+            Assert.Contains("当前型号支持的点位区为 D、M", Assert.Single(refused.Errors));
+        }
+
+        // 写错的点位不影响判断型号。
+        Assert.Equal(TestDevices.Smart, Check(plc, "VW100", "", "102").NewModel);
+
+        static PointImport Check(DeviceDefinition device, params string[] addresses) => PointImport.Check(device,
+            [.. addresses.Select((address, i) => new PointRow(i + 2, address, $"名称{i}", "16位整数", "读写", ""))], TestDevices.Drivers);
     }
 
     [Fact]

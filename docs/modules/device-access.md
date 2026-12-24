@@ -85,7 +85,7 @@ flowchart LR
 
 具体硬件的驱动放在独立的 DeviceLibrary 中，不进本仓库，也不引用本仓库。编写驱动按该库的 `docs/driver-spec.md`，每个驱动填写公共信息、类型表单和模块参数三张表单。本仓库这一侧：
 
-- `lib/DeviceLibrary` 存放驱动库的接口和加载器两个 DLL，保证克隆后可以直接编译。驱动库的接口有变化时，用 Release 编译结果覆盖这两个文件，并重新编译所有驱动和本程序。当前接口版本为 2.1.0，主版本不同的驱动会被拒绝加载。
+- `lib/DeviceLibrary` 存放驱动库的接口和加载器两个 DLL，保证克隆后可以直接编译。驱动库的接口有变化时，用 Release 编译结果覆盖这两个文件，并重新编译所有驱动和本程序。当前接口版本为 2.2.0，主版本不同的驱动会被拒绝加载。
 - `SpiritualPivot.Drivers` 是唯一引用它们的项目。[DriverLibrary](../../src/SpiritualPivot.Drivers/DriverLibrary.cs) 按目录加载驱动，把型号信息转成 `DeviceModel`，并把 `IBytePipe` 转成驱动库的通道。
 - 驱动目录在“设置”中选择，默认是程序所在目录下的 `drivers`。改目录后立即生效，不断开已打开的总线。目录不变、只更新了驱动文件时，需要重启程序。
 - 某个驱动加载失败时记日志并跳过，不影响其他驱动。
