@@ -14,7 +14,9 @@ public interface ITopologyProject
 
     BarcodeDefaultProfile GetBarcodeDefaults();
 
-    IReadOnlyList<ControlGroup> GetControlGroups();
+    IReadOnlyList<NodeGroup> GetControlGroups();
+
+    IReadOnlyList<NodeGroup> GetTemperatureZones();
 
     IReadOnlyList<ChannelTwin> GetChannels();
 
@@ -27,14 +29,15 @@ public interface ITopologyProject
     void Save(TopologyTree tree);
 
     /// <summary>
-    /// 保存拓扑、项目级条码默认值和控制组，三者一起提交。
+    /// 保存拓扑、条码默认值和控制组，其余配置保持不变。
     /// </summary>
-    void Save(TopologyTree tree, BarcodeDefaultProfile barcodeDefaults, IReadOnlyList<ControlGroup> controlGroups);
+    void Save(TopologyTree tree, BarcodeDefaultProfile barcodeDefaults, IReadOnlyList<NodeGroup> controlGroups);
 
     void Save(TopologyTree tree, BarcodeDefaultProfile barcodeDefaults,
-        IReadOnlyList<ControlGroup> controlGroups, IReadOnlyList<ChannelTwin> channels);
+        IReadOnlyList<NodeGroup> controlGroups, IReadOnlyList<ChannelTwin> channels);
 
     void Save(TopologyTree tree, BarcodeDefaultProfile barcodeDefaults,
-        IReadOnlyList<ControlGroup> controlGroups, IReadOnlyList<ChannelTwin> channels, IReadOnlyList<BusDefinition> buses,
-        IReadOnlyList<DeviceDefinition> devices, IReadOnlyList<PlcPoint> points);
+        IReadOnlyList<NodeGroup> controlGroups, IReadOnlyList<NodeGroup> temperatureZones,
+        IReadOnlyList<ChannelTwin> channels, IReadOnlyList<BusDefinition> buses, IReadOnlyList<DeviceDefinition> devices,
+        IReadOnlyList<PlcPoint> points);
 }

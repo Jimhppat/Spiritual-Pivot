@@ -32,7 +32,7 @@ public sealed class ControlGroupScanTests : IDisposable
     public void CreateForControlGroup_StartsFromEachSubtreeRootInPhysicalOrder()
     {
         var (tree, ids) = BuildTree();
-        var group = new ControlGroup(Guid.CreateVersion7(), "控制组01", [ids.Cabinet2Layer1, ids.Cabinet1]);
+        var group = new NodeGroup(NodeGroupKind.Control, Guid.CreateVersion7(), "控制组01", [ids.Cabinet2Layer1, ids.Cabinet1]);
 
         var session = ScanSession.CreateForControlGroup(tree, group);
 
@@ -54,18 +54,18 @@ public sealed class ControlGroupScanTests : IDisposable
         var (tree, ids) = BuildTree();
 
         Assert.Throws<InvalidOperationException>(() =>
-            ScanSession.CreateForControlGroup(tree, new ControlGroup(Guid.CreateVersion7(), "空组", [])));
+            ScanSession.CreateForControlGroup(tree, new NodeGroup(NodeGroupKind.Control, Guid.CreateVersion7(), "空组", [])));
         Assert.Throws<InvalidOperationException>(() =>
-            ScanSession.CreateForControlGroup(tree, new ControlGroup(Guid.CreateVersion7(), "无条码", [ids.Cabinet3])));
+            ScanSession.CreateForControlGroup(tree, new NodeGroup(NodeGroupKind.Control, Guid.CreateVersion7(), "无条码", [ids.Cabinet3])));
         Assert.Throws<InvalidOperationException>(() =>
-            ScanSession.CreateForControlGroup(tree, new ControlGroup(Guid.CreateVersion7(), "失效组", [Guid.CreateVersion7()])));
+            ScanSession.CreateForControlGroup(tree, new NodeGroup(NodeGroupKind.Control, Guid.CreateVersion7(), "失效组", [Guid.CreateVersion7()])));
     }
 
     [Fact]
     public void HasSameScanOrder_DetectsChangedBarcodeConfiguration()
     {
         var (tree, ids) = BuildTree();
-        var group = new ControlGroup(Guid.CreateVersion7(), "控制组01", [ids.Cabinet1]);
+        var group = new NodeGroup(NodeGroupKind.Control, Guid.CreateVersion7(), "控制组01", [ids.Cabinet1]);
         var session = ScanSession.CreateForControlGroup(tree, group);
 
         Assert.True(session.HasSameScanOrder(ScanSession.CreateForControlGroup(tree, group)));
@@ -79,8 +79,8 @@ public sealed class ControlGroupScanTests : IDisposable
     {
         var (tree, ids) = BuildTree();
         var projectDb = Path.Combine(_tempRoot, "项目.db");
-        var groupA = new ControlGroup(Guid.CreateVersion7(), "控制组01", [ids.Cabinet1]);
-        var groupB = new ControlGroup(Guid.CreateVersion7(), "控制组02", [ids.Cabinet2Layer1]);
+        var groupA = new NodeGroup(NodeGroupKind.Control, Guid.CreateVersion7(), "控制组01", [ids.Cabinet1]);
+        var groupB = new NodeGroup(NodeGroupKind.Control, Guid.CreateVersion7(), "控制组02", [ids.Cabinet2Layer1]);
         Assert.Null(SqliteScanSessionStore.FindLatestSessionFile(projectDb, groupA.Id));
 
         // 会话文件名是 UUID v7，按毫秒时间排序；间隔几毫秒保证先后顺序确定。
@@ -115,7 +115,7 @@ public sealed class ControlGroupScanTests : IDisposable
     {
         var (tree, ids) = BuildTree();
         var projectDb = Path.Combine(_tempRoot, "项目.db");
-        var group = new ControlGroup(Guid.CreateVersion7(), "控制组01", [ids.Cabinet1]);
+        var group = new NodeGroup(NodeGroupKind.Control, Guid.CreateVersion7(), "控制组01", [ids.Cabinet1]);
         using (SqliteScanSessionStore.Create(projectDb, ScanSession.CreateForControlGroup(tree, group))) { }
         Thread.Sleep(5);
 
@@ -129,7 +129,7 @@ public sealed class ControlGroupScanTests : IDisposable
     {
         var (tree, ids) = BuildTree();
         var projectDb = Path.Combine(_tempRoot, "项目.db");
-        var group = new ControlGroup(Guid.CreateVersion7(), "控制组01", [ids.Cabinet1]);
+        var group = new NodeGroup(NodeGroupKind.Control, Guid.CreateVersion7(), "控制组01", [ids.Cabinet1]);
         string CreateFile(bool simulated)
         {
             using var store = SqliteScanSessionStore.Create(projectDb, ScanSession.CreateForControlGroup(tree, group), simulated);

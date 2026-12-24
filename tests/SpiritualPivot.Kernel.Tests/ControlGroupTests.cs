@@ -33,115 +33,115 @@ public sealed class ControlGroupTests : IDisposable
     {
         var (_, editor, _) = CreateProject("分组命名");
 
-        var first = editor.CreateControlGroup();
-        var second = editor.CreateControlGroup();
+        var first = editor.CreateGroup(NodeGroupKind.Control);
+        var second = editor.CreateGroup(NodeGroupKind.Control);
         Assert.Equal("控制组01", first.Name);
         Assert.Equal("控制组02", second.Name);
         Assert.True(editor.HasChanges);
 
-        editor.DeleteControlGroup(first.Id);
-        Assert.Equal("控制组01", editor.CreateControlGroup().Name);
+        editor.DeleteGroup(NodeGroupKind.Control, first.Id);
+        Assert.Equal("控制组01", editor.CreateGroup(NodeGroupKind.Control).Name);
 
-        Assert.Throws<InvalidOperationException>(() => editor.RenameControlGroup(second.Id, " 控制组01 "));
-        Assert.Throws<ArgumentException>(() => editor.CreateControlGroup("  "));
-        editor.RenameControlGroup(second.Id, " 备用组 ");
-        Assert.Equal("备用组", editor.ControlGroups.Single(group => group.Id == second.Id).Name);
+        Assert.Throws<InvalidOperationException>(() => editor.RenameGroup(NodeGroupKind.Control, second.Id, " 控制组01 "));
+        Assert.Throws<ArgumentException>(() => editor.CreateGroup(NodeGroupKind.Control, "  "));
+        editor.RenameGroup(NodeGroupKind.Control, second.Id, " 备用组 ");
+        Assert.Equal("备用组", editor.GetGroups(NodeGroupKind.Control).Single(group => group.Id == second.Id).Name);
     }
 
     [Fact]
     public void AddToControlGroup_PacksWholeSubtree()
     {
         var (_, editor, cabinets) = CreateProject("整棵子树");
-        var group = editor.CreateControlGroup();
+        var group = editor.CreateGroup(NodeGroupKind.Control);
 
-        Assert.Equal(1, editor.AddToControlGroup(group.Id, [cabinets[0].Id]));
+        Assert.Equal(1, editor.AddToGroup(NodeGroupKind.Control, group.Id, [cabinets[0].Id]));
 
         var subtree = editor.EnumerateNodes(cabinets[0].Id).Select(static node => node.Id).ToArray();
-        Assert.Equal(subtree, editor.GetControlGroupNodes(group.Id).Select(static node => node.Id));
-        Assert.All(subtree, id => Assert.Equal(group.Id, editor.FindControlGroup(id)?.Id));
-        Assert.Null(editor.FindControlGroup(cabinets[1].Id));
-        Assert.Null(editor.FindControlGroup(editor.Root.Id));
-        Assert.Equal(cabinets[0].Id, Assert.Single(Assert.Single(editor.ControlGroups).MemberIds));
+        Assert.Equal(subtree, editor.GetGroupNodes(NodeGroupKind.Control, group.Id).Select(static node => node.Id));
+        Assert.All(subtree, id => Assert.Equal(group.Id, editor.FindGroup(NodeGroupKind.Control, id)?.Id));
+        Assert.Null(editor.FindGroup(NodeGroupKind.Control, cabinets[1].Id));
+        Assert.Null(editor.FindGroup(NodeGroupKind.Control, editor.Root.Id));
+        Assert.Equal(cabinets[0].Id, Assert.Single(Assert.Single(editor.GetGroups(NodeGroupKind.Control)).MemberIds));
     }
 
     [Fact]
     public void AddToControlGroup_NodeCoveredByOtherGroup_RejectsWholeBatch()
     {
         var (_, editor, cabinets) = CreateProject("分组冲突");
-        var groupA = editor.CreateControlGroup();
-        var groupB = editor.CreateControlGroup();
-        editor.AddToControlGroup(groupA.Id, [cabinets[0].Id]);
+        var groupA = editor.CreateGroup(NodeGroupKind.Control);
+        var groupB = editor.CreateGroup(NodeGroupKind.Control);
+        editor.AddToGroup(NodeGroupKind.Control, groupA.Id, [cabinets[0].Id]);
         var layer = editor.GetChildren(cabinets[0].Id)[0];
-        var before = editor.ControlGroups;
+        var before = editor.GetGroups(NodeGroupKind.Control);
 
         var error = Assert.Throws<InvalidOperationException>(() =>
-            editor.AddToControlGroup(groupB.Id, [cabinets[1].Id, layer.Id]));
+            editor.AddToGroup(NodeGroupKind.Control, groupB.Id, [cabinets[1].Id, layer.Id]));
 
         Assert.Contains("柜体01/层01", error.Message);
-        Assert.Equal(before, editor.ControlGroups);
-        Assert.Equal(0, editor.AddToControlGroup(groupA.Id, [layer.Id]));
+        Assert.Equal(before, editor.GetGroups(NodeGroupKind.Control));
+        Assert.Equal(0, editor.AddToGroup(NodeGroupKind.Control, groupA.Id, [layer.Id]));
     }
 
     [Fact]
     public void AddToControlGroup_MovesNodeAndAbsorbedMembersIntoTargetGroup()
     {
         var (_, editor, cabinets) = CreateProject("移入分组");
-        var groupA = editor.CreateControlGroup();
-        var groupB = editor.CreateControlGroup();
+        var groupA = editor.CreateGroup(NodeGroupKind.Control);
+        var groupB = editor.CreateGroup(NodeGroupKind.Control);
         var layer = editor.GetChildren(cabinets[0].Id)[1];
-        editor.AddToControlGroup(groupB.Id, [layer.Id, cabinets[1].Id]);
+        editor.AddToGroup(NodeGroupKind.Control, groupB.Id, [layer.Id, cabinets[1].Id]);
 
-        Assert.Equal(2, editor.AddToControlGroup(groupA.Id, [cabinets[0].Id, cabinets[1].Id]));
+        Assert.Equal(2, editor.AddToGroup(NodeGroupKind.Control, groupA.Id, [cabinets[0].Id, cabinets[1].Id]));
 
-        var groups = editor.ControlGroups;
+        var groups = editor.GetGroups(NodeGroupKind.Control);
         Assert.Empty(groups.Single(group => group.Id == groupB.Id).MemberIds);
         Assert.Equal(
             new[] { cabinets[0].Id, cabinets[1].Id }.Order(),
             groups.Single(group => group.Id == groupA.Id).MemberIds);
-        Assert.Equal(groupA.Id, editor.FindControlGroup(layer.Id)?.Id);
+        Assert.Equal(groupA.Id, editor.FindGroup(NodeGroupKind.Control, layer.Id)?.Id);
     }
 
     [Fact]
     public void AddToControlGroup_RejectsProjectRootAndUnknownTargets()
     {
         var (_, editor, cabinets) = CreateProject("非法目标");
-        var group = editor.CreateControlGroup();
+        var group = editor.CreateGroup(NodeGroupKind.Control);
 
-        Assert.Throws<ArgumentException>(() => editor.AddToControlGroup(group.Id, [editor.Root.Id]));
-        Assert.Throws<KeyNotFoundException>(() => editor.AddToControlGroup(Guid.CreateVersion7(), [cabinets[0].Id]));
-        Assert.Throws<KeyNotFoundException>(() => editor.AddToControlGroup(group.Id, [Guid.CreateVersion7()]));
-        Assert.Empty(Assert.Single(editor.ControlGroups).MemberIds);
+        Assert.Throws<ArgumentException>(() => editor.AddToGroup(NodeGroupKind.Control, group.Id, [editor.Root.Id]));
+        Assert.Throws<KeyNotFoundException>(() => editor.AddToGroup(NodeGroupKind.Control, Guid.CreateVersion7(), [cabinets[0].Id]));
+        Assert.Throws<KeyNotFoundException>(() => editor.AddToGroup(NodeGroupKind.Control, group.Id, [Guid.CreateVersion7()]));
+        Assert.Empty(Assert.Single(editor.GetGroups(NodeGroupKind.Control)).MemberIds);
     }
 
     [Fact]
     public void RemoveFromControlGroup_OnlyDirectMembersCanBeRemoved()
     {
         var (_, editor, cabinets) = CreateProject("移出分组");
-        var group = editor.CreateControlGroup();
-        editor.AddToControlGroup(group.Id, [cabinets[0].Id]);
+        var group = editor.CreateGroup(NodeGroupKind.Control);
+        editor.AddToGroup(NodeGroupKind.Control, group.Id, [cabinets[0].Id]);
         var layer = editor.GetChildren(cabinets[0].Id)[0];
 
-        Assert.Throws<InvalidOperationException>(() => editor.RemoveFromControlGroup([layer.Id]));
-        Assert.Equal(0, editor.RemoveFromControlGroup([cabinets[1].Id]));
-        Assert.Equal(1, editor.RemoveFromControlGroup([layer.Id, cabinets[0].Id]));
-        Assert.Null(editor.FindControlGroup(layer.Id));
+        Assert.Throws<InvalidOperationException>(() => editor.RemoveFromGroup(NodeGroupKind.Control, [layer.Id]));
+        Assert.Equal(0, editor.RemoveFromGroup(NodeGroupKind.Control, [cabinets[1].Id]));
+        Assert.Equal(1, editor.RemoveFromGroup(NodeGroupKind.Control, [layer.Id, cabinets[0].Id]));
+        Assert.Null(editor.FindGroup(NodeGroupKind.Control, layer.Id));
 
-        editor.AddToControlGroup(group.Id, [cabinets[1].Id]);
-        editor.DeleteControlGroup(group.Id);
-        Assert.Empty(editor.ControlGroups);
-        Assert.Null(editor.FindControlGroup(cabinets[1].Id));
+        editor.AddToGroup(NodeGroupKind.Control, group.Id, [cabinets[1].Id]);
+        editor.DeleteGroup(NodeGroupKind.Control, group.Id);
+        Assert.Empty(editor.GetGroups(NodeGroupKind.Control));
+        Assert.Null(editor.FindGroup(NodeGroupKind.Control, cabinets[1].Id));
     }
 
     [Fact]
     public void SetChildCount_RemovingGroupedNodes_PrunesMembersButKeepsGroup()
     {
         var (project, editor, cabinets) = CreateProject("缩减拓扑");
-        var group = editor.CreateControlGroup();
-        editor.AddToControlGroup(group.Id, [cabinets[1].Id]);
+        var group = editor.CreateGroup(NodeGroupKind.Control);
+        editor.AddToGroup(NodeGroupKind.Control, group.Id, [cabinets[1].Id]);
 
         editor.SetChildCount(editor.Root.Id, 1);
 
-        Assert.Empty(Assert.Single(editor.ControlGroups).MemberIds);
+        Assert.Empty(Assert.Single(editor.GetGroups(NodeGroupKind.Control)).MemberIds);
         editor.Save();
         Assert.Empty(Assert.Single(TopologyProject.Open(project.DatabaseFilePath).GetControlGroups()).MemberIds);
     }
@@ -151,19 +151,19 @@ public sealed class ControlGroupTests : IDisposable
     {
         var (project, editor, cabinets) = CreateProject("分组保存");
         var layers = editor.GetChildren(cabinets[1].Id);
-        var groupA = editor.CreateControlGroup();
-        var groupB = editor.CreateControlGroup("备用组");
-        editor.AddToControlGroup(groupA.Id, [cabinets[0].Id, layers[0].Id]);
-        editor.AddToControlGroup(groupB.Id, [layers[1].Id]);
-        var expected = editor.ControlGroups;
+        var groupA = editor.CreateGroup(NodeGroupKind.Control);
+        var groupB = editor.CreateGroup(NodeGroupKind.Control, "备用组");
+        editor.AddToGroup(NodeGroupKind.Control, groupA.Id, [cabinets[0].Id, layers[0].Id]);
+        editor.AddToGroup(NodeGroupKind.Control, groupB.Id, [layers[1].Id]);
+        var expected = editor.GetGroups(NodeGroupKind.Control);
         editor.Save();
 
         var reopened = TopologyProject.Open(project.DatabaseFilePath);
         Assert.Equal(expected, reopened.GetControlGroups());
 
         var reopenedEditor = new TopologyEditor(reopened);
-        Assert.Equal(groupB.Id, reopenedEditor.FindControlGroup(layers[1].Id)?.Id);
-        Assert.Equal(groupA.Id, reopenedEditor.FindControlGroup(reopenedEditor.GetChildren(cabinets[0].Id)[0].Id)?.Id);
+        Assert.Equal(groupB.Id, reopenedEditor.FindGroup(NodeGroupKind.Control, layers[1].Id)?.Id);
+        Assert.Equal(groupA.Id, reopenedEditor.FindGroup(NodeGroupKind.Control, reopenedEditor.GetChildren(cabinets[0].Id)[0].Id)?.Id);
     }
 
     [Fact]
@@ -179,19 +179,19 @@ public sealed class ControlGroupTests : IDisposable
         Assert.Empty(reopened.GetControlGroups());
 
         var editor = new TopologyEditor(reopened);
-        var group = editor.CreateControlGroup();
-        editor.AddToControlGroup(group.Id, [cabinets[0].Id]);
+        var group = editor.CreateGroup(NodeGroupKind.Control);
+        editor.AddToGroup(NodeGroupKind.Control, group.Id, [cabinets[0].Id]);
         editor.Save();
 
-        Assert.Equal(editor.ControlGroups, TopologyProject.Open(project.DatabaseFilePath).GetControlGroups());
+        Assert.Equal(editor.GetGroups(NodeGroupKind.Control), TopologyProject.Open(project.DatabaseFilePath).GetControlGroups());
     }
 
     [Fact]
     public void RemoveNode_DropsGroupMembershipInMemoryAndOnDisk()
     {
         var (project, editor, cabinets) = CreateProject("删除节点");
-        var group = editor.CreateControlGroup();
-        editor.AddToControlGroup(group.Id, [cabinets[1].Id]);
+        var group = editor.CreateGroup(NodeGroupKind.Control);
+        editor.AddToGroup(NodeGroupKind.Control, group.Id, [cabinets[1].Id]);
         editor.Save();
 
         project.RemoveNode(cabinets[1].Id);
@@ -206,7 +206,7 @@ public sealed class ControlGroupTests : IDisposable
     public void Write_WhenControlGroupsChangedExternally_IsRejectedAsStale()
     {
         var (project, editor, cabinets) = CreateProject("外部修改");
-        editor.CreateControlGroup();
+        editor.CreateGroup(NodeGroupKind.Control);
         editor.Save();
 
         using (var connection = OpenRawConnection(project.DatabaseFilePath))
@@ -221,9 +221,9 @@ public sealed class ControlGroupTests : IDisposable
     public void Database_RejectsSecondDirectGroup_AndOpenRejectsOverlappingMembers()
     {
         var (project, editor, cabinets) = CreateProject("重叠数据");
-        var groupA = editor.CreateControlGroup();
-        var groupB = editor.CreateControlGroup();
-        editor.AddToControlGroup(groupA.Id, [cabinets[0].Id]);
+        var groupA = editor.CreateGroup(NodeGroupKind.Control);
+        var groupB = editor.CreateGroup(NodeGroupKind.Control);
+        editor.AddToGroup(NodeGroupKind.Control, groupA.Id, [cabinets[0].Id]);
         var layerId = editor.GetChildren(cabinets[0].Id)[0].Id;
         editor.Save();
 

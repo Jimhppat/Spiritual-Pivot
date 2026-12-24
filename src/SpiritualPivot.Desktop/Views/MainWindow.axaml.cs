@@ -8,6 +8,7 @@ using SpiritualPivot.Desktop.Logging;
 using SpiritualPivot.Desktop.ViewModels;
 using SpiritualPivot.Drivers;
 using SpiritualPivot.Kernel.BlackBox;
+using SpiritualPivot.Kernel.Topology;
 using SpiritualPivot.Persistence;
 
 namespace SpiritualPivot.Desktop.Views;
@@ -16,7 +17,8 @@ public partial class MainWindow : Window
 {
     private readonly TopologyPageViewModel _topology = new();
     private readonly MonitorPageViewModel _monitor = new();
-    private readonly ControlGroupPageViewModel _controlGroups;
+    private readonly NodeGroupPageViewModel _controlGroups;
+    private readonly NodeGroupPageViewModel _temperatureZones;
     private readonly NodeBindingPageViewModel _nodeBindings;
     private readonly ConnectionPageViewModel _connections;
     private readonly PointTablePageViewModel _points;
@@ -29,7 +31,8 @@ public partial class MainWindow : Window
     private readonly StartupSettings _settings = StartupSettings.ForCurrentUser();
 
     private MonitorPage? _monitorPage;
-    private ControlGroupPage? _controlGroupPage;
+    private NodeGroupPage? _controlGroupPage;
+    private NodeGroupPage? _temperatureZonePage;
     private NodeBindingPage? _nodeBindingPage;
     private ConnectionPage? _connectionPage;
     private PointTablePage? _pointPage;
@@ -46,7 +49,8 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
-        _controlGroups = new ControlGroupPageViewModel(_topology);
+        _controlGroups = new NodeGroupPageViewModel(_topology, NodeGroupKind.Control, "分组");
+        _temperatureZones = new NodeGroupPageViewModel(_topology, NodeGroupKind.TemperatureZone, "温区");
         _nodeBindings = new NodeBindingPageViewModel(_topology);
         _connections = new ConnectionPageViewModel(_topology, new TransportFactory());
         _points = new PointTablePageViewModel(_topology, _connections);
@@ -219,17 +223,22 @@ public partial class MainWindow : Window
 
     private void OnControlGroupClick(object? sender, RoutedEventArgs e) => ShowControlGroups();
 
-    private void ShowControlGroups()
+    private void ShowControlGroups() => ShowGroups(ref _controlGroupPage, _controlGroups, "控制分组", ControlGroupButton);
+
+    private void OnTemperatureZoneClick(object? sender, RoutedEventArgs e) =>
+        ShowGroups(ref _temperatureZonePage, _temperatureZones, "温区设定", TemperatureZoneButton);
+
+    private void ShowGroups(ref NodeGroupPage? page, NodeGroupPageViewModel groups, string title, Button button)
     {
-        if (_controlGroupPage is null)
+        if (page is null)
         {
-            _controlGroupPage = new ControlGroupPage { DataContext = _controlGroups };
-            _controlGroupPage.NavigateToTopologyRequested += (_, _) => ShowTopology();
-            _controlGroupPage.SaveRequested += async (_, _) => { await Topology.TrySaveAsync(this); _controlGroups.Reload(); };
+            page = new NodeGroupPage { DataContext = groups };
+            page.NavigateToTopologyRequested += (_, _) => ShowTopology();
+            page.SaveRequested += async (_, _) => { await Topology.TrySaveAsync(this); groups.Reload(); };
         }
 
-        _controlGroups.Reload();
-        SwitchPage(_controlGroupPage, "控制分组", ControlGroupButton, showTopologyStatus: true);
+        groups.Reload();
+        SwitchPage(page, title, button, showTopologyStatus: true);
     }
 
     private void OnRecipeClick(object? sender, RoutedEventArgs e)
@@ -276,7 +285,7 @@ public partial class MainWindow : Window
         CurrentPageTitle.Text = title;
         TopologyStatusText.IsVisible = showTopologyStatus;
         Button[] navButtons = [MonitorButton, TopologyButton, NodeBindingButton, ConnectionButton,
-            PointTableButton, ControlGroupButton, RecipeButton, ScanButton, ConsoleButton, LogButton, BlackBoxButton];
+            PointTableButton, ControlGroupButton, TemperatureZoneButton, RecipeButton, ScanButton, ConsoleButton, LogButton, BlackBoxButton];
         foreach (var button in navButtons) button.Classes.Set("current", ReferenceEquals(button, activeButton));
     }
 

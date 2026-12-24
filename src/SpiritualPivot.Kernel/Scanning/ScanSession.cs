@@ -83,11 +83,11 @@ public sealed class ScanSession
     }
 
     /// <summary>按控制组子树物理顺序创建会话。</summary>
-    public static ScanSession CreateForControlGroup(TopologyTree tree, ControlGroup group)
+    public static ScanSession CreateForControlGroup(TopologyTree tree, NodeGroup group)
     {
         ArgumentNullException.ThrowIfNull(tree);
         ArgumentNullException.ThrowIfNull(group);
-        ControlGroup.Validate(tree, [group]);
+        NodeGroup.Validate(tree, NodeGroupKind.Control, [group]);
 
         var roots = group.GetRootIds(tree);
         if (roots.Count == 0)

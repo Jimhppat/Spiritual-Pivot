@@ -83,7 +83,8 @@ public sealed class TopologyProject : ITopologyProject
 
     public TopologyNode GetNode(Guid nodeId) => CurrentTree.GetNode(nodeId);
     public BarcodeDefaultProfile GetBarcodeDefaults() => Volatile.Read(ref _state).BarcodeDefaults;
-    public IReadOnlyList<ControlGroup> GetControlGroups() => Volatile.Read(ref _state).ControlGroups;
+    public IReadOnlyList<NodeGroup> GetControlGroups() => Volatile.Read(ref _state).ControlGroups;
+    public IReadOnlyList<NodeGroup> GetTemperatureZones() => Volatile.Read(ref _state).TemperatureZones;
     public IReadOnlyList<ChannelTwin> GetChannels() => Volatile.Read(ref _state).Channels;
     public IReadOnlyList<BusDefinition> GetBuses() => Volatile.Read(ref _state).Buses;
     public IReadOnlyList<DeviceDefinition> GetDevices() => Volatile.Read(ref _state).Devices;
@@ -141,28 +142,31 @@ public sealed class TopologyProject : ITopologyProject
     {
         ArgumentNullException.ThrowIfNull(tree);
         var state = Volatile.Read(ref _state);
-        Save(tree, state.BarcodeDefaults, ControlGroup.RemoveMissingMembers(state.ControlGroups, tree));
+        Save(tree, state.BarcodeDefaults, NodeGroup.RemoveMissingMembers(state.ControlGroups, tree));
     }
 
-    public void Save(TopologyTree tree, BarcodeDefaultProfile barcodeDefaults, IReadOnlyList<ControlGroup> controlGroups) =>
-        SaveCore(tree, barcodeDefaults, controlGroups, null);
+    public void Save(TopologyTree tree, BarcodeDefaultProfile barcodeDefaults, IReadOnlyList<NodeGroup> controlGroups) =>
+        SaveCore(tree, barcodeDefaults, controlGroups, null, null);
 
     public void Save(TopologyTree tree, BarcodeDefaultProfile barcodeDefaults,
-        IReadOnlyList<ControlGroup> controlGroups, IReadOnlyList<ChannelTwin> channels)
+        IReadOnlyList<NodeGroup> controlGroups, IReadOnlyList<ChannelTwin> channels)
     {
         ArgumentNullException.ThrowIfNull(channels);
-        SaveCore(tree, barcodeDefaults, controlGroups, Array.AsReadOnly(channels.ToArray()));
+        SaveCore(tree, barcodeDefaults, controlGroups, null, Array.AsReadOnly(channels.ToArray()));
     }
 
     public void Save(TopologyTree tree, BarcodeDefaultProfile barcodeDefaults,
-        IReadOnlyList<ControlGroup> controlGroups, IReadOnlyList<ChannelTwin> channels,
-        IReadOnlyList<BusDefinition> buses, IReadOnlyList<DeviceDefinition> devices, IReadOnlyList<PlcPoint> points)
+        IReadOnlyList<NodeGroup> controlGroups, IReadOnlyList<NodeGroup> temperatureZones,
+        IReadOnlyList<ChannelTwin> channels, IReadOnlyList<BusDefinition> buses, IReadOnlyList<DeviceDefinition> devices,
+        IReadOnlyList<PlcPoint> points)
     {
+        ArgumentNullException.ThrowIfNull(temperatureZones);
         ArgumentNullException.ThrowIfNull(channels);
         ArgumentNullException.ThrowIfNull(buses);
         ArgumentNullException.ThrowIfNull(devices);
         ArgumentNullException.ThrowIfNull(points);
-        SaveCore(tree, barcodeDefaults, controlGroups, Array.AsReadOnly(channels.ToArray()),
+        SaveCore(tree, barcodeDefaults, controlGroups, Array.AsReadOnly(temperatureZones.ToArray()),
+            Array.AsReadOnly(channels.ToArray()),
             Array.AsReadOnly(buses.ToArray()), Array.AsReadOnly(devices.ToArray()), Array.AsReadOnly(points.ToArray()));
     }
 
@@ -194,7 +198,7 @@ public sealed class TopologyProject : ITopologyProject
     }
 
     private void SaveCore(TopologyTree tree, BarcodeDefaultProfile barcodeDefaults,
-        IReadOnlyList<ControlGroup> controlGroups, IReadOnlyList<ChannelTwin>? channels,
+        IReadOnlyList<NodeGroup> controlGroups, IReadOnlyList<NodeGroup>? temperatureZones, IReadOnlyList<ChannelTwin>? channels,
         IReadOnlyList<BusDefinition>? buses = null, IReadOnlyList<DeviceDefinition>? devices = null,
         IReadOnlyList<PlcPoint>? points = null)
     {
@@ -212,15 +216,13 @@ public sealed class TopologyProject : ITopologyProject
             {
                 var candidate = tree.Clone();
                 ProjectSnapshotValidator.ValidateImmutableAttributes(currentTree, candidate);
-                ControlGroup.Validate(candidate, groups);
                 return (candidate, true, (conn, tx) =>
                 {
                     SqliteTopologyStore.ReplaceAllNodes(conn, tx, candidate);
                     SqliteTopologyStore.UpsertBarcodeDefaults(conn, tx, candidate.Root.Id, barcodeDefaults);
-                    SqliteGroupChannelStore.ReplaceControlGroups(conn, tx, groups);
                 });
             },
-            new ProjectFileTransaction.WriteOverrides(barcodeDefaults, groups, channels, buses, devices, points));
+            new ProjectFileTransaction.WriteOverrides(barcodeDefaults, groups, temperatureZones, channels, buses, devices, points));
     }
 
     private void ValidateSnapshotOriginAndVersion(ProjectState currentState, TopologyTree tree)

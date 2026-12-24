@@ -123,8 +123,8 @@ public sealed class TopologyProfileTests : IDisposable
         var project = TopologyProject.Create(_directory.FullName, "监控与续扫", plan);
         var editor = new TopologyEditor(project);
         var cabinets = editor.GetChildren(editor.Root.Id);
-        var group = editor.CreateControlGroup();
-        editor.AddToControlGroup(group.Id, cabinets.Reverse().Select(n => n.Id));
+        var group = editor.CreateGroup(NodeGroupKind.Control);
+        editor.AddToGroup(NodeGroupKind.Control, group.Id, cabinets.Reverse().Select(n => n.Id));
         var products = editor.EnumerateNodes(editor.Root.Id).Where(n => n.Type == NodeType.ProductPosition).ToArray();
         editor.SetBarcodeCount(products.Select(n => n.Id), 2);
         editor.Save();

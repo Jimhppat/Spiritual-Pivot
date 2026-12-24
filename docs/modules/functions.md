@@ -2,7 +2,7 @@
 
 | 项 | 内容 |
 |---|---|
-| 状态 | 启停已接到点位表和控制台；定时重复写的开关已完成，还没有使用 |
+| 状态 | 启停已接到点位表和控制台；温区设定可在点位表分配，还没有接到界面；定时重复写的开关已完成，还没有使用 |
 | 日期 | 2026-12-24 |
 | 涉及工程 | `Functions` |
 
@@ -78,8 +78,16 @@
 
 控制台怎么显示见 [硬件接入](device-access.md)。
 
-## 5. 验证
+## 5. 温区设定（`ZoneTemperature`）
+
+把实际温度写入功能为“温区设定”的点位。一个对象对应一个点位，还没有和[温区](topology.md)关联。
+
+- `SetAsync` 按倍数换算后写一次并读回核对，不自动重发，也不保存设定值。例如倍数 0.1，设定 85 写入 850。
+- 倍数表示不了的温度直接拒绝，不取近似值。例如倍数 10 时不能设定 85。
+- 范围只检查数据类型能存的大小。允许的最高温度和超温保护由 PLC 程序负责。
+
+## 6. 验证
 
 ```powershell
-dotnet test tests/SpiritualPivot.Kernel.Tests/SpiritualPivot.Kernel.Tests.csproj --filter "FullyQualifiedName~FunctionBoundaryTests|FullyQualifiedName~SwitchTests|FullyQualifiedName~StartStopTests|FullyQualifiedName~PointFunctionTests|FullyQualifiedName~PointWriterTests"
+dotnet test tests/SpiritualPivot.Kernel.Tests/SpiritualPivot.Kernel.Tests.csproj --filter "FullyQualifiedName~FunctionBoundaryTests|FullyQualifiedName~SwitchTests|FullyQualifiedName~StartStopTests|FullyQualifiedName~ZoneTemperatureTests|FullyQualifiedName~PointFunctionTests|FullyQualifiedName~PointWriterTests"
 ```

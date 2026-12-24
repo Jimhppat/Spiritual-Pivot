@@ -263,6 +263,14 @@
                 <TextBlock Text="控制分组" VerticalAlignment="Center" />
               </StackPanel>
             </Button>
+            <Button x:Name="TemperatureZoneButton" Classes="drawerItem"
+                    AutomationProperties.Name="温区设定" Click="OnTemperatureZoneClick">
+              <StackPanel Orientation="Horizontal" Spacing="12">
+                <mi:MaterialIcon Kind="ThermometerLines" Width="20" Height="20"
+                                 Foreground="{Binding $parent[Button].Foreground}" />
+                <TextBlock Text="温区设定" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
             <Button x:Name="RecipeButton" Classes="drawerItem"
                     AutomationProperties.Name="测试配方" Click="OnRecipeClick">
               <StackPanel Orientation="Horizontal" Spacing="12">

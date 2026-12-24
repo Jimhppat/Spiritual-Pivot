@@ -45,7 +45,7 @@ public partial class PointTablePage : ContentPage
     }
 
     // 宽度固定下来，表头和各行的列才能对齐。
-    private void OnTableSizeChanged(object? sender, SizeChangedEventArgs e) => Table.Width = Math.Max(908, e.NewSize.Width);
+    private void OnTableSizeChanged(object? sender, SizeChangedEventArgs e) => Table.Width = Math.Max(920, e.NewSize.Width);
 
     private void OnSelectionChanged(object? sender, SelectionChangedEventArgs e) =>
         ViewModel.Select([.. PointList.SelectedItems!.OfType<PointItem>()]);

@@ -122,7 +122,7 @@
                       SizeChanged="OnTableSizeChanged">
           <Grid x:Name="Table" RowDefinitions="Auto,*">
             <Border Background="{StaticResource InkBrush}" Padding="14,7">
-              <Grid ColumnDefinitions="74,3*,108,68,96,64,56,4*,3*" ColumnSpacing="12">
+              <Grid ColumnDefinitions="74,3*,108,68,96,64,68,4*,3*" ColumnSpacing="12">
                 <Grid.Styles>
                   <Style Selector="TextBlock">
                     <Setter Property="Foreground" Value="{StaticResource SurfaceBrush}" />
@@ -166,7 +166,7 @@
               </ListBox.Styles>
               <ListBox.ItemTemplate>
                 <DataTemplate x:DataType="vm:PointItem">
-                  <Grid ColumnDefinitions="74,3*,108,68,96,64,56,4*,3*" ColumnSpacing="12" Background="Transparent">
+                  <Grid ColumnDefinitions="74,3*,108,68,96,64,68,4*,3*" ColumnSpacing="12" Background="Transparent">
                     <Grid.Styles>
                       <Style Selector="TextBlock">
                         <Setter Property="Foreground" Value="{StaticResource InkBrush}" />

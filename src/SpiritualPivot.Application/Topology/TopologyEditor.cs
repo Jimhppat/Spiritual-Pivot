@@ -5,12 +5,13 @@ using SpiritualPivot.Kernel.Topology;
 
 namespace SpiritualPivot.Application.Topology;
 
-/// <summary>项目拓扑、控制组、通道与总线编辑会话。</summary>
+/// <summary>项目拓扑、节点分组、通道与总线编辑会话。</summary>
 public sealed class TopologyEditor
 {
     private readonly ITopologyProject _project;
     private readonly TopologyTree _snapshot;
-    private readonly ControlGroupDraft _controlGroups;
+    private readonly NodeGroupDraft _controlGroups;
+    private readonly NodeGroupDraft _temperatureZones;
     private readonly ChannelDraft _channels;
     private readonly BusDeviceDraft _busDevices;
     private BarcodeDefaultProfile _barcodeDefaults;
@@ -28,7 +29,8 @@ public sealed class TopologyEditor
             ?? throw new InvalidOperationException("项目返回的拓扑快照不能为 null。");
         _barcodeDefaults = project.GetBarcodeDefaults();
         _barcodeDefaults.Validate();
-        _controlGroups = new ControlGroupDraft(_snapshot, project.GetControlGroups());
+        _controlGroups = new NodeGroupDraft(NodeGroupKind.Control, _snapshot, project.GetControlGroups());
+        _temperatureZones = new NodeGroupDraft(NodeGroupKind.TemperatureZone, _snapshot, project.GetTemperatureZones());
         _channels = new ChannelDraft(_snapshot, project.GetChannels());
         _busDevices = new BusDeviceDraft(project.GetBuses(), project.GetDevices(), project.GetPoints());
     }
@@ -36,7 +38,6 @@ public sealed class TopologyEditor
     public TopologyNode Root => _snapshot.Root;
     public TopologyProfile Profile => _snapshot.Profile;
     public BarcodeDefaultProfile BarcodeDefaults => _barcodeDefaults;
-    public IReadOnlyList<ControlGroup> ControlGroups => _controlGroups.Groups;
     public bool HasChanges => _hasChanges && !_isCommitted;
     public bool CanGenerateRegularTopology =>
         !_isCommitted && !_isFaulted && !_hasTopologyChanges && _snapshot.NodeCount == 1;
@@ -150,29 +151,17 @@ public sealed class TopologyEditor
         _hasChanges = true;
     }
 
-    public ControlGroup CreateControlGroup(string? name = null) => Edit(() => _controlGroups.Create(name));
-    public void RenameControlGroup(Guid groupId, string name) => EditIfChanged(() => _controlGroups.Rename(groupId, name));
-    public void DeleteControlGroup(Guid groupId) => Edit(() => _controlGroups.Delete(groupId));
-    public int AddToControlGroup(Guid groupId, IEnumerable<Guid> nodeIds)
-    {
-        EnsureSessionEditable();
-        ArgumentNullException.ThrowIfNull(nodeIds);
-        var count = _controlGroups.AddNodes(groupId, nodeIds);
-        if (count > 0) _hasChanges = true;
-        return count;
-    }
-
-    public int RemoveFromControlGroup(IEnumerable<Guid> nodeIds)
-    {
-        EnsureSessionEditable();
-        ArgumentNullException.ThrowIfNull(nodeIds);
-        var count = _controlGroups.RemoveNodes(nodeIds);
-        if (count > 0) _hasChanges = true;
-        return count;
-    }
-
-    public ControlGroup? FindControlGroup(Guid nodeId) => _controlGroups.FindByNode(nodeId);
-    public IReadOnlyList<TopologyNode> GetControlGroupNodes(Guid groupId) => _controlGroups.GetNodes(groupId);
+    public IReadOnlyList<NodeGroup> GetGroups(NodeGroupKind kind) => Draft(kind).Groups;
+    public NodeGroup CreateGroup(NodeGroupKind kind, string? name = null) => Edit(() => Draft(kind).Create(name));
+    public void RenameGroup(NodeGroupKind kind, Guid groupId, string name) =>
+        EditIfChanged(() => Draft(kind).Rename(groupId, name));
+    public void DeleteGroup(NodeGroupKind kind, Guid groupId) => Edit(() => Draft(kind).Delete(groupId));
+    public int AddToGroup(NodeGroupKind kind, Guid groupId, IEnumerable<Guid> nodeIds) =>
+        EditCount(() => Draft(kind).AddNodes(groupId, nodeIds));
+    public int RemoveFromGroup(NodeGroupKind kind, IEnumerable<Guid> nodeIds) =>
+        EditCount(() => Draft(kind).RemoveNodes(nodeIds));
+    public NodeGroup? FindGroup(NodeGroupKind kind, Guid nodeId) => Draft(kind).FindByNode(nodeId);
+    public IReadOnlyList<TopologyNode> GetGroupNodes(NodeGroupKind kind, Guid groupId) => Draft(kind).GetNodes(groupId);
 
     public IReadOnlyList<ChannelTwin> GetChannels(Guid nodeId) => _channels.GetByNode(nodeId);
     public int GetChannelCount(Guid nodeId) => _channels.GetCount(nodeId);
@@ -211,12 +200,19 @@ public sealed class TopologyEditor
         EnsureSessionEditable();
         if (_hasChanges)
         {
-            _project.Save(_snapshot, _barcodeDefaults, _controlGroups.Groups,
+            _project.Save(_snapshot, _barcodeDefaults, _controlGroups.Groups, _temperatureZones.Groups,
                 _channels.GetAll(), _busDevices.Buses, _busDevices.Devices, _busDevices.Points);
         }
 
         _isCommitted = true;
     }
+
+    private NodeGroupDraft Draft(NodeGroupKind kind) => kind switch
+    {
+        NodeGroupKind.Control => _controlGroups,
+        NodeGroupKind.TemperatureZone => _temperatureZones,
+        _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "未知的分组用途。")
+    };
 
     private T Edit<T>(Func<T> action)
     {
@@ -237,6 +233,14 @@ public sealed class TopologyEditor
     {
         EnsureSessionEditable();
         if (action()) _hasChanges = true;
+    }
+
+    private int EditCount(Func<int> action)
+    {
+        EnsureSessionEditable();
+        var count = action();
+        if (count > 0) _hasChanges = true;
+        return count;
     }
 
     private void AddChildren(Guid parentId, NodeType childType, IReadOnlyList<TopologyNode> existing, int addCount)
@@ -273,6 +277,7 @@ public sealed class TopologyEditor
             foreach (var target in targets) removedNodes.AddRange(_snapshot.RemoveNode(target.Id));
             _channels.RemoveByNodes(removedNodes);
             _controlGroups.PruneMissing();
+            _temperatureZones.PruneMissing();
             _hasChanges = true;
             _hasTopologyChanges = true;
             return Array.AsReadOnly(removedNodes.ToArray());

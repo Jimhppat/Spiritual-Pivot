@@ -6,30 +6,10 @@ using SpiritualPivot.Kernel.Topology;
 
 namespace SpiritualPivot.Persistence;
 
-/// <summary>控制组与逻辑通道表持久化。</summary>
+/// <summary>节点分组与逻辑通道表持久化。</summary>
 internal static class SqliteGroupChannelStore
 {
-    private const string ControlGroupsTableName = "ControlGroups";
-    private const string ControlGroupMembersTableName = "ControlGroupMembers";
     private const string ChannelsTableName = "ChannelTwins";
-
-    private const string CreateControlGroupSchemaSql = """
-        CREATE TABLE IF NOT EXISTS ControlGroups (
-            Id TEXT NOT NULL PRIMARY KEY,
-            Name TEXT NOT NULL UNIQUE,
-            Position INTEGER NOT NULL UNIQUE,
-            CHECK (length(trim(Id)) > 0),
-            CHECK (length(trim(Name)) > 0),
-            CHECK (Position >= 0)
-        );
-        CREATE TABLE IF NOT EXISTS ControlGroupMembers (
-            NodeId TEXT NOT NULL PRIMARY KEY,
-            GroupId TEXT NOT NULL,
-            FOREIGN KEY (NodeId) REFERENCES TopologyNodes(Id) ON DELETE CASCADE,
-            FOREIGN KEY (GroupId) REFERENCES ControlGroups(Id) ON DELETE CASCADE
-        );
-        CREATE INDEX IF NOT EXISTS IX_ControlGroupMembers_GroupId ON ControlGroupMembers (GroupId);
-        """;
 
     private const string CreateChannelSchemaSql = """
         CREATE TABLE IF NOT EXISTS ChannelTwins (
@@ -42,48 +22,87 @@ internal static class SqliteGroupChannelStore
         );
         """;
 
-    public static void CreateControlGroupTables(SqliteConnection connection, SqliteTransaction transaction) =>
-        connection.Execute(CreateControlGroupSchemaSql, transaction: transaction);
-
-    public static IReadOnlyList<ControlGroup> LoadControlGroups(SqliteConnection connection, SqliteTransaction? transaction)
+    public static void CreateGroupTables(SqliteConnection connection, SqliteTransaction transaction)
     {
-        if (!SqliteDatabase.TableExists(connection, transaction, ControlGroupsTableName)) return [];
+        foreach (var kind in Enum.GetValues<NodeGroupKind>())
+            connection.Execute(CreateGroupSchemaSql(kind), transaction: transaction);
+    }
 
-        var rows = connection.Query<ControlGroupRow>(
-            "SELECT Id, Name FROM ControlGroups ORDER BY Position;", transaction: transaction).ToList();
-        var members = SqliteDatabase.TableExists(connection, transaction, ControlGroupMembersTableName)
-            ? connection.Query<ControlGroupMemberRow>(
-                "SELECT NodeId, GroupId FROM ControlGroupMembers;", transaction: transaction).ToList()
+    public static IReadOnlyList<NodeGroup> LoadGroups(
+        SqliteConnection connection, SqliteTransaction? transaction, NodeGroupKind kind)
+    {
+        var (groupTable, memberTable) = TablesOf(kind);
+        if (!SqliteDatabase.TableExists(connection, transaction, groupTable)) return [];
+
+        var rows = connection.Query<GroupRow>(
+            $"SELECT Id, Name FROM {groupTable} ORDER BY Position;", transaction: transaction).ToList();
+        var members = SqliteDatabase.TableExists(connection, transaction, memberTable)
+            ? connection.Query<GroupMemberRow>(
+                $"SELECT NodeId, GroupId FROM {memberTable};", transaction: transaction).ToList()
             : [];
 
+        var label = NodeGroup.LabelOf(kind);
         var groupIds = rows.Select(static row => row.Id).ToHashSet();
         if (members.Any(member => !groupIds.Contains(member.GroupId)))
-            throw new InvalidDataException("项目控制组成员指向不存在的控制组。");
+            throw new InvalidDataException($"项目{label}成员指向不存在的{label}。");
 
         var membersByGroup = members.ToLookup(static member => member.GroupId, static member => member.NodeId);
         try
         {
-            return Array.AsReadOnly(rows.Select(row => new ControlGroup(row.Id, row.Name, membersByGroup[row.Id])).ToArray());
+            return Array.AsReadOnly(rows.Select(row => new NodeGroup(kind, row.Id, row.Name, membersByGroup[row.Id])).ToArray());
         }
-        catch (ArgumentException ex) { throw new InvalidDataException("项目控制组数据非法。", ex); }
+        catch (ArgumentException ex) { throw new InvalidDataException($"项目{label}数据非法。", ex); }
     }
 
-    public static void ReplaceControlGroups(
-        SqliteConnection connection, SqliteTransaction transaction, IReadOnlyList<ControlGroup> groups)
+    /// <summary>磁盘内容不同才重写，含级联删掉的成员。</summary>
+    public static void SyncGroups(
+        SqliteConnection connection, SqliteTransaction transaction, NodeGroupKind kind, IReadOnlyList<NodeGroup> groups)
     {
-        connection.Execute(CreateControlGroupSchemaSql, transaction: transaction);
-        connection.Execute("DELETE FROM ControlGroupMembers; DELETE FROM ControlGroups;", transaction: transaction);
+        if (LoadGroups(connection, transaction, kind).SequenceEqual(groups)) return;
+
+        var (groupTable, memberTable) = TablesOf(kind);
+        connection.Execute(CreateGroupSchemaSql(kind), transaction: transaction);
+        connection.Execute($"DELETE FROM {memberTable}; DELETE FROM {groupTable};", transaction: transaction);
 
         for (var position = 0; position < groups.Count; position++)
         {
             var group = groups[position];
             connection.Execute(
-                "INSERT INTO ControlGroups (Id, Name, Position) VALUES (@Id, @Name, @Position);",
+                $"INSERT INTO {groupTable} (Id, Name, Position) VALUES (@Id, @Name, @Position);",
                 new { group.Id, group.Name, Position = position }, transaction);
             connection.Execute(
-                "INSERT INTO ControlGroupMembers (NodeId, GroupId) VALUES (@NodeId, @GroupId);",
+                $"INSERT INTO {memberTable} (NodeId, GroupId) VALUES (@NodeId, @GroupId);",
                 group.MemberIds.Select(nodeId => new { NodeId = nodeId, GroupId = group.Id }), transaction);
         }
+    }
+
+    private static (string Groups, string Members) TablesOf(NodeGroupKind kind) => kind switch
+    {
+        NodeGroupKind.Control => ("ControlGroups", "ControlGroupMembers"),
+        NodeGroupKind.TemperatureZone => ("TemperatureZones", "TemperatureZoneMembers"),
+        _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "未知的分组用途。")
+    };
+
+    private static string CreateGroupSchemaSql(NodeGroupKind kind)
+    {
+        var (groupTable, memberTable) = TablesOf(kind);
+        return $"""
+            CREATE TABLE IF NOT EXISTS {groupTable} (
+                Id TEXT NOT NULL PRIMARY KEY,
+                Name TEXT NOT NULL UNIQUE,
+                Position INTEGER NOT NULL UNIQUE,
+                CHECK (length(trim(Id)) > 0),
+                CHECK (length(trim(Name)) > 0),
+                CHECK (Position >= 0)
+            );
+            CREATE TABLE IF NOT EXISTS {memberTable} (
+                NodeId TEXT NOT NULL PRIMARY KEY,
+                GroupId TEXT NOT NULL,
+                FOREIGN KEY (NodeId) REFERENCES TopologyNodes(Id) ON DELETE CASCADE,
+                FOREIGN KEY (GroupId) REFERENCES {groupTable}(Id) ON DELETE CASCADE
+            );
+            CREATE INDEX IF NOT EXISTS IX_{memberTable}_GroupId ON {memberTable} (GroupId);
+            """;
     }
 
     public static IReadOnlyList<ChannelTwin> LoadChannels(SqliteConnection connection, SqliteTransaction? transaction)
@@ -119,13 +138,13 @@ internal static class SqliteGroupChannelStore
         public string Name { get; init; } = string.Empty;
     }
 
-    private sealed class ControlGroupRow
+    private sealed class GroupRow
     {
         public Guid Id { get; init; }
         public string Name { get; init; } = string.Empty;
     }
 
-    private sealed class ControlGroupMemberRow
+    private sealed class GroupMemberRow
     {
         public Guid NodeId { get; init; }
         public Guid GroupId { get; init; }

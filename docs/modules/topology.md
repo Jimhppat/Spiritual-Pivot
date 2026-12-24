@@ -1,9 +1,9 @@
-# 物理拓扑、控制组与逻辑通道设计
+# 物理拓扑、节点分组与逻辑通道设计
 
 | 项 | 内容 |
 |---|---|
-| 状态 | 核心模型、编辑会话、SQLite/JSON 持久化、拓扑/节点绑定/控制分组桌面页均已实现 |
-| 日期 | 2026-12-22 |
+| 状态 | 核心模型、编辑会话、SQLite/JSON 持久化、拓扑/节点绑定/控制分组/温区设定桌面页均已实现；温区还没有和点位关联 |
+| 日期 | 2026-12-24 |
 | 技术栈 | .NET 10 / C# 14 / SQLite + Dapper |
 | 涉及工程 | `Kernel`、`Application`、`Persistence`、`Desktop` |
 
@@ -11,16 +11,16 @@
 
 ## 1. 模块定位与边界
 
-这个模块用来描述老化测试设备的**静态物理结构**、**打包控制的分组**以及**挂载在物理节点上的逻辑通道**，并负责整套项目数据的原子落盘与并发防覆盖。
+这个模块用来描述老化测试设备的**静态物理结构**、**节点分组（控制组与温区）**以及**挂载在物理节点上的逻辑通道**，并负责整套项目数据的原子落盘与并发防覆盖。
 
-- **管什么**：项目物理拓扑树、按项目启用中间层（8 种层级组合）、一键生成规则拓扑、互斥控制组、物理节点上的逻辑通道、条码数量默认值配置、编辑草稿与原子保存。
+- **管什么**：项目物理拓扑树、按项目启用中间层（8 种层级组合）、一键生成规则拓扑、控制组、温区、物理节点上的逻辑通道、条码数量默认值配置、编辑草稿与原子保存。
 - **不管什么**：扫码运行记录（见 [条码配置与深度优先扫码](scanning.md)）、串口/TCP 总线与模块配置（见 [项目总线、模块与连接管理](connectivity.md)）、硬件通信与实时通道状态（见 [硬件接入、运行层与仿真](device-access.md)）。
 
 ```mermaid
 flowchart LR
-    UI["Desktop (拓扑页 / 节点绑定页 / 控制分组页)"]
+    UI["Desktop (拓扑页 / 节点绑定页 / 控制分组页 / 温区设定页)"]
     Editor["Application (TopologyEditor / RegularTopologyPlan)"]
-    Kernel["Kernel (TopologyTree / TopologyProfile / ControlGroup / ChannelTwin)"]
+    Kernel["Kernel (TopologyTree / TopologyProfile / NodeGroup / ChannelTwin)"]
     Store["Persistence (TopologyProject / SqliteTopologyStore / PhysicalPositionFile)"]
 
     UI --> Editor
@@ -58,18 +58,26 @@ flowchart LR
 | 开 | 开 | 开 | 层 → 槽位 → 治具 → 产品位 |
 
 ### 关键规则
-- **标识与编号**：所有节点、控制组、通道均使用合法 **UUID v7**；同一父节点下子节点物理位置编号 `1..128`，按物理编号排序。
+- **标识与编号**：所有节点、分组、通道均使用合法 **UUID v7**；同一父节点下子节点物理位置编号 `1..128`，按物理编号排序。
 - **一键生成规则拓扑**：`RegularTopologyPlan` 支持为每个启用层级指定 `1..128` 数量，新建项目与空项目重新生成共用 `PopulateEmptyTree`。
-- **级联删除预览**：手动把子节点数量改为 0 或缩减数量时，会级联移除被删节点的全部后代、关联通道和失效控制组成员；桌面端保存前需弹窗预览删除范围并确认。
+- **级联删除预览**：手动把子节点数量改为 0 或缩减数量时，会级联移除被删节点的全部后代、关联通道和失效的分组成员；桌面端保存前需弹窗预览删除范围并确认。
 - **空项目与手动搭树**：可通过 `TopologyProject.CreateEmpty(directory, name, profile)` 创建空项目，再用 `TopologyEditor.SetChildCount` 逐步搭建。
 
 ---
 
-## 3. 控制组与逻辑通道
+## 3. 节点分组与逻辑通道
 
-### 3.1 控制组（`ControlGroup`）
-- 把若干拓扑节点连同各自的**整棵子树**打包在一起，供控制台统一启停和按组扫码。
-- 成员只存直接加入的 `MemberIds`（按标识排序保存，顺序无关）；各成员子树互不重叠，因此每个物理节点**至多属于一个控制组**。
+### 3.1 节点分组（`NodeGroup`）
+控制组和温区规则相同，共用一套模型、编辑、存储和页面代码，用 `NodeGroupKind` 区分：
+
+| 用途 | 页面 | 作用 |
+|---|---|---|
+| `Control` 控制组 | 控制分组 | 供控制台统一启停和按组扫码 |
+| `TemperatureZone` 温区 | 温区设定 | 划分哪些节点属于同一个温区；目前只有划分，不设定温度，也不关联[“温区设定”点位](functions.md) |
+
+- 把若干拓扑节点连同各自的**整棵子树**打包在一起。
+- 成员只存直接加入的 `MemberIds`（按标识排序保存，顺序无关）；各成员子树互不重叠，因此每个物理节点**至多属于一个控制组、一个温区**。
+- 两种分组互不影响：同一节点可以同时属于控制组和温区，两边的划分层级也可以不同。名称只要求在同一用途内唯一。
 - 拓扑节点被删除时，对应成员自动清理或校验拦截，确保不残留悬空引用。
 
 ### 3.2 逻辑通道（`ChannelTwin`）
@@ -81,21 +89,23 @@ flowchart LR
 
 ## 4. 应用层编辑与提交模型
 
-`TopologyEditor` 持有项目签出的工作副本，负责把拓扑、条码默认配置、控制组、逻辑通道、总线、模块与点位表纳入同一套“编辑 → 预览 → 一次性提交 / 放弃”事务流程：
+`TopologyEditor` 持有项目签出的工作副本，负责把拓扑、条码默认配置、控制组、温区、逻辑通道、总线、模块与点位表纳入同一套“编辑 → 预览 → 一次性提交 / 放弃”事务流程：
 
 ```csharp
 public interface ITopologyProject
 {
     TopologyTree SnapshotTree();
     BarcodeDefaultProfile GetBarcodeDefaults();
-    IReadOnlyList<ControlGroup> GetControlGroups();
+    IReadOnlyList<NodeGroup> GetControlGroups();
+    IReadOnlyList<NodeGroup> GetTemperatureZones();
     IReadOnlyList<ChannelTwin> GetChannels();
     IReadOnlyList<BusDefinition> GetBuses();
     IReadOnlyList<DeviceDefinition> GetDevices();
     IReadOnlyList<PlcPoint> GetPoints();
 
     void Save(TopologyTree tree, BarcodeDefaultProfile barcodeDefaults,
-        IReadOnlyList<ControlGroup> controlGroups, IReadOnlyList<ChannelTwin> channels,
+        IReadOnlyList<NodeGroup> controlGroups, IReadOnlyList<NodeGroup> temperatureZones,
+        IReadOnlyList<ChannelTwin> channels,
         IReadOnlyList<BusDefinition> buses, IReadOnlyList<DeviceDefinition> devices,
         IReadOnlyList<PlcPoint> points);
 }
@@ -121,6 +131,7 @@ public interface ITopologyProject
 - `ProjectTopology`：`user_version = 1` 时存在，保存一条与根 UUID 匹配的层级开关配置
 - `ProjectSettings`：可选表，保存五类非根节点的默认条码数量
 - `ControlGroups` / `ControlGroupMembers`：可选表，保存控制组与成员
+- `TemperatureZones` / `TemperatureZoneMembers`：可选表，保存温区与成员，结构同控制组；旧项目第一次保存温区时创建
 - `ChannelTwins`：可选表，保存物理节点上的逻辑通道
 - `ConnectionBuses` / `ConnectionDevices` / `ConnectionPoints`：可选表，保存总线、模块与 PLC 点位表（详见 [connectivity.md](connectivity.md)）
 
@@ -135,5 +146,5 @@ public interface ITopologyProject
 ## 6. 验证
 
 ```powershell
-dotnet test tests/SpiritualPivot.Kernel.Tests/SpiritualPivot.Kernel.Tests.csproj --filter "FullyQualifiedName~TopologyTreeTests|FullyQualifiedName~TopologyProfileTests|FullyQualifiedName~TopologyEditorTests|FullyQualifiedName~TopologyProjectPersistenceTests|FullyQualifiedName~ControlGroupTests|FullyQualifiedName~ChannelTwinTests|FullyQualifiedName~PointFunctionTests|FullyQualifiedName~T001"
+dotnet test tests/SpiritualPivot.Kernel.Tests/SpiritualPivot.Kernel.Tests.csproj --filter "FullyQualifiedName~TopologyTreeTests|FullyQualifiedName~TopologyProfileTests|FullyQualifiedName~TopologyEditorTests|FullyQualifiedName~TopologyProjectPersistenceTests|FullyQualifiedName~ControlGroupTests|FullyQualifiedName~TemperatureZoneTests|FullyQualifiedName~ChannelTwinTests|FullyQualifiedName~PointFunctionTests|FullyQualifiedName~T001"
 ```
