@@ -22,6 +22,7 @@
     <ProjectReference Include="..\SpiritualPivot.Application\SpiritualPivot.Application.csproj" />
     <ProjectReference Include="..\SpiritualPivot.Communication\SpiritualPivot.Communication.csproj" />
     <ProjectReference Include="..\SpiritualPivot.Drivers\SpiritualPivot.Drivers.csproj" />
+    <ProjectReference Include="..\SpiritualPivot.Functions\SpiritualPivot.Functions.csproj" />
     <ProjectReference Include="..\SpiritualPivot.Persistence\SpiritualPivot.Persistence.csproj" />
   </ItemGroup>
 

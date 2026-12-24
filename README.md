@@ -11,6 +11,7 @@
 | [项目总线、模块与连接管理设计](docs/modules/connectivity.md) | 串口/TCP 总线配置、模块管理、PLC 点位表、独占字节管道与读取测试 |
 | [项目总线与通讯连接 — 前端对接说明](docs/modules/connectivity-ui.md) | 前端接入 `IBusCommunicationService` 一键连接/断开、状态按钮对照、线程与无硬件 Mock 指南 |
 | [硬件接入、运行层与仿真设计](docs/modules/device-access.md) | 驱动接口、`BusWorker` 调度、`ChannelRuntime` 运行层、实机/仿真切换与安全边界 |
+| [功能库设计](docs/modules/functions.md) | 程序自动执行的动作放在哪里，以及依赖规则 |
 | [产品监控与自适应看板设计](docs/modules/monitoring.md) | 监控投影、自适应排版计算、柜体胶囊滑块与看板交互 |
 | [日志与故障诊断设计](docs/modules/logging.md) | Serilog 按天落盘、内存最近 1000 条缓冲、`TraceBridge` 与总线故障分级 |
 | [黑匣子引擎设计](docs/modules/blackbox.md) | 结构化操作与状态跃迁记录、内存环形窗、分级刷盘保命与按天只追加 SQLite 检索 |
@@ -27,6 +28,7 @@
 | `src/SpiritualPivot.Persistence` | 项目 SQLite + `.positions.json`、扫码会话 SQLite、跨进程访问锁 |
 | `src/SpiritualPivot.Communication` | 串口与 TCP 字节管道传输适配 |
 | `src/SpiritualPivot.Drivers` | 按目录加载独立驱动库，转发点位的读写、识别和扫描，不含具体型号 |
+| `src/SpiritualPivot.Functions` | 功能库，存放程序自动执行的动作，目前还没有功能 |
 | `src/SpiritualPivot.Desktop` | Avalonia 桌面界面、ViewModel、自定义控件与 Serilog 日志基础设施 |
 | `tests/SpiritualPivot.Kernel.Tests` | 全层自动化单元测试与契约回归测试（xUnit） |
 

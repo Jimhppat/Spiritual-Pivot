@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <LangVersion>14.0</LangVersion>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <!-- 功能只依赖应用层，规则见 docs/modules/functions.md。 -->
+  <ItemGroup>
+    <ProjectReference Include="..\SpiritualPivot.Application\SpiritualPivot.Application.csproj" />
+  </ItemGroup>
+
+</Project>
