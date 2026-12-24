@@ -5,14 +5,14 @@ using SpiritualPivot.Kernel.Topology;
 
 namespace SpiritualPivot.Desktop.ViewModels;
 
-/// <summary>节点分组页视图模型，控制组与温区共用。</summary>
-public sealed class NodeGroupPageViewModel : INotifyPropertyChanged
+/// <summary>逻辑分区页的一段，控制组与温区共用。</summary>
+public sealed class NodeGroupSectionViewModel : INotifyPropertyChanged
 {
     private readonly TopologyPageViewModel _topology;
     private readonly NodeGroupKind _kind;
 
     /// <param name="noun">按钮上的简称，如“分组”。</param>
-    public NodeGroupPageViewModel(TopologyPageViewModel topology, NodeGroupKind kind, string noun)
+    public NodeGroupSectionViewModel(TopologyPageViewModel topology, NodeGroupKind kind, string noun)
     {
         _kind = kind;
         Label = NodeGroup.LabelOf(kind);
@@ -33,6 +33,17 @@ public sealed class NodeGroupPageViewModel : INotifyPropertyChanged
     public string DeleteText { get; }
     public string NameText => $"{Label}名称";
     public string EmptyText => $"暂无{Label}";
+
+    /// <summary>当前是否显示这一段。</summary>
+    public bool IsActive
+    {
+        get;
+        internal set
+        {
+            field = value;
+            Notify(nameof(IsActive));
+        }
+    }
 
     public bool HasProject => _topology.HasProject;
     public bool IsBusy => _topology.IsBusy;
@@ -218,11 +229,11 @@ public sealed class NodeGroupItemViewModel : INotifyPropertyChanged
 
 public sealed class NodeGroupNodeViewModel : INotifyPropertyChanged
 {
-    private readonly NodeGroupPageViewModel _page;
+    private readonly NodeGroupSectionViewModel _page;
     private readonly NodeGroupNodeViewModel? _parent;
     private ObservableCollection<NodeGroupNodeViewModel>? _children;
 
-    internal NodeGroupNodeViewModel(NodeGroupPageViewModel page, TopologyNode node, NodeGroupNodeViewModel? parent)
+    internal NodeGroupNodeViewModel(NodeGroupSectionViewModel page, TopologyNode node, NodeGroupNodeViewModel? parent)
     {
         _page = page;
         _parent = parent;

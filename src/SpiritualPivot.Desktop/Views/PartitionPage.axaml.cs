@@ -6,20 +6,21 @@ using SpiritualPivot.Desktop.ViewModels;
 
 namespace SpiritualPivot.Desktop.Views;
 
-public partial class NodeGroupPage : ContentPage
+public partial class PartitionPage : ContentPage
 {
     public event EventHandler? NavigateToTopologyRequested;
 
     public event EventHandler? SaveRequested;
 
-    public NodeGroupPage()
+    public PartitionPage()
     {
         InitializeComponent();
         // 树节点复选框点击冒泡到此处统一处理。
-        NodeTree.AddHandler(Button.ClickEvent, OnNodeTreeClick);
+        SectionHost.AddHandler(Button.ClickEvent, OnNodeTreeClick);
     }
 
-    private NodeGroupPageViewModel? ViewModel => DataContext as NodeGroupPageViewModel;
+    // 当前显示的一段：控制组或温区。
+    private NodeGroupSectionViewModel? ViewModel => (DataContext as PartitionPageViewModel)?.Current;
 
     private MainWindow? Owner => TopLevel.GetTopLevel(this) as MainWindow;
 
@@ -60,7 +61,7 @@ public partial class NodeGroupPage : ContentPage
         checkBox.SetCurrentValue(ToggleButton.IsCheckedProperty, node.IsChecked);
     }
 
-    private void Run(string title, Action<NodeGroupPageViewModel> action)
+    private void Run(string title, Action<NodeGroupSectionViewModel> action)
     {
         if (ViewModel is not { } vm) return;
         try

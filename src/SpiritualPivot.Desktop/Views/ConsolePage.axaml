@@ -40,7 +40,7 @@
             BoxShadow="6 6 0 0 #0D0D0D" Padding="32,28" MaxWidth="460">
       <StackPanel Spacing="18">
         <TextBlock Text="当前项目尚未配置控制组" FontSize="22" FontWeight="ExtraBold" />
-        <Button x:Name="OpenControlGroupsButton" Classes="projectAction accent" Content="前往控制分组"
+        <Button x:Name="OpenControlGroupsButton" Classes="projectAction accent" Content="前往逻辑分区"
                 HorizontalAlignment="Center" Click="OnNavigateControlGroupsClick" />
       </StackPanel>
     </Border>

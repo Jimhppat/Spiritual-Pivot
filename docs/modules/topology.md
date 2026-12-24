@@ -2,7 +2,7 @@
 
 | 项 | 内容 |
 |---|---|
-| 状态 | 核心模型、编辑会话、SQLite/JSON 持久化、拓扑/节点绑定/控制分组/温区设定桌面页均已实现；温区还没有和点位关联 |
+| 状态 | 核心模型、编辑会话、SQLite/JSON 持久化、拓扑/逻辑分区/节点绑定桌面页均已实现；温区还没有和点位关联 |
 | 日期 | 2026-12-24 |
 | 技术栈 | .NET 10 / C# 14 / SQLite + Dapper |
 | 涉及工程 | `Kernel`、`Application`、`Persistence`、`Desktop` |
@@ -18,7 +18,7 @@
 
 ```mermaid
 flowchart LR
-    UI["Desktop (拓扑页 / 节点绑定页 / 控制分组页 / 温区设定页)"]
+    UI["Desktop (拓扑页 / 逻辑分区页 / 节点绑定页)"]
     Editor["Application (TopologyEditor / RegularTopologyPlan)"]
     Kernel["Kernel (TopologyTree / TopologyProfile / NodeGroup / ChannelTwin)"]
     Store["Persistence (TopologyProject / SqliteTopologyStore / PhysicalPositionFile)"]
@@ -70,11 +70,12 @@ flowchart LR
 ### 3.1 节点分组（`NodeGroup`）
 控制组和温区规则相同，共用一套模型、编辑、存储和页面代码，用 `NodeGroupKind` 区分：
 
-| 用途 | 页面 | 作用 |
-|---|---|---|
-| `Control` 控制组 | 控制分组 | 供控制台统一启停和按组扫码 |
-| `TemperatureZone` 温区 | 温区设定 | 划分哪些节点属于同一个温区；目前只有划分，不设定温度，也不关联[“温区设定”点位](functions.md) |
+| 用途 | 作用 |
+|---|---|
+| `Control` 控制组 | 供控制台统一启停和按组扫码 |
+| `TemperatureZone` 温区 | 划分哪些节点属于同一个温区；目前只有划分，不设定温度，也不关联[“温区设定”点位](functions.md) |
 
+- 两种分组都在侧边栏“逻辑分区”页配置，用胶囊切换。再次进入时保留上次的选择；从控制台进入时直接显示控制组。
 - 把若干拓扑节点连同各自的**整棵子树**打包在一起。
 - 成员只存直接加入的 `MemberIds`（按标识排序保存，顺序无关）；各成员子树互不重叠，因此每个物理节点**至多属于一个控制组、一个温区**。
 - 两种分组互不影响：同一节点可以同时属于控制组和温区，两边的划分层级也可以不同。名称只要求在同一用途内唯一。

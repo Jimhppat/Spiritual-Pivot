@@ -231,6 +231,14 @@
                 <TextBlock Text="拓扑结构" VerticalAlignment="Center" />
               </StackPanel>
             </Button>
+            <Button x:Name="PartitionButton" Classes="drawerItem"
+                    AutomationProperties.Name="逻辑分区" Click="OnPartitionClick">
+              <StackPanel Orientation="Horizontal" Spacing="12">
+                <mi:MaterialIcon Kind="SelectGroup" Width="20" Height="20"
+                                 Foreground="{Binding $parent[Button].Foreground}" />
+                <TextBlock Text="逻辑分区" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
             <Button x:Name="NodeBindingButton" Classes="drawerItem"
                     AutomationProperties.Name="节点绑定" Click="OnNodeBindingClick">
               <StackPanel Orientation="Horizontal" Spacing="12">
@@ -253,22 +261,6 @@
                 <mi:MaterialIcon Kind="TableLarge" Width="20" Height="20"
                                  Foreground="{Binding $parent[Button].Foreground}" />
                 <TextBlock Text="点位表" VerticalAlignment="Center" />
-              </StackPanel>
-            </Button>
-            <Button x:Name="ControlGroupButton" Classes="drawerItem"
-                    AutomationProperties.Name="控制分组" Click="OnControlGroupClick">
-              <StackPanel Orientation="Horizontal" Spacing="12">
-                <Path Width="20" Height="20" Stroke="{Binding $parent[Button].Foreground}"
-                      StrokeThickness="1.8" Data="M3,10 V5 H17 V10 M10,5 V10 M1,10 H5 V15 H1 Z M8,10 H12 V15 H8 Z M15,10 H19 V15 H15 Z" />
-                <TextBlock Text="控制分组" VerticalAlignment="Center" />
-              </StackPanel>
-            </Button>
-            <Button x:Name="TemperatureZoneButton" Classes="drawerItem"
-                    AutomationProperties.Name="温区设定" Click="OnTemperatureZoneClick">
-              <StackPanel Orientation="Horizontal" Spacing="12">
-                <mi:MaterialIcon Kind="ThermometerLines" Width="20" Height="20"
-                                 Foreground="{Binding $parent[Button].Foreground}" />
-                <TextBlock Text="温区设定" VerticalAlignment="Center" />
               </StackPanel>
             </Button>
             <Button x:Name="RecipeButton" Classes="drawerItem"

@@ -1,0 +1,168 @@
+<ContentPage xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="using:SpiritualPivot.Desktop.Controls"
+             xmlns:vm="using:SpiritualPivot.Desktop.ViewModels"
+             x:Class="SpiritualPivot.Desktop.Views.PartitionPage"
+             x:DataType="vm:PartitionPageViewModel" x:CompileBindings="True"
+             IsEnabled="{Binding !Current.IsBusy}"
+             Background="{StaticResource WorkspaceBrush}">
+  <ContentPage.Resources>
+    <!-- 复选框沿用直角黑框：悬停荧光黄，勾选信号橙 -->
+    <Thickness x:Key="CheckBoxBorderThemeThickness">2</Thickness>
+    <SolidColorBrush x:Key="CheckBoxCheckBackgroundStrokeUnchecked" Color="#0D0D0D" />
+    <SolidColorBrush x:Key="CheckBoxCheckBackgroundStrokeUncheckedPointerOver" Color="#0D0D0D" />
+    <SolidColorBrush x:Key="CheckBoxCheckBackgroundFillUncheckedPointerOver" Color="#D9FF00" />
+    <SolidColorBrush x:Key="CheckBoxCheckBackgroundStrokeChecked" Color="#0D0D0D" />
+    <SolidColorBrush x:Key="CheckBoxCheckBackgroundStrokeCheckedPointerOver" Color="#0D0D0D" />
+    <SolidColorBrush x:Key="CheckBoxCheckBackgroundFillChecked" Color="#FF4D00" />
+    <SolidColorBrush x:Key="CheckBoxCheckBackgroundFillCheckedPointerOver" Color="#FF4D00" />
+  </ContentPage.Resources>
+  <ContentPage.Styles>
+    <Style Selector="CheckBox">
+      <Setter Property="CornerRadius" Value="0" />
+    </Style>
+  </ContentPage.Styles>
+
+  <Grid>
+    <!-- 未打开项目时的空状态 -->
+    <Border IsVisible="{Binding !Current.HasProject}"
+            HorizontalAlignment="Center" VerticalAlignment="Center"
+            Background="{StaticResource SurfaceBrush}"
+            BorderBrush="{StaticResource InkBrush}" BorderThickness="2.5"
+            BoxShadow="6 6 0 0 #0D0D0D" Padding="32,28" MaxWidth="460">
+      <StackPanel Spacing="18">
+        <TextBlock Text="尚未打开项目" FontSize="22" FontWeight="ExtraBold" />
+        <Button x:Name="OpenTopologyButton" Classes="projectAction accent" Content="前往拓扑结构"
+                HorizontalAlignment="Center" Click="OnNavigateTopologyClick" />
+      </StackPanel>
+    </Border>
+
+    <!-- 胶囊切换控制组与温区，左侧分组列表，右侧勾选成员 -->
+    <Grid IsVisible="{Binding Current.HasProject}" RowDefinitions="Auto,*">
+      <Border Background="{StaticResource DeckBrush}" BorderBrush="{StaticResource InkBrush}"
+              BorderThickness="0,0,0,2.5" Padding="20,10">
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
+          <WrapPanel ItemSpacing="10" LineSpacing="8" VerticalAlignment="Center">
+            <controls:CabinetCapsuleSlider x:Name="SectionSlider" Items="{Binding Labels}"
+                                           SelectedIndex="{Binding SelectedIndex, Mode=TwoWay}" VerticalAlignment="Center"
+                                           AutomationProperties.Name="控制组与温区切换" />
+            <Button x:Name="CreateGroupButton" Classes="projectAction" Click="OnCreateGroupClick"
+                    VerticalAlignment="Center" AutomationProperties.Name="{Binding Current.CreateText}">
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <Path Width="16" Height="16" Stroke="{Binding $parent[Button].Foreground}" StrokeThickness="2"
+                      Data="M1,8 H15 M8,1 V15" />
+                <TextBlock Text="{Binding Current.CreateText}" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+            <StackPanel Orientation="Horizontal" Spacing="10" IsVisible="{Binding Current.HasSelectedGroup}"
+                        VerticalAlignment="Center">
+              <TextBlock Text="名称" FontWeight="Bold" VerticalAlignment="Center" />
+              <TextBox x:Name="GroupNameBox" Text="{Binding Current.GroupName, Mode=TwoWay}" Width="180" Height="38"
+                       VerticalContentAlignment="Center" FontWeight="Bold" KeyDown="OnGroupNameKeyDown"
+                       AutomationProperties.Name="{Binding Current.NameText}" />
+              <Button x:Name="RenameGroupButton" Content="改名" Classes="projectAction" Click="OnRenameGroupClick" />
+            </StackPanel>
+            <Button x:Name="DeleteGroupButton" Content="{Binding Current.DeleteText}" Classes="projectAction"
+                    IsVisible="{Binding Current.HasSelectedGroup}" VerticalAlignment="Center" Click="OnDeleteGroupClick" />
+          </WrapPanel>
+          <Button x:Name="SaveProjectButton" Grid.Column="1" Classes="projectAction accent"
+                  IsEnabled="{Binding Current.CanSave}" Click="OnSaveClick" VerticalAlignment="Center"
+                  AutomationProperties.Name="保存项目">
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <Path Width="16" Height="16" Stroke="{Binding $parent[Button].Foreground}" StrokeThickness="1.8"
+                    Data="M1,1 H12 L15,4 V15 H1 Z M4,1 V6 H11 V1 M4,15 V10 H12 V15" />
+              <TextBlock Text="保存项目" VerticalAlignment="Center" />
+            </StackPanel>
+          </Button>
+        </Grid>
+      </Border>
+
+      <ItemsControl x:Name="SectionHost" Grid.Row="1" ItemsSource="{Binding Sections}">
+        <ItemsControl.ItemsPanel>
+          <ItemsPanelTemplate><Panel /></ItemsPanelTemplate>
+        </ItemsControl.ItemsPanel>
+        <ItemsControl.ItemTemplate>
+          <DataTemplate DataType="vm:NodeGroupSectionViewModel">
+            <Grid IsVisible="{Binding IsActive}">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="3*" MinWidth="200" />
+                <ColumnDefinition Width="5" />
+                <ColumnDefinition Width="7*" MinWidth="280" />
+              </Grid.ColumnDefinitions>
+
+              <Panel Background="{StaticResource SurfaceBrush}">
+                <ListBox ItemsSource="{Binding Groups}" SelectedItem="{Binding SelectedGroup, Mode=TwoWay}"
+                         Background="Transparent" Padding="6" AutomationProperties.Name="{Binding Label}">
+                  <ListBox.Styles>
+                    <Style Selector="ListBoxItem">
+                      <Setter Property="Margin" Value="0,0,0,4" />
+                      <Setter Property="Padding" Value="10,8" />
+                      <Setter Property="BorderThickness" Value="2" />
+                      <Setter Property="BorderBrush" Value="{StaticResource SubtleDividerBrush}" />
+                      <Setter Property="Background" Value="{StaticResource DeckBrush}" />
+                    </Style>
+                    <Style Selector="ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
+                      <Setter Property="Background" Value="{StaticResource AcidBrush}" />
+                      <Setter Property="BorderBrush" Value="{StaticResource InkBrush}" />
+                      <Setter Property="BorderThickness" Value="2" />
+                    </Style>
+                  </ListBox.Styles>
+                  <ListBox.ItemTemplate>
+                    <DataTemplate DataType="vm:NodeGroupItemViewModel">
+                      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                        <TextBlock Text="{Binding Name}" FontWeight="Bold" TextTrimming="CharacterEllipsis"
+                                   VerticalAlignment="Center" />
+                        <TextBlock Grid.Column="1" Text="{Binding MemberCount}" FontFamily="Bahnschrift, Consolas"
+                                   FontWeight="ExtraBold" VerticalAlignment="Center" />
+                      </Grid>
+                    </DataTemplate>
+                  </ListBox.ItemTemplate>
+                </ListBox>
+                <TextBlock Text="{Binding EmptyText}" IsVisible="{Binding !HasGroups}" Margin="16,14"
+                           FontWeight="Bold" Foreground="{StaticResource SecondaryTextBrush}" />
+              </Panel>
+
+              <GridSplitter Grid.Column="1" ResizeDirection="Columns" Background="{StaticResource InkBrush}"
+                            BorderThickness="0" />
+
+              <Border Grid.Column="2" Background="{StaticResource SurfaceBrush}">
+                <TreeView ItemsSource="{Binding Roots}" Margin="6,8"
+                          AutomationProperties.Name="节点树" ScrollViewer.HorizontalScrollBarVisibility="Auto">
+                  <TreeView.Styles>
+                    <Style Selector="TreeViewItem" x:DataType="vm:NodeGroupNodeViewModel">
+                      <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}" />
+                      <Setter Property="BorderThickness" Value="4,0,0,0" />
+                      <Setter Property="BorderBrush" Value="Transparent" />
+                    </Style>
+                    <Style Selector="TreeViewItem:selected /template/ Border#PART_LayoutRoot">
+                      <Setter Property="Background" Value="{StaticResource AcidBrush}" />
+                      <Setter Property="BorderBrush" Value="{StaticResource InkBrush}" />
+                      <Setter Property="BorderThickness" Value="2" />
+                    </Style>
+                    <Style Selector="TreeViewItem:selected /template/ ContentPresenter#PART_HeaderPresenter">
+                      <Setter Property="Foreground" Value="{StaticResource InkBrush}" />
+                    </Style>
+                  </TreeView.Styles>
+                  <TreeView.ItemTemplate>
+                    <TreeDataTemplate DataType="vm:NodeGroupNodeViewModel" ItemsSource="{Binding Children}">
+                      <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                        <CheckBox IsVisible="{Binding !IsRoot}" IsChecked="{Binding IsChecked, Mode=OneWay}"
+                                  IsEnabled="{Binding CanToggle}" MinWidth="0" MinHeight="0" Padding="0"
+                                  VerticalAlignment="Center" AutomationProperties.Name="{Binding Name}" />
+                        <TextBlock Text="{Binding Name}" FontWeight="Bold" VerticalAlignment="Center" />
+                        <Border IsVisible="{Binding HasGroupTag}" Background="{StaticResource InkBrush}"
+                                Padding="6,1" VerticalAlignment="Center">
+                          <TextBlock Text="{Binding GroupTag}" Foreground="#FFFFFF" FontSize="11" FontWeight="Bold" />
+                        </Border>
+                      </StackPanel>
+                    </TreeDataTemplate>
+                  </TreeView.ItemTemplate>
+                </TreeView>
+              </Border>
+            </Grid>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </Grid>
+  </Grid>
+</ContentPage>

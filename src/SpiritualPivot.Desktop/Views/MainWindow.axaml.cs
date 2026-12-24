@@ -8,7 +8,6 @@ using SpiritualPivot.Desktop.Logging;
 using SpiritualPivot.Desktop.ViewModels;
 using SpiritualPivot.Drivers;
 using SpiritualPivot.Kernel.BlackBox;
-using SpiritualPivot.Kernel.Topology;
 using SpiritualPivot.Persistence;
 
 namespace SpiritualPivot.Desktop.Views;
@@ -17,8 +16,7 @@ public partial class MainWindow : Window
 {
     private readonly TopologyPageViewModel _topology = new();
     private readonly MonitorPageViewModel _monitor = new();
-    private readonly NodeGroupPageViewModel _controlGroups;
-    private readonly NodeGroupPageViewModel _temperatureZones;
+    private readonly PartitionPageViewModel _partitions;
     private readonly NodeBindingPageViewModel _nodeBindings;
     private readonly ConnectionPageViewModel _connections;
     private readonly PointTablePageViewModel _points;
@@ -31,8 +29,7 @@ public partial class MainWindow : Window
     private readonly StartupSettings _settings = StartupSettings.ForCurrentUser();
 
     private MonitorPage? _monitorPage;
-    private NodeGroupPage? _controlGroupPage;
-    private NodeGroupPage? _temperatureZonePage;
+    private PartitionPage? _partitionPage;
     private NodeBindingPage? _nodeBindingPage;
     private ConnectionPage? _connectionPage;
     private PointTablePage? _pointPage;
@@ -49,8 +46,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
-        _controlGroups = new NodeGroupPageViewModel(_topology, NodeGroupKind.Control, "分组");
-        _temperatureZones = new NodeGroupPageViewModel(_topology, NodeGroupKind.TemperatureZone, "温区");
+        _partitions = new PartitionPageViewModel(_topology);
         _nodeBindings = new NodeBindingPageViewModel(_topology);
         _connections = new ConnectionPageViewModel(_topology, new TransportFactory());
         _points = new PointTablePageViewModel(_topology, _connections);
@@ -180,6 +176,21 @@ public partial class MainWindow : Window
 
     private void ShowTopology() => SwitchPage(Topology, "拓扑结构", TopologyButton, showTopologyStatus: true);
 
+    private void OnPartitionClick(object? sender, RoutedEventArgs e) => ShowPartitions();
+
+    private void ShowPartitions()
+    {
+        if (_partitionPage is null)
+        {
+            _partitionPage = new PartitionPage { DataContext = _partitions };
+            _partitionPage.NavigateToTopologyRequested += (_, _) => ShowTopology();
+            _partitionPage.SaveRequested += async (_, _) => { await Topology.TrySaveAsync(this); _partitions.Reload(); };
+        }
+
+        _partitions.Reload();
+        SwitchPage(_partitionPage, "逻辑分区", PartitionButton, showTopologyStatus: true);
+    }
+
     private void OnNodeBindingClick(object? sender, RoutedEventArgs e)
     {
         if (_nodeBindingPage is null)
@@ -221,26 +232,6 @@ public partial class MainWindow : Window
         SwitchPage(_pointPage, "点位表", PointTableButton, showTopologyStatus: true);
     }
 
-    private void OnControlGroupClick(object? sender, RoutedEventArgs e) => ShowControlGroups();
-
-    private void ShowControlGroups() => ShowGroups(ref _controlGroupPage, _controlGroups, "控制分组", ControlGroupButton);
-
-    private void OnTemperatureZoneClick(object? sender, RoutedEventArgs e) =>
-        ShowGroups(ref _temperatureZonePage, _temperatureZones, "温区设定", TemperatureZoneButton);
-
-    private void ShowGroups(ref NodeGroupPage? page, NodeGroupPageViewModel groups, string title, Button button)
-    {
-        if (page is null)
-        {
-            page = new NodeGroupPage { DataContext = groups };
-            page.NavigateToTopologyRequested += (_, _) => ShowTopology();
-            page.SaveRequested += async (_, _) => { await Topology.TrySaveAsync(this); groups.Reload(); };
-        }
-
-        groups.Reload();
-        SwitchPage(page, title, button, showTopologyStatus: true);
-    }
-
     private void OnRecipeClick(object? sender, RoutedEventArgs e)
     {
         try { _recipes.Reload(); }
@@ -265,7 +256,11 @@ public partial class MainWindow : Window
         {
             _consolePage = new ConsolePage { DataContext = _console };
             _consolePage.NavigateToTopologyRequested += (_, _) => ShowTopology();
-            _consolePage.NavigateToControlGroupsRequested += (_, _) => ShowControlGroups();
+            _consolePage.NavigateToControlGroupsRequested += (_, _) =>
+            {
+                _partitions.ShowControlGroups();
+                ShowPartitions();
+            };
         }
 
         SwitchPage(_consolePage, "控制台", ConsoleButton, showTopologyStatus: false);
@@ -284,8 +279,8 @@ public partial class MainWindow : Window
         MainContent.Content = page;
         CurrentPageTitle.Text = title;
         TopologyStatusText.IsVisible = showTopologyStatus;
-        Button[] navButtons = [MonitorButton, TopologyButton, NodeBindingButton, ConnectionButton,
-            PointTableButton, ControlGroupButton, TemperatureZoneButton, RecipeButton, ScanButton, ConsoleButton, LogButton, BlackBoxButton];
+        Button[] navButtons = [MonitorButton, TopologyButton, PartitionButton, NodeBindingButton, ConnectionButton,
+            PointTableButton, RecipeButton, ScanButton, ConsoleButton, LogButton, BlackBoxButton];
         foreach (var button in navButtons) button.Classes.Set("current", ReferenceEquals(button, activeButton));
     }
 
