@@ -25,6 +25,7 @@ internal static class SqlitePointStore
             Scale TEXT NOT NULL DEFAULT '1',
             Presets TEXT NOT NULL DEFAULT '',
             Step INTEGER NOT NULL DEFAULT 1,
+            Function TEXT NOT NULL DEFAULT 'None',
             PRIMARY KEY(DeviceId, Area, Number),
             UNIQUE(DeviceId, Name),
             FOREIGN KEY(DeviceId) REFERENCES ConnectionDevices(Id) DEFERRABLE INITIALLY DEFERRED
@@ -33,7 +34,7 @@ internal static class SqlitePointStore
 
     // 早期的点表没有这些列，按默认值读取，再次保存时补上。
     private static readonly (string Name, string Type, string Default)[] AddedColumns =
-        [("Scale", "TEXT", "'1'"), ("Presets", "TEXT", "''"), ("Step", "INTEGER", "1")];
+        [("Scale", "TEXT", "'1'"), ("Presets", "TEXT", "''"), ("Step", "INTEGER", "1"), ("Function", "TEXT", "'None'")];
 
     public static IReadOnlyList<PlcPoint> Load(SqliteConnection connection, SqliteTransaction? transaction)
     {
@@ -45,9 +46,9 @@ internal static class SqlitePointStore
             var rows = connection.Query<PointRecord>(
                 $"SELECT DeviceId, Area, Number, Name, Type, CanWrite, Note, {added} FROM ConnectionPoints ORDER BY Position;",
                 transaction: transaction);
-            return Array.AsReadOnly(rows.Select(row => new PlcPoint(
-                row.DeviceId, row.Area, row.Number, row.Name, ParseType(row), row.CanWrite, row.Note,
-                ParseScale(row), row.Presets, row.Step)).ToArray());
+            return LegacyPointBindings.Apply(connection, transaction, Array.AsReadOnly(rows.Select(row => new PlcPoint(
+                row.DeviceId, row.Area, row.Number, row.Name, Parse<PointType>(row, "数据类型", row.Type), row.CanWrite, row.Note,
+                ParseScale(row), row.Presets, row.Step, Parse<PointFunction>(row, "功能", row.Function))).ToArray()));
         }
         catch (Exception ex) when (ex is DataException or SqliteException { SqliteErrorCode: 1 })
         {
@@ -57,18 +58,20 @@ internal static class SqlitePointStore
 
     public static void Replace(SqliteConnection connection, SqliteTransaction transaction, IReadOnlyList<PlcPoint> points)
     {
+        LegacyPointBindings.Drop(connection, transaction);
         connection.Execute(CreateSql, transaction: transaction);
         foreach (var (name, type, value) in AddedColumns.Where(column => !HasColumn(connection, transaction, column.Name)))
             connection.Execute($"ALTER TABLE ConnectionPoints ADD COLUMN {name} {type} NOT NULL DEFAULT {value};", transaction: transaction);
         connection.Execute("DELETE FROM ConnectionPoints;", transaction: transaction);
         connection.Execute("""
-            INSERT INTO ConnectionPoints (DeviceId, Area, Number, Name, Position, Type, CanWrite, Note, Scale, Presets, Step)
-            VALUES (@DeviceId, @Area, @Number, @Name, @Position, @Type, @CanWrite, @Note, @Scale, @Presets, @Step);
+            INSERT INTO ConnectionPoints (DeviceId, Area, Number, Name, Position, Type, CanWrite, Note, Scale, Presets, Step, Function)
+            VALUES (@DeviceId, @Area, @Number, @Name, @Position, @Type, @CanWrite, @Note, @Scale, @Presets, @Step, @Function);
             """, points.Select((point, position) => new
         {
             point.DeviceId, point.Area, point.Number, point.Name, Position = position,
             Type = point.Type.ToString(), point.CanWrite, point.Note,
-            Scale = point.Scale.ToString(CultureInfo.InvariantCulture), point.Presets, point.Step
+            Scale = point.Scale.ToString(CultureInfo.InvariantCulture), point.Presets, point.Step,
+            Function = point.Function.ToString()
         }), transaction);
     }
 
@@ -79,9 +82,10 @@ internal static class SqlitePointStore
         decimal.TryParse(row.Scale, NumberStyles.Float, CultureInfo.InvariantCulture, out var scale) ? scale
             : throw new InvalidDataException($"项目的点位表无效：点位 {row.Area}{row.Number} 的倍数“{row.Scale}”无法识别。");
 
-    private static PointType ParseType(PointRecord row) =>
-        Enum.GetValues<PointType>().Where(type => type.ToString() == row.Type).Cast<PointType?>().FirstOrDefault()
-        ?? throw new InvalidDataException($"项目的点位表无效：点位 {row.Area}{row.Number} 的数据类型“{row.Type}”无法识别。");
+    // 只认名称，数字写法不算。
+    private static T Parse<T>(PointRecord row, string column, string text) where T : struct, Enum =>
+        Enum.GetValues<T>().Where(value => value.ToString() == text).Cast<T?>().FirstOrDefault()
+        ?? throw new InvalidDataException($"项目的点位表无效：点位 {row.Area}{row.Number} 的{column}“{text}”无法识别。");
 
     private sealed class PointRecord
     {
@@ -95,5 +99,6 @@ internal static class SqlitePointStore
         public string Scale { get; init; } = string.Empty;
         public string Presets { get; init; } = string.Empty;
         public int Step { get; init; }
+        public string Function { get; init; } = string.Empty;
     }
 }

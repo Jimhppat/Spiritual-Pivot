@@ -21,9 +21,10 @@ public enum PointType { Bit, Int16, UInt16, Int32, Float }
 /// <param name="Scale">倍数，实际值等于 PLC 中的值乘以它。</param>
 /// <param name="Presets">可选的数值与名称，写法见 PointPresets。</param>
 /// <param name="Step">所在点位区的编号差，没有驱动时也能查重叠。</param>
+/// <param name="Function">程序用它来做什么，见 PointFunctions。</param>
 public sealed record PlcPoint(
     Guid DeviceId, string Area, int Number, string Name, PointType Type, bool CanWrite, string Note, decimal Scale = 1,
-    string Presets = "", int Step = 1)
+    string Presets = "", int Step = 1, PointFunction Function = PointFunction.None)
 {
     public string Address => $"{Area}{Number}";
 
@@ -56,6 +57,8 @@ public sealed record PlcPoint(
                 throw new InvalidOperationException($"模块“{table.Name}”的点位 {point.Address} 倍数无效。");
             if (PointPresets.TryParse(point.Presets, point.Type, out _) is { } error)
                 throw new InvalidOperationException($"模块“{table.Name}”的点位 {point.Address} {error}");
+            if (PointFunctions.Misfit(point) is { } reason)
+                throw new InvalidOperationException($"模块“{table.Name}”的点位 {point.Address} 不能用：{reason}");
             if (table.Used.Add(point) is { } conflict)
                 throw new InvalidOperationException($"模块“{table.Name}”的{conflict}");
         }

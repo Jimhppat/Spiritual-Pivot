@@ -33,7 +33,7 @@
     </Border>
 
     <!-- 已打开项目但尚无控制组时的空状态 -->
-    <Border IsVisible="{Binding ShowEmptyGroups}"
+    <Border IsVisible="{Binding ShowEmpty}"
             HorizontalAlignment="Center" VerticalAlignment="Center"
             Background="{StaticResource SurfaceBrush}"
             BorderBrush="{StaticResource InkBrush}" BorderThickness="2.5"
@@ -45,16 +45,16 @@
       </StackPanel>
     </Border>
 
-    <!-- 左侧只显示当前控制组，右侧下拉选组并操作 -->
-    <Grid x:Name="Workspace" IsVisible="{Binding HasGroups}" VerticalAlignment="Top"
+    <!-- 左侧只显示当前选中项，右侧下拉选择并操作 -->
+    <Grid x:Name="Workspace" IsVisible="{Binding HasItems}" VerticalAlignment="Top"
           Margin="24,20,24,6" ColumnSpacing="16">
       <Grid.ColumnDefinitions>
         <ColumnDefinition Width="*" />
         <ColumnDefinition Width="0.45*" MinWidth="272" MaxWidth="386" />
       </Grid.ColumnDefinitions>
 
-      <Border x:Name="CurrentGroup" x:DataType="vm:ConsoleGroupItemViewModel"
-              DataContext="{Binding $parent[ContentPage].((vm:ConsolePageViewModel)DataContext).SelectedGroup}"
+      <Border x:Name="CurrentItem" x:DataType="vm:ConsoleItemViewModel"
+              DataContext="{Binding $parent[ContentPage].((vm:ConsolePageViewModel)DataContext).SelectedItem}"
               Margin="0,0,6,6" Padding="16" Background="{StaticResource SurfaceBrush}"
               BorderBrush="{StaticResource InkBrush}" BorderThickness="2" BoxShadow="4 4 0 0 #0D0D0D">
         <StackPanel VerticalAlignment="Center" Spacing="12">
@@ -63,7 +63,7 @@
                        TextTrimming="CharacterEllipsis" VerticalAlignment="Center" ToolTip.Tip="{Binding Name}" />
             <TextBlock Grid.Column="1" Text="{Binding Status}" FontWeight="Bold" VerticalAlignment="Center" />
           </Grid>
-          <WrapPanel ItemSpacing="20">
+          <WrapPanel ItemSpacing="20" IsVisible="{Binding HasNodes}">
             <StackPanel Orientation="Horizontal" Spacing="6">
               <TextBlock Text="节点" FontWeight="Bold" VerticalAlignment="Center" />
               <TextBlock Classes="groupCount" Text="{Binding NodeCount}" />
@@ -81,38 +81,38 @@
               BorderThickness="2" BoxShadow="4 4 0 0 #0D0D0D">
         <StackPanel Spacing="16">
           <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
-            <ComboBox x:Name="GroupSelector" ItemsSource="{Binding Groups}"
-                      SelectedItem="{Binding SelectedGroup, Mode=TwoWay}" AutomationProperties.Name="选择控制组"
+            <ComboBox x:Name="ItemSelector" ItemsSource="{Binding Items}"
+                      SelectedItem="{Binding SelectedItem, Mode=TwoWay}" AutomationProperties.Name="选择启停点位或控制组"
                       HorizontalAlignment="Stretch" Height="42" CornerRadius="0" BorderThickness="2"
                       BorderBrush="{StaticResource InkBrush}" Background="{StaticResource DeckBrush}"
-                      ToolTip.Tip="{Binding SelectedGroup.Name}">
+                      ToolTip.Tip="{Binding SelectedItem.Name}">
               <ComboBox.ItemTemplate>
-                <DataTemplate DataType="vm:ConsoleGroupItemViewModel">
+                <DataTemplate DataType="vm:ConsoleItemViewModel">
                   <TextBlock Text="{Binding Name}" FontSize="16" FontWeight="ExtraBold" TextTrimming="CharacterEllipsis" />
                 </DataTemplate>
               </ComboBox.ItemTemplate>
             </ComboBox>
-            <TextBlock Grid.Column="1" Text="{Binding SelectedGroup.Status}" FontWeight="Bold"
+            <TextBlock Grid.Column="1" Text="{Binding SelectedItem.Status}" FontWeight="Bold"
                        VerticalAlignment="Center" />
           </Grid>
           <Grid ColumnDefinitions="*,*,*" ColumnSpacing="10"
-                IsEnabled="{Binding SelectedGroup, Converter={x:Static ObjectConverters.IsNotNull}}">
+                IsEnabled="{Binding SelectedItem, Converter={x:Static ObjectConverters.IsNotNull}}">
             <Button x:Name="StartButton" Classes="projectAction consoleAction accent" Click="OnStartClick"
-                    IsEnabled="{Binding SelectedGroup.CanStart}" AutomationProperties.Name="开始">
+                    IsEnabled="{Binding SelectedItem.CanStart}" AutomationProperties.Name="开始">
               <StackPanel Orientation="Horizontal" Spacing="6">
                 <Path Width="14" Height="14" Fill="{Binding $parent[Button].Foreground}" Data="M2,0 L14,7 L2,14 Z" />
                 <TextBlock Text="开始" />
               </StackPanel>
             </Button>
             <Button x:Name="StopButton" Grid.Column="1" Classes="projectAction consoleAction" Click="OnStopClick"
-                    IsEnabled="{Binding SelectedGroup.CanStop}" AutomationProperties.Name="停止">
+                    IsEnabled="{Binding SelectedItem.CanStop}" AutomationProperties.Name="停止">
               <StackPanel Orientation="Horizontal" Spacing="6">
                 <Path Width="14" Height="14" Fill="{Binding $parent[Button].Foreground}" Data="M1,1 H13 V13 H1 Z" />
                 <TextBlock Text="停止" />
               </StackPanel>
             </Button>
             <Button x:Name="ScanButton" Grid.Column="2" Classes="projectAction consoleAction" Click="OnScanClick"
-                    IsEnabled="{Binding SelectedGroup.CanScan}" AutomationProperties.Name="扫码">
+                    IsEnabled="{Binding SelectedItem.CanScan}" AutomationProperties.Name="扫码">
               <StackPanel Orientation="Horizontal" Spacing="6">
                 <Path Width="16" Height="16" Stroke="{Binding $parent[Button].Foreground}" StrokeThickness="2"
                       Data="M1,6 V1 H6 M10,1 H15 V6 M15,10 V15 H10 M6,15 H1 V10 M2,8 H14" />

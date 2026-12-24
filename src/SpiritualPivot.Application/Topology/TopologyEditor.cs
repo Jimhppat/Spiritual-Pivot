@@ -13,7 +13,6 @@ public sealed class TopologyEditor
     private readonly ControlGroupDraft _controlGroups;
     private readonly ChannelDraft _channels;
     private readonly BusDeviceDraft _busDevices;
-    private readonly PointBindingDraft _bindings;
     private BarcodeDefaultProfile _barcodeDefaults;
     private bool _hasChanges;
     private bool _hasTopologyChanges;
@@ -32,7 +31,6 @@ public sealed class TopologyEditor
         _controlGroups = new ControlGroupDraft(_snapshot, project.GetControlGroups());
         _channels = new ChannelDraft(_snapshot, project.GetChannels());
         _busDevices = new BusDeviceDraft(project.GetBuses(), project.GetDevices(), project.GetPoints());
-        _bindings = new PointBindingDraft(project.GetBindings(), _channels.GetAll(), _busDevices.Points);
     }
 
     public TopologyNode Root => _snapshot.Root;
@@ -183,72 +181,30 @@ public sealed class TopologyEditor
     public ChannelTwin CreateChannel(Guid nodeId, string? name = null) => Edit(() => _channels.Create(nodeId, name));
     public void RenameChannel(Guid nodeId, Guid channelId, string name) =>
         EditIfChanged(() => _channels.Rename(nodeId, channelId, name));
-    public void DeleteChannel(Guid nodeId, Guid channelId) => EditAndPrune(() => _channels.Delete(nodeId, channelId));
+    public void DeleteChannel(Guid nodeId, Guid channelId) => Edit(() => _channels.Delete(nodeId, channelId));
 
     public IReadOnlyList<BusDefinition> GetBuses() => _busDevices.Buses;
     public BusDefinition CreateBus(string name, BusEndpoint endpoint, BusTimeouts? timeouts = null) =>
         Edit(() => _busDevices.CreateBus(name, endpoint, timeouts));
     public void RenameBus(Guid id, string name) => EditIfChanged(() => _busDevices.RenameBus(id, name));
     public void UpdateBus(BusDefinition bus) => EditIfChanged(() => _busDevices.UpdateBus(bus));
-    public void DeleteBus(Guid id) => EditAndPrune(() => _busDevices.DeleteBus(id));
+    public void DeleteBus(Guid id) => Edit(() => _busDevices.DeleteBus(id));
 
     public IReadOnlyList<DeviceDefinition> GetDevices() => _busDevices.Devices;
     public IReadOnlyList<DeviceDefinition> CreateDevices(
         Guid busId, DeviceModel model, string name, int station = 1, int count = 1) =>
         Edit(() => _busDevices.CreateDevices(busId, model, name, station, count));
     public void UpdateDevice(DeviceDefinition device) => EditIfChanged(() => _busDevices.UpdateDevice(device));
-    public void DeleteDevice(Guid id) => EditAndPrune(() => _busDevices.DeleteDevice(id));
+    public void DeleteDevice(Guid id) => Edit(() => _busDevices.DeleteDevice(id));
 
     public IReadOnlyList<PlcPoint> GetPoints(Guid deviceId) => _busDevices.GetPoints(deviceId);
     public void AddPoint(PlcPoint point, PlcPoint? before = null) => EditIfChanged(() => _busDevices.AddPoint(point, before));
-    /// <summary>已绑定的点位改编号时绑定跟着走，会使绑定失效的改动被拒绝。</summary>
-    public void UpdatePoint(PlcPoint current, PlcPoint next) => EditIfChanged(() =>
-    {
-        var binding = _bindings.Find(current);
-        if (binding?.Misfit(next) is { } reason)
-            throw new InvalidOperationException($"点位 {current.Address} 已绑定到“{OwnerOf(binding)}”，{reason}请先修改绑定。");
-        if (!_busDevices.UpdatePoint(current, next)) return false;
-        if (binding is not null) _bindings.Replace(binding, binding with { Area = next.Area, Number = next.Number });
-        return true;
-    });
+    public void UpdatePoint(PlcPoint current, PlcPoint next) => EditIfChanged(() => _busDevices.UpdatePoint(current, next));
     public void DeletePoints(Guid deviceId, IReadOnlyCollection<PlcPoint> points) =>
-        EditIfChanged(() => _busDevices.DeletePoints(deviceId, points) && PruneBindings());
-    /// <summary>整表替换一台 PLC 的点表，失效的绑定一并移除。</summary>
+        EditIfChanged(() => _busDevices.DeletePoints(deviceId, points));
+    /// <summary>整表替换一台 PLC 的点表。</summary>
     public void ReplacePoints(Guid deviceId, IReadOnlyList<PlcPoint> points) =>
-        EditIfChanged(() => _busDevices.ReplacePoints(deviceId, points) && PruneBindings());
-
-    /// <summary>节点绑定的全部点位，跨通道按写入顺序排列。</summary>
-    public IReadOnlyList<PointBinding> GetNodeBindings(Guid nodeId) => _bindings.GetByChannels(ChannelIdsOf(nodeId));
-    public IReadOnlyList<PointBinding> GetBindings(Guid channelId) => _bindings.GetByChannels(new HashSet<Guid> { channelId });
-    public bool IsBound(PlcPoint point) => _bindings.Find(point) is not null;
-
-    /// <summary>点位表换成这些点位后会失效的绑定数量。</summary>
-    public int CountLostBindings(Guid deviceId, IReadOnlyList<PlcPoint> points) => _bindings.GetAll().Count(binding =>
-        binding.DeviceId == deviceId && (points.FirstOrDefault(binding.Uses) is not { } point || binding.Misfit(point) is not null));
-
-    /// <summary>给节点绑定点位，没有指定通道时新建一个。</summary>
-    public PointBinding AddBinding(Guid nodeId, Guid? channelId, PlcPoint point, string? onStart, string? onStop) => Edit(() =>
-    {
-        // 先校验再建通道，失败时不留下空通道。
-        var binding = PointBinding.Create(channelId ?? Guid.Empty, point, onStart, onStop);
-        CheckFree(point, null);
-        if (channelId is null) binding = binding with { ChannelId = _channels.Create(nodeId, null).Id };
-        _bindings.Add(binding);
-        return binding;
-    });
-
-    public PointBinding UpdateBinding(PointBinding current, Guid channelId, PlcPoint point, string? onStart, string? onStop)
-    {
-        var next = PointBinding.Create(channelId, point, onStart, onStop);
-        CheckFree(point, current);
-        EditIfChanged(() => _bindings.Replace(current, next));
-        return next;
-    }
-
-    /// <summary>在同一节点内调整写入顺序。</summary>
-    public void MoveBinding(PointBinding binding, bool up) =>
-        EditIfChanged(() => _bindings.Move(binding, ChannelIdsOf(ChannelOf(binding).NodeId), up));
-    public void DeleteBinding(PointBinding binding) => Edit(() => _bindings.Delete(binding));
+        EditIfChanged(() => _busDevices.ReplacePoints(deviceId, points));
 
     public void Save()
     {
@@ -256,7 +212,7 @@ public sealed class TopologyEditor
         if (_hasChanges)
         {
             _project.Save(_snapshot, _barcodeDefaults, _controlGroups.Groups,
-                _channels.GetAll(), _busDevices.Buses, _busDevices.Devices, _busDevices.Points, _bindings.GetAll());
+                _channels.GetAll(), _busDevices.Buses, _busDevices.Devices, _busDevices.Points);
         }
 
         _isCommitted = true;
@@ -275,30 +231,6 @@ public sealed class TopologyEditor
         EnsureSessionEditable();
         action();
         _hasChanges = true;
-    }
-
-    private void EditAndPrune(Action action) => Edit(() => { action(); PruneBindings(); });
-
-    private bool PruneBindings()
-    {
-        _bindings.Prune(_channels.GetAll(), _busDevices.Points);
-        return true;
-    }
-
-    private void CheckFree(PlcPoint point, PointBinding? self)
-    {
-        if (!_busDevices.Points.Contains(point)) throw new KeyNotFoundException($"未找到点位 {point.Address}。");
-        if (_bindings.Find(point) is { } other && other != self)
-            throw new InvalidOperationException($"点位 {point.Address} 已绑定到“{OwnerOf(other)}”，不能重复绑定。");
-    }
-
-    private HashSet<Guid> ChannelIdsOf(Guid nodeId) => _channels.GetByNode(nodeId).Select(channel => channel.Id).ToHashSet();
-    private ChannelTwin ChannelOf(PointBinding binding) => _channels.GetAll().First(item => item.Id == binding.ChannelId);
-
-    private string OwnerOf(PointBinding binding)
-    {
-        var channel = ChannelOf(binding);
-        return $"{_snapshot.GetNode(channel.NodeId).Name} / {channel.Name}";
     }
 
     private void EditIfChanged(Func<bool> action)
@@ -340,7 +272,6 @@ public sealed class TopologyEditor
         {
             foreach (var target in targets) removedNodes.AddRange(_snapshot.RemoveNode(target.Id));
             _channels.RemoveByNodes(removedNodes);
-            PruneBindings();
             _controlGroups.PruneMissing();
             _hasChanges = true;
             _hasTopologyChanges = true;

@@ -155,13 +155,6 @@ public sealed class PointTablePageViewModel : INotifyPropertyChanged
             type == PointType.Bit ? "" : "1");
     }
 
-    /// <summary>删除选中点位会解除的绑定数量。</summary>
-    internal int LostBindings()
-    {
-        var (editor, device) = Context();
-        return editor.CountLostBindings(device.Device.Id, [.. device.Points.Except(Selection)]);
-    }
-
     internal void DeleteSelected()
     {
         var (editor, device) = Context();
@@ -264,14 +257,20 @@ public sealed class PointTablePageViewModel : INotifyPropertyChanged
     }
 
     /// <summary>整表导入，有任何错误都不改动现有点位。</summary>
-    /// <param name="confirm">已有点位或要换型号时，用新型号和现有、新的、解除绑定的数量询问。</param>
+    /// <param name="confirm">已有点位或要换型号时，用新型号和现有、新的、失去功能的数量询问。</param>
     internal Task ImportAsync(string path, Func<string?, int, int, int, Task<bool>> confirm) => _topology.RunExclusiveAsync(async () =>
     {
         // 执行期间锁定整个项目，不会换到另一台 PLC。
         var (editor, device) = Context();
         Report(null, []);
         var drivers = _drivers();
-        var (points, errors, model) = await Task.Run(() => PointImport.Check(device.Device, PointTableFile.Read(path), drivers));
+        var (points, errors, model) = await Task.Run(() =>
+        {
+            var rows = PointTableFile.Read(path);
+            var result = PointImport.Check(device.Device, rows, drivers);
+            // 厂家的表格没有功能列，已分配的功能要留下。
+            return rows.All(row => row.Function is null) ? result with { Points = PointFunctions.Keep(result.Points, device.Points) } : result;
+        });
         var file = Path.GetFileName(path);
         if (errors.Count > 0)
         {
@@ -286,7 +285,7 @@ public sealed class PointTablePageViewModel : INotifyPropertyChanged
             return;
         }
 
-        if ((device.Count > 0 || model is not null) && !await confirm(model?.Name, device.Count, points.Count, editor.CountLostBindings(device.Device.Id, points))) return;
+        if ((device.Count > 0 || model is not null) && !await confirm(model?.Name, device.Count, points.Count, PointFunctions.CountLost(points, device.Points))) return;
         editor.ReplacePoints(device.Device.Id, points);
         if (model is not null) editor.UpdateDevice(device.Device with { Model = model.Id });
         if (points.Count > 0 && !points.Any(InTable)) TableIndex = 1 - TableIndex;

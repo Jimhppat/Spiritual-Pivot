@@ -17,8 +17,16 @@ public partial class ConsolePage : ContentPage
         InitializeComponent();
         var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
         timer.Tick += (_, _) => ViewModel?.Refresh();
-        AttachedToVisualTree += (_, _) => timer.Start();
-        DetachedFromVisualTree += (_, _) => timer.Stop();
+        AttachedToVisualTree += (_, _) =>
+        {
+            timer.Start();
+            ViewModel?.SetVisible(true);
+        };
+        DetachedFromVisualTree += (_, _) =>
+        {
+            timer.Stop();
+            ViewModel?.SetVisible(false);
+        };
     }
 
     private ConsolePageViewModel? ViewModel => DataContext as ConsolePageViewModel;
@@ -29,13 +37,31 @@ public partial class ConsolePage : ContentPage
     private void OnNavigateControlGroupsClick(object? sender, RoutedEventArgs e) =>
         NavigateToControlGroupsRequested?.Invoke(this, EventArgs.Empty);
 
-    private void OnStartClick(object? sender, RoutedEventArgs e) => ViewModel?.SelectedGroup?.Start();
+    private async void OnStartClick(object? sender, RoutedEventArgs e) => await RunAsync("启动失败", item => item.StartAsync());
 
-    private void OnStopClick(object? sender, RoutedEventArgs e) => ViewModel?.SelectedGroup?.Stop();
+    private async void OnStopClick(object? sender, RoutedEventArgs e) => await RunAsync("停止失败", item => item.StopAsync());
+
+    private async Task RunAsync(string failure, Func<ConsoleItemViewModel, Task<string?>> action)
+    {
+        if (ViewModel?.SelectedItem is not { } item) return;
+        string title = $"{item.Name}{failure}";
+        try
+        {
+            if (await action(item) is { } error) await ShowErrorAsync(title, new InvalidOperationException(error));
+        }
+        catch (Exception ex) { await ShowErrorAsync(title, ex); }
+    }
+
+    // 已离开控制台时只记日志，不再弹窗。
+    private async Task ShowErrorAsync(string title, Exception error)
+    {
+        if (TopLevel.GetTopLevel(this) is Window owner) await ProjectDialog.ShowErrorAsync(owner, title, error);
+        else AppLog.Failure("界面", title, error);
+    }
 
     private async void OnScanClick(object? sender, RoutedEventArgs e)
     {
-        if (!Workspace.IsEnabled || ViewModel is not { SelectedGroup: { CanScan: true } group } vm ||
+        if (!Workspace.IsEnabled || ViewModel is not { SelectedItem: ConsoleGroupItemViewModel { CanScan: true } group } vm ||
             TopLevel.GetTopLevel(this) is not Window owner)
             return;
 
@@ -46,7 +72,7 @@ public partial class ConsolePage : ContentPage
         {
             scan = vm.CreateScan();
             await scan.OpenControlGroupAsync(group.GroupId);
-            if (TopLevel.GetTopLevel(this) != owner || vm.SelectedGroup != group)
+            if (TopLevel.GetTopLevel(this) != owner || vm.SelectedItem != group)
             {
                 scan.Close();
                 return;

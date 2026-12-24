@@ -18,10 +18,12 @@ public partial class PointDialog : Window
         (Title, _areas, _apply) = (title, areas, apply);
         Type.ItemsSource = PointTable.Types.Select(item => item.Text).ToArray();
         Access.ItemsSource = new[] { PointTable.ReadOnly, PointTable.ReadWrite };
+        Function.ItemsSource = PointFunctions.All.Select(item => item.Text).ToArray();
         Address.Text = row.Address;
         PointName.Text = row.Name;
         Type.SelectedItem = row.Type;
         Access.SelectedItem = row.Access;
+        Function.SelectedItem = row.Function ?? PointFunctions.TextOf(PointFunction.None);
         Note.Text = row.Note;
         PointScale.Text = row.Scale;
         Presets.Load(row.Presets);
@@ -107,7 +109,7 @@ public partial class PointDialog : Window
         {
             _apply(new PointRow(0, Address.Text ?? "", PointName.Text ?? "", Type.SelectedItem as string ?? "",
                 Access.SelectedItem as string ?? "", Note.Text ?? "", PointScale.Text ?? "",
-                ReadPresets()));
+                ReadPresets(), Function.SelectedItem as string));
             Close();
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or KeyNotFoundException)

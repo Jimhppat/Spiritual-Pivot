@@ -45,7 +45,7 @@ public partial class PointTablePage : ContentPage
     }
 
     // 宽度固定下来，表头和各行的列才能对齐。
-    private void OnTableSizeChanged(object? sender, SizeChangedEventArgs e) => Table.Width = Math.Max(840, e.NewSize.Width);
+    private void OnTableSizeChanged(object? sender, SizeChangedEventArgs e) => Table.Width = Math.Max(908, e.NewSize.Width);
 
     private void OnSelectionChanged(object? sender, SelectionChangedEventArgs e) =>
         ViewModel.Select([.. PointList.SelectedItems!.OfType<PointItem>()]);
@@ -195,7 +195,7 @@ public partial class PointTablePage : ContentPage
         if (ViewModel is not { CanDelete: true, IsBusy: false } vm) return;
         var message = vm.Selection.Count == 1 ? $"确认删除点位 {vm.Selection[0].Address}“{vm.Selection[0].Name}”？"
             : $"确认删除选中的 {vm.Selection.Count} 个点位？";
-        if (await ProjectDialog.ConfirmAsync(owner, "删除点位", message + ProjectDialog.LostBindings(vm.LostBindings()), "删除")) vm.DeleteSelected();
+        if (await ProjectDialog.ConfirmAsync(owner, "删除点位", message, "删除")) vm.DeleteSelected();
     });
 
     private async void OnReadClick(object? sender, RoutedEventArgs e) =>
@@ -214,7 +214,7 @@ public partial class PointTablePage : ContentPage
                 ? $"表格中的点位适用于“{model}”，与模块现在的型号不同。\n\n确认把型号改为“{model}”，并导入 {next} 个点位？" +
                     (current == 0 ? "" : $"\n\n现有的 {current} 个点位会被替换。")
                 : next == 0 ? $"表格中没有点位，确认清空现有的 {current} 个点位？"
-                : $"确认用“{file.Name}”替换现有点位？\n\n现有 {current} 个，替换后 {next} 个。") + ProjectDialog.LostBindings(lost), model is not null ? "切换并导入" : next == 0 ? "清空" : "替换"));
+                : $"确认用“{file.Name}”替换现有点位？\n\n现有 {current} 个，替换后 {next} 个。") + ProjectDialog.LostFunctions(lost), model is not null ? "切换并导入" : next == 0 ? "清空" : "替换"));
     });
 
     private async void OnExportClick(object? sender, RoutedEventArgs e) => await RunAsync("导出点位表失败", async owner =>

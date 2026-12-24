@@ -5,6 +5,7 @@ using SpiritualPivot.Application.Connections;
 using SpiritualPivot.Application.Devices;
 using SpiritualPivot.Communication;
 using SpiritualPivot.Drivers;
+using SpiritualPivot.Functions;
 using Xunit;
 
 namespace SpiritualPivot.Kernel.Tests;
@@ -178,6 +179,62 @@ public sealed class PointWriterTests : IAsyncDisposable
         await other;
         await Task.Delay(100);
         Assert.Empty(_requests);
+    }
+
+    /// <summary>开关功能经真实连接写入、读取，断线后恢复。</summary>
+    [Fact]
+    public async Task Switch_WritesOnce_FollowsThePlc_AndRecovers()
+    {
+        PlcPoint point = new(_plc.Id, "VW", 100, "设备启动", PointType.Int16, true, "", 1, "0=OFF;1=ON", Step: 2);
+        await using var power = new LatchingSwitch(Access, _plc with { Model = TestDevices.Smart.Id }, point, TimeSpan.FromMilliseconds(20));
+        using var stop = new CancellationTokenSource();
+        // 总线还没打开就开始读，打开后自己恢复。
+        var watch = power.WatchAsync(stop.Token);
+        await _service.ConnectAllAsync();
+        await WaitForAsync("OFF");
+
+        var result = await power.SetAsync(power.Options[1]);
+        Assert.True(result.IsConfirmed, result.Message);
+        Assert.Equal(1, _memory[50]);
+        await WaitForAsync("ON");
+        // PLC 自己改了值，也能看到。
+        _memory[50] = 0;
+        await WaitForAsync("OFF");
+        _muteReads = true;
+        await WaitForAsync(null);
+        _muteReads = false;
+        await WaitForAsync("OFF");
+        Assert.Single(_requests, request => request[1] == 6);
+
+        await stop.CancelAsync();
+        await watch;
+        Assert.Null(power.Current);
+
+        Task WaitForAsync(string? name) => WaitUntilAsync(() => power.Current?.Name == name);
+    }
+
+    [Fact]
+    public async Task KeepAliveSwitch_RepeatsOnTheRealConnection_UntilTurnedOff()
+    {
+        await _service.ConnectAllAsync();
+        PlcPoint point = new(_plc.Id, "M", 10, "启动", PointType.Bit, true, "");
+        var (on, off) = (PointControl.OptionsOf(point)[0], PointControl.OptionsOf(point)[1]);
+        await using var power = new KeepAliveSwitch(Access, _plc, point, off, TimeSpan.FromMilliseconds(50), TimeSpan.FromSeconds(30));
+        Assert.True((await power.SetAsync(on)).IsConfirmed);
+        await WaitUntilAsync(() => Writes() >= 3);
+        Assert.True((await power.SetAsync(off)).IsConfirmed);
+        var count = Writes();
+        await Task.Delay(300);
+        Assert.Equal(count, Writes());
+        Assert.Equal(0, _memory[10]);
+
+        int Writes() => _requests.Count(request => request[1] == 6);
+    }
+
+    private static async Task WaitUntilAsync(Func<bool> condition)
+    {
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        while (!condition()) await Task.Delay(10, limit.Token);
     }
 
     private Task<PointWriteResult> SendAsync(PlcPoint point, string name) => Access.WriteAsync(_plc, point, PointPresets.Of(point).Single(preset => preset.Name == name));

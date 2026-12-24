@@ -24,6 +24,7 @@ public sealed class PointItem(PlcPoint point, bool canFill) : INotifyPropertyCha
     public string Name => Point.Name;
     public string Type => PointTable.TextOf(Point.Type);
     public string Scale => PointTable.ScaleOf(Point);
+    public string Function => Point.Function == PointFunction.None ? "" : PointFunctions.TextOf(Point.Function);
     public string Note => Point.Note;
     public string Presets => Point.Presets.Replace(";", "  ");
 

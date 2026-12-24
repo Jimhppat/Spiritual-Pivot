@@ -122,7 +122,7 @@
                       SizeChanged="OnTableSizeChanged">
           <Grid x:Name="Table" RowDefinitions="Auto,*">
             <Border Background="{StaticResource InkBrush}" Padding="14,7">
-              <Grid ColumnDefinitions="74,3*,108,68,96,64,4*,3*" ColumnSpacing="12">
+              <Grid ColumnDefinitions="74,3*,108,68,96,64,56,4*,3*" ColumnSpacing="12">
                 <Grid.Styles>
                   <Style Selector="TextBlock">
                     <Setter Property="Foreground" Value="{StaticResource SurfaceBrush}" />
@@ -135,8 +135,9 @@
                 <TextBlock Grid.Column="3" Text="倍数" />
                 <TextBlock Grid.Column="4" Text="实际值" />
                 <TextBlock Grid.Column="5" Text="下发" IsVisible="{Binding IsWritable}" />
-                <TextBlock Grid.Column="6" Text="点表" />
-                <TextBlock Grid.Column="7" Text="说明" />
+                <TextBlock Grid.Column="6" Text="功能" IsVisible="{Binding IsWritable}" />
+                <TextBlock Grid.Column="7" Text="点表" />
+                <TextBlock Grid.Column="8" Text="说明" />
               </Grid>
             </Border>
 
@@ -165,7 +166,7 @@
               </ListBox.Styles>
               <ListBox.ItemTemplate>
                 <DataTemplate x:DataType="vm:PointItem">
-                  <Grid ColumnDefinitions="74,3*,108,68,96,64,4*,3*" ColumnSpacing="12" Background="Transparent">
+                  <Grid ColumnDefinitions="74,3*,108,68,96,64,56,4*,3*" ColumnSpacing="12" Background="Transparent">
                     <Grid.Styles>
                       <Style Selector="TextBlock">
                         <Setter Property="Foreground" Value="{StaticResource InkBrush}" />
@@ -195,8 +196,9 @@
                     <Button Grid.Column="5" Classes="projectAction" Content="下发" IsVisible="{Binding CanSend}" IsEnabled="{Binding IsIdle}"
                             MinWidth="0" MinHeight="0" Height="26" Margin="0,-4" Padding="10,0" HorizontalAlignment="Left"
                             Click="OnSendClick" />
-                    <TextBlock Grid.Column="6" Text="{Binding Presets}" ToolTip.Tip="{Binding Presets}" />
-                    <TextBlock Grid.Column="7" Text="{Binding Note}" ToolTip.Tip="{Binding Note}" />
+                    <TextBlock Grid.Column="6" Text="{Binding Function}" FontWeight="Bold" />
+                    <TextBlock Grid.Column="7" Text="{Binding Presets}" ToolTip.Tip="{Binding Presets}" />
+                    <TextBlock Grid.Column="8" Text="{Binding Note}" ToolTip.Tip="{Binding Note}" />
                   </Grid>
                 </DataTemplate>
               </ListBox.ItemTemplate>

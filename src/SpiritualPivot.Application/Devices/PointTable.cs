@@ -4,8 +4,9 @@ namespace SpiritualPivot.Application.Devices;
 
 /// <summary>表格中未经校验的一行。</summary>
 /// <param name="Number">表格行号，用于报错。</param>
+/// <param name="Function">表格没有功能列时为 null。</param>
 public sealed record PointRow(int Number, string Address, string Name, string Type, string Access, string Note,
-    string Scale = "", string Presets = "");
+    string Scale = "", string Presets = "", string? Function = null);
 
 /// <summary>解析结果，有错误时不应使用点位。</summary>
 public sealed record PointTableResult(IReadOnlyList<PlcPoint> Points, IReadOnlyList<string> Errors);
@@ -27,7 +28,8 @@ public static class PointTable
     public static string AccessOf(PlcPoint point) => point.CanWrite ? ReadWrite : ReadOnly;
 
     public static PointRow RowOf(PlcPoint point) =>
-        new(0, point.Address, point.Name, TextOf(point.Type), AccessOf(point), point.Note, ScaleOf(point), point.Presets);
+        new(0, point.Address, point.Name, TextOf(point.Type), AccessOf(point), point.Note, ScaleOf(point), point.Presets,
+            PointFunctions.TextOf(point.Function));
 
     /// <summary>倍数的文字，没有倍数时为空。</summary>
     public static string ScaleOf(PlcPoint point) => !point.HasScale ? ""
@@ -146,9 +148,16 @@ public static class PointTable
         var access = row.Access.Trim();
         if (access is not (ReadOnly or ReadWrite)) reasons.Add(Unknown("读写", access, [ReadOnly, ReadWrite]));
 
-        return reasons.Count > 0 ? null
-            : new PlcPoint(deviceId, area, number, name, type.Type, access == ReadWrite, row.Note.Trim(), scale, PointPresets.Format(presets),
-                areas.FirstOrDefault(item => item.Name == area)?.Step ?? 1);
+        var functionText = row.Function?.Trim() is { Length: > 0 } text ? text : PointFunctions.TextOf(PointFunction.None);
+        var function = PointFunctions.All.FirstOrDefault(item => item.Text == functionText);
+        if (function.Text is null) reasons.Add(Unknown("功能", functionText, PointFunctions.All.Select(item => item.Text)));
+        if (reasons.Count > 0) return null;
+
+        var point = new PlcPoint(deviceId, area, number, name, type.Type, access == ReadWrite, row.Note.Trim(), scale,
+            PointPresets.Format(presets), areas.FirstOrDefault(item => item.Name == area)?.Step ?? 1, function.Function);
+        if (PointFunctions.Misfit(point) is not { } reason) return point;
+        reasons.Add(reason);
+        return null;
     }
 
     private static string Unknown(string column, string text, IEnumerable<string> allowed) =>

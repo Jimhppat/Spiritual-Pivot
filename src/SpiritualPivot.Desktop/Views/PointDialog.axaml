@@ -41,6 +41,10 @@
             <TextBlock Classes="field" Text="读写" />
             <ComboBox Grid.Column="1" x:Name="Access" AutomationProperties.Name="读写" />
           </Grid>
+          <Grid ColumnDefinitions="96,*">
+            <TextBlock Classes="field" Text="功能" />
+            <ComboBox Grid.Column="1" x:Name="Function" AutomationProperties.Name="功能" />
+          </Grid>
           <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12" MinHeight="38">
             <CheckBox x:Name="HasPresets" Content="配置点表" FontWeight="Bold" VerticalAlignment="Center" />
             <TextBlock x:Name="PresetNames" Grid.Column="1" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
