@@ -34,6 +34,7 @@
     <ProjectReference Include="..\..\src\SpiritualPivot.Application\SpiritualPivot.Application.csproj" />
     <ProjectReference Include="..\..\src\SpiritualPivot.Communication\SpiritualPivot.Communication.csproj" />
     <ProjectReference Include="..\..\src\SpiritualPivot.Drivers\SpiritualPivot.Drivers.csproj" />
+    <ProjectReference Include="..\..\src\SpiritualPivot.Functions\SpiritualPivot.Functions.csproj" />
   </ItemGroup>
 
 </Project>
