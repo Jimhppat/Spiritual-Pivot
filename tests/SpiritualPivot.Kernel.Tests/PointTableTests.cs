@@ -139,11 +139,55 @@ public sealed class PointTableTests : IDisposable
     }
 
     [Fact]
+    public void Switch_RemembersItsStates_WhateverTheNames()
+    {
+        Assert.Equal("0=OFF;1=ON", Write(("0", ""), ("1", "ON"), PointType.Bit));
+        Assert.Equal("5=OFF;-1=ON", Write((" 5 ", null), ("-1", " "), PointType.Int16));
+        Assert.Equal("OFF:0=OFF;ON:1=心跳复位", Write(("0", "OFF"), ("1", " 心跳复位 "), PointType.Int16));
+        Refuse(("", ""), ("1", ""), PointType.Int16, "OFF 的触发值应为 -32768 至 32767 的整数");
+        Refuse(("0", ""), ("2", ""), PointType.Bit, "ON 的触发值应为 0 至 1 的整数");
+        Refuse(("0", ""), ("1.5", ""), PointType.UInt16, "ON 的触发值应为 0 至 65535 的整数");
+        Refuse(("1", ""), ("01", ""), PointType.Int16, "不能相同");
+        Refuse(("0", "停"), ("1", "停"), PointType.Int16, "名称“停”重复");
+        Refuse(("0", "a;b"), ("1", ""), PointType.Int16, "OFF 的名称不能包含等号和分号");
+        Refuse(("0", "on"), ("1", "运行"), PointType.Int16, "不能对调");
+
+        static string Write((string?, string?) off, (string?, string?) on, PointType type) => PointPresets.FromSwitch(off, on, type);
+
+        static void Refuse((string?, string?) off, (string?, string?) on, PointType type, string reason) =>
+            Assert.Contains(reason, Assert.Throws<ArgumentException>(() => PointPresets.FromSwitch(off, on, type)).Message);
+    }
+
+    [Theory]
+    [InlineData("3=On;7=off", 7, 3, "3=On;7=off")]
+    [InlineData("ON:1=运行;OFF:0=停止", 0, 1, "OFF:0=停止;ON:1=运行")]
+    [InlineData(" on ： 2 = 运行 \n off:1=停止", 1, 2, "OFF:1=停止;ON:2=运行")]
+    [InlineData("OFF:0=OFF;ON:1=ON", 0, 1, "0=OFF;1=ON")]
+    [InlineData("0=停止;1=ON", null, null, "0=停止;1=ON")]
+    [InlineData("1=运行;0=停止", null, null, "1=运行;0=停止")]
+    [InlineData("0=OFF;1=ON;2=AUTO", null, null, "0=OFF;1=ON;2=AUTO")]
+    [InlineData("", null, null, "")]
+    public void Switch_IsRecognisedByStateOrDefaultNames(string text, int? off, int? on, string written)
+    {
+        Assert.Null(PointPresets.TryParse(text, PointType.Int16, out var table));
+        Assert.Equal((off, on), (table.Switch?.Off.Value, table.Switch?.On.Value));
+        Assert.Equal(written, table.Text);
+    }
+
+    [Theory]
+    [InlineData("OFF:0=停止", "只能有 OFF 和 ON 两项")]
+    [InlineData("OFF:0=停止;1=运行", "只能有 OFF 和 ON 两项")]
+    [InlineData("OFF:0=停止;OFF:1=运行", "只能有 OFF 和 ON 两项")]
+    [InlineData("OFF:0=停止;ON:1=运行;2=检修", "只能有 OFF 和 ON 两项")]
+    [InlineData("AUTO:0=停止;ON:1=运行", "格式不对")]
+    [InlineData("OFF:0=ON;ON:1=OFF", "不能对调")]
+    public void Switch_WithWrongStates_IsRefused(string text, string reason) =>
+        Assert.Contains(reason, PointPresets.TryParse(text, PointType.Int16, out _));
+
+    [Fact]
     public void PresetRows_BecomeOneText_AndIncompleteRowsAreNamed()
     {
         Assert.Equal("0=关闭;-3=反转", PointPresets.FromRows([(" 0 ", "关闭 "), (null, " "), ("-3", "反转")]));
-        Assert.Equal([("0", "关闭"), ("-3", "反转")], PointPresets.ToRows("0=关闭;-3=反转"));
-        Assert.Empty(PointPresets.ToRows(""));
         Reject("第 2 行缺少参数名称", ("0", "关闭"), ("1", ""));
         Reject("第 1 行缺少预设参数", ("", "关闭"));
         Reject("第 1 行不能包含等号和分号", ("0", "关=闭"));

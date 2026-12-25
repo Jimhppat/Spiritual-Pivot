@@ -1,12 +1,17 @@
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using SpiritualPivot.Application.Devices;
 
 namespace SpiritualPivot.Desktop.Views;
 
 public partial class PointDialog : Window
 {
+    private const string NoPresets = "无", SwitchPresets = "开关量", CustomPresets = "自定义";
+
     private readonly IReadOnlyList<PointArea> _areas = [];
     private readonly Action<PointRow> _apply = _ => { };
     private string? _scale;
@@ -26,18 +31,20 @@ public partial class PointDialog : Window
         Function.SelectedItem = row.Function ?? PointFunctions.TextOf(PointFunction.None);
         Note.Text = row.Note;
         PointScale.Text = row.Scale;
-        Presets.Load(row.Presets);
+        LoadPresets(row.Presets);
         Presets.Changed += ShowFields;
-        HasPresets.IsChecked = row.Presets.Length > 0;
+        Switch.Changed += ShowFields;
         Address.TextChanged += (_, _) => MatchType();
         Type.SelectionChanged += (_, _) => ShowFields();
-        HasPresets.IsCheckedChanged += (_, _) => ShowFields();
+        PresetKind.SelectionChanged += (_, _) => ShowPresets(SelectedKind != NoPresets);
+        PresetKind.AddHandler(PointerReleasedEvent, OnKindReleased, handledEventsToo: true);
+        Function.SelectionChanged += (_, _) => SuggestSwitch();
         MatchType();
         ShowFields();
         Opened += (_, _) => (row.Address.Length == 0 ? Address : PointName).Focus();
     }
 
-    // 开关量只有一种类型，直接选好并锁定。
+    // 位只有一种类型，直接选好并锁定。
     private void MatchType()
     {
         if (PointTable.AreaOf(Address.Text, _areas) is not { } area) return;
@@ -48,18 +55,45 @@ public partial class PointDialog : Window
     }
 
     private PointType SelectedType => PointTable.Types.FirstOrDefault(item => item.Text == Type.SelectedItem as string).Type;
-    private bool UsesPresets => PointPresets.Supports(SelectedType) && HasPresets.IsChecked == true;
+    private string? SelectedKind => PointPresets.Supports(SelectedType) ? PresetKind.SelectedItem as string : NoPresets;
+
+    private void LoadPresets(string text)
+    {
+        _ = PointPresets.TryParse(text, SelectedType, out var table);
+        Presets.Load(table.Options);
+        Switch.Load(table);
+        PresetKind.ItemsSource = new[] { NoPresets, SwitchPresets, CustomPresets };
+        PresetKind.SelectedItem = text.Length == 0 ? NoPresets : table.Switch is null ? CustomPresets : SwitchPresets;
+    }
+
+    // 再点一次已选中的选项不算变化，也要展开。
+    private void OnKindReleased(object? sender, PointerReleasedEventArgs e)
+    {
+        if ((e.Source as Visual)?.FindAncestorOfType<ComboBoxItem>(includeSelf: true) is not null) ShowPresets(SelectedKind != NoPresets);
+    }
+
+    // 启停和复位都是开关量，选了功能就不用再选点表。
+    private void SuggestSwitch()
+    {
+        var function = PointFunctions.All.FirstOrDefault(item => item.Text == Function.SelectedItem as string).Function;
+        if (function is PointFunction.StartStop or PointFunction.Reset && SelectedKind == NoPresets && PresetKind.IsEnabled)
+            PresetKind.SelectedItem = SwitchPresets;
+    }
 
     // 用不上的字段变灰而不隐藏，弹窗高度不会跳动。
     private void ShowFields()
     {
-        HasPresets.IsEnabled = PointPresets.Supports(SelectedType);
-        EditPresets.IsEnabled = PresetNames.IsVisible = UsesPresets;
-        if (!UsesPresets) PresetPane.IsVisible = false;
+        var isBit = SelectedType == PointType.Bit;
+        PresetKind.IsEnabled = PointPresets.Supports(SelectedType);
+        PresetFields.IsVisible = SelectedKind != NoPresets;
+        Switch.IsVisible = SelectedKind == SwitchPresets;
+        Presets.IsVisible = SelectedKind == CustomPresets;
+        Switch.LockValues(isBit);
+        if (SelectedKind == NoPresets) PresetPane.IsVisible = false;
         EditPresets.Content = PresetPane.IsVisible ? "收起" : "编辑";
-        LockScale(SelectedType == PointType.Bit || UsesPresets);
-        PresetNames.Text = Presets.Names;
-        ToolTip.SetTip(PresetNames, Presets.Names);
+        LockScale(isBit || SelectedKind != NoPresets);
+        PresetNames.Text = Switch.IsVisible ? Switch.Names : Presets.Names;
+        ToolTip.SetTip(PresetNames, PresetNames.Text);
     }
 
     // 不换算时倍数固定为 1，恢复后还是原来填的。
@@ -78,7 +112,7 @@ public partial class PointDialog : Window
         PresetPane.IsVisible = open;
         ShowFields();
         if (!open) return;
-        Presets.EnsureRow();
+        if (Presets.IsVisible) Presets.EnsureRow();
         Dispatcher.UIThread.Post(KeepOnScreen, DispatcherPriority.Background);
     }
 
@@ -94,8 +128,8 @@ public partial class PointDialog : Window
     // 点表有错时展开，方便直接修改。
     private string ReadPresets()
     {
-        if (!UsesPresets) return "";
-        try { return Presets.GetPresets(SelectedType); }
+        if (SelectedKind == NoPresets) return "";
+        try { return SelectedKind == SwitchPresets ? Switch.GetPresets(SelectedType) : Presets.GetPresets(SelectedType); }
         catch (ArgumentException)
         {
             ShowPresets(true);

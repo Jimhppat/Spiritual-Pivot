@@ -27,7 +27,7 @@ public sealed class PointItem(PlcPoint point, bool canFill, bool isAllowed) : IN
     public string Scale => PointTable.ScaleOf(Point);
     public string Function => Point.Function == PointFunction.None ? "" : PointFunctions.TextOf(Point.Function);
     public string Note => Point.Note;
-    public string Presets => Point.Presets.Replace(";", "  ");
+    public string Presets => PointPresets.Format(PointPresets.Of(Point), "  ");
 
     /// <summary>已乘倍数的实际值，没有读到时为空。</summary>
     public string? Value

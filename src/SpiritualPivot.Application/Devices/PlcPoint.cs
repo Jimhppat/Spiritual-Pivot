@@ -30,7 +30,7 @@ public sealed record PlcPoint(
 {
     public string Address => $"{Area}{Number}";
 
-    /// <summary>开关量和配置了点表的点位直接对应名称，没有倍数。</summary>
+    /// <summary>位和配置了点表的点位直接对应名称，没有倍数。</summary>
     public bool HasScale => Type != PointType.Bit && Presets.Length == 0;
 
     /// <summary>占用几个连续的点位。</summary>

@@ -35,6 +35,17 @@ public sealed class StartStopTests
     }
 
     [Fact]
+    public async Task Switch_WritesItsTriggerValues()
+    {
+        await using var control = StartStop.Open(_plc, Device, Mode with { Presets = "OFF:1=停机;ON:2=运行" });
+        await control.StartAsync();
+        Assert.True(control.IsStarted);
+        await control.StopAsync();
+        Assert.False(control.IsStarted);
+        Assert.Equal([new(2, "运行"), new(1, "停机")], _plc.Written);
+    }
+
+    [Fact]
     public void Open_NeedsTheFunction()
     {
         Assert.Contains("不是启停", Assert.Throws<ArgumentException>(() =>

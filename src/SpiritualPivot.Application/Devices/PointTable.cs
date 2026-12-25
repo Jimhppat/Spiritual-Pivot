@@ -115,7 +115,7 @@ public static class PointTable
         if (areas.FirstOrDefault(item => item.Name == point.Area) is not { } area)
             return $"点位 {point.Address} 不可用，当前型号支持的点位区为 {string.Join("、", areas.Select(item => item.Name))}。";
         if (area.IsBit != (point.Type == PointType.Bit))
-            return area.IsBit ? $"{area.Name} 是开关量，数据类型只能是“位”。" : $"{area.Name} 是 16 位的字，数据类型不能是“位”。";
+            return area.IsBit ? $"{area.Name} 是位，数据类型只能是“位”。" : $"{area.Name} 是 16 位的字，数据类型不能是“位”。";
         if (point.Number > area.LastFor(point.Length))
             return $"点位 {point.Address} 超出范围，{TextOf(point.Type)}应为 {area.Name}0 至 {area.Name}{area.LastFor(point.Length)}。";
         return point.Number % area.Step == 0 ? null : $"点位 {point.Address} 不可用，{area.Name} 的编号应为 {area.Step} 的倍数。";
@@ -139,10 +139,10 @@ public static class PointTable
         if (type.Text is null) reasons.Add(Unknown("数据类型", typeText, Types.Select(item => item.Text)));
 
         if (!TryParseScale(row.Scale, out var scale)) reasons.Add($"倍数“{row.Scale.Trim()}”不对，应为大于 0 的数字。");
-        else if (scale != 1 && type is { Text: not null, Type: PointType.Bit }) reasons.Add("开关量不用填倍数。");
+        else if (scale != 1 && type is { Text: not null, Type: PointType.Bit }) reasons.Add("“位”不用填倍数。");
         else if (scale != 1 && !string.IsNullOrWhiteSpace(row.Presets)) reasons.Add("配置了点表的点位不用填倍数。");
 
-        IReadOnlyList<PointPreset> presets = [];
+        var presets = PresetTable.Empty;
         if (type.Text is not null && PointPresets.TryParse(row.Presets, type.Type, out presets) is { } wrong) reasons.Add(wrong);
 
         var access = row.Access.Trim();
@@ -154,7 +154,7 @@ public static class PointTable
         if (reasons.Count > 0) return null;
 
         var point = new PlcPoint(deviceId, area, number, name, type.Type, access == ReadWrite, row.Note.Trim(), scale,
-            PointPresets.Format(presets), areas.FirstOrDefault(item => item.Name == area)?.Step ?? 1, function.Function);
+            presets.Text, areas.FirstOrDefault(item => item.Name == area)?.Step ?? 1, function.Function);
         if (PointFunctions.Misfit(point) is not { } reason) return point;
         reasons.Add(reason);
         return null;

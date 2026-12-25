@@ -52,6 +52,11 @@ public sealed class PointFunctionTests : IDisposable
     [InlineData("D1", "16位整数", "读写", "1=心跳复位", "复位信号", null)]
     [InlineData("D1", "16位整数", "读写", "0=OFF;1=ON", "复位信号", null)]
     [InlineData("M1", "位", "读写", "", "复位信号", null)]
+    [InlineData("D1", "16位整数", "读写", "1=OFF;2=ON", "复位信号", null)]
+    [InlineData("D1", "16位整数", "读写", "1=OFF;2=ON", "启停", null)]
+    [InlineData("D1", "16位整数", "读写", "OFF:1=停止;ON:2=运行", "启停", null)]
+    [InlineData("D1", "16位整数", "读写", "OFF:0=OFF;ON:2=心跳复位", "复位信号", null)]
+    [InlineData("D1", "16位整数", "读写", "1=OFF;2=ON;3=AUTO", "启停", "需要开关量")]
     [InlineData("D1", "16位整数", "只读", "1=复位", "复位信号", "功能“复位信号”只能用于读写")]
     [InlineData("D1", "16位整数", "读写", "", "复位信号", "参数 1（复位）")]
     [InlineData("D1", "16位整数", "读写", "0=OFF;2=复位", "复位信号", "参数 1（复位）")]
@@ -93,7 +98,7 @@ public sealed class PointFunctionTests : IDisposable
         editor.UpdatePoint(started, moved);
         var parameter = _output with { Function = PointFunction.FunctionSetting };
         editor.UpdatePoint(_output, parameter);
-        var reset = new PlcPoint(_plc, "D", 336, "故障复位", PointType.Int16, true, "", 1, "0=OFF;1=ON", Function: PointFunction.Reset);
+        var reset = new PlcPoint(_plc, "D", 336, "故障复位", PointType.Int16, true, "", 1, "OFF:0=OFF;ON:1=故障复位", Function: PointFunction.Reset);
         editor.AddPoint(reset);
         editor.Save();
         Assert.Equal([moved, parameter, heat, reset], TopologyProject.Open(_project.DatabaseFilePath).GetPoints());

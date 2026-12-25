@@ -3,10 +3,10 @@ using SpiritualPivot.Application.Devices;
 
 namespace SpiritualPivot.Functions;
 
-/// <summary>复位：写一次 1，点表有 0 的随后写回 0。</summary>
+/// <summary>复位：写一次 ON，点表有 OFF 的随后写回。</summary>
 public sealed class Reset
 {
-    // 只有写回 0 会重试，信号停在 1 比多写一次更危险。
+    // 只有写回 OFF 会重试，信号停住比多写一次更危险。
     private const int ReleaseAttempts = 3;
 
     private readonly IPointAccess _access;
@@ -22,7 +22,7 @@ public sealed class Reset
         (_signal, _release) = (PointFunctions.ResetOf(point)!, PointFunctions.ReleaseOf(point));
     }
 
-    /// <param name="hold">写回 0 之前保持多久，默认 0.5 秒。</param>
+    /// <param name="hold">写回 OFF 之前保持多久，默认 0.5 秒。</param>
     /// <exception cref="ArgumentException">点位的功能不是复位信号。</exception>
     public static Reset Open(IPointAccess access, DeviceDefinition device, PlcPoint point, TimeSpan? hold = null)
     {
@@ -51,18 +51,18 @@ public sealed class Reset
 
         var result = await WriteAsync(_signal).ConfigureAwait(false);
         if (result.Reply is PointReply.NotSent or PointReply.Rejected) return result.Message;
-        // PLC 可能收到后自己清零，读回不是 1 也算发出。
+        // PLC 可能收到后自己清零，读回不是 ON 也算发出。
         var error = result.IsConfirmed || result.Reply == PointReply.Accepted
             ? null : "PLC 没有正常应答，不确定有没有复位，请核对设备。";
         if (_release is null) return error;
 
-        // 没有应答也可能已经写入，同样要写回 0。
+        // 没有应答也可能已经写入，同样要写回 OFF。
         await Task.Delay(_hold).ConfigureAwait(false);
         return await ReleaseAsync(_release).ConfigureAwait(false) is { } stuck
-            ? $"{error}信号没有写回 0，可能还停在 1，请核对设备。{stuck}" : error;
+            ? $"{error}信号没有写回“{_release.Name}”，可能还停在“{_signal.Name}”，请核对设备。{stuck}" : error;
     }
 
-    /// <summary>信号已停在 1 时先写回 0，否则 PLC 没有反应。</summary>
+    /// <summary>信号已停在 ON 时先写回，否则 PLC 没有反应。</summary>
     private async Task<string?> PrepareAsync(PointPreset release)
     {
         ushort[]? raw = null;
@@ -78,9 +78,9 @@ public sealed class Reset
         catch (Exception ex) when (ex is IOException or OperationCanceledException) { error = ex.Message; }
 
         if (raw is null) return $"没有复位，读不到点位。{error}";
-        if (raw[0] != _signal.Value) return null;
+        if (raw[0] != unchecked((ushort)_signal.Value)) return null;
         return await ReleaseAsync(release).ConfigureAwait(false) is { } stuck
-            ? $"没有复位，信号停在 1，没有写回 0。{stuck}" : null;
+            ? $"没有复位，信号停在“{_signal.Name}”，没有写回“{release.Name}”。{stuck}" : null;
     }
 
     private async Task<string?> ReleaseAsync(PointPreset release)

@@ -1,0 +1,48 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="SpiritualPivot.Desktop.Controls.SwitchEditor" x:CompileBindings="True">
+  <UserControl.Styles>
+    <Style Selector="TextBlock.head">
+      <Setter Property="Foreground" Value="{StaticResource SurfaceBrush}" />
+      <Setter Property="FontWeight" Value="Bold" />
+    </Style>
+    <Style Selector="TextBlock.state">
+      <Setter Property="FontWeight" Value="ExtraBold" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Border.row">
+      <Setter Property="Padding" Value="14,5" />
+      <Setter Property="BorderThickness" Value="0,0,0,1" />
+      <Setter Property="BorderBrush" Value="{StaticResource SubtleDividerBrush}" />
+    </Style>
+    <Style Selector="TextBox">
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="Height" Value="30" />
+      <Setter Property="Padding" Value="6,0" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+  </UserControl.Styles>
+  <StackPanel>
+    <Border Background="{StaticResource InkBrush}" Padding="14,6">
+      <Grid ColumnDefinitions="48,84,*" ColumnSpacing="10">
+        <TextBlock Classes="head" Text="状态" />
+        <TextBlock Classes="head" Grid.Column="1" Text="触发值" />
+        <TextBlock Classes="head" Grid.Column="2" Text="名称" />
+      </Grid>
+    </Border>
+    <Border Classes="row">
+      <Grid ColumnDefinitions="48,84,*" ColumnSpacing="10">
+        <TextBlock Classes="state" Text="OFF" />
+        <TextBox x:Name="OffValue" Grid.Column="1" MinWidth="0" AutomationProperties.Name="OFF 的触发值" />
+        <TextBox x:Name="OffName" Grid.Column="2" PlaceholderText="OFF" TextChanged="OnNameChanged" AutomationProperties.Name="OFF 的名称" />
+      </Grid>
+    </Border>
+    <Border Classes="row">
+      <Grid ColumnDefinitions="48,84,*" ColumnSpacing="10">
+        <TextBlock Classes="state" Text="ON" />
+        <TextBox x:Name="OnValue" Grid.Column="1" MinWidth="0" AutomationProperties.Name="ON 的触发值" />
+        <TextBox x:Name="OnName" Grid.Column="2" PlaceholderText="ON" TextChanged="OnNameChanged" AutomationProperties.Name="ON 的名称" />
+      </Grid>
+    </Border>
+  </StackPanel>
+</UserControl>

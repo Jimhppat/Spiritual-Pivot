@@ -6,6 +6,7 @@
         WindowStartupLocation="CenterOwner" ShowInTaskbar="False" FontFamily="Microsoft YaHei UI"
         Background="{StaticResource SurfaceBrush}" Foreground="{StaticResource InkBrush}">
   <Window.Styles>
+    <StyleInclude Source="/Views/DropDownStyles.axaml" />
     <Style Selector="TextBlock.field">
       <Setter Property="VerticalAlignment" Value="Center" />
       <Setter Property="FontWeight" Value="Bold" />
@@ -19,7 +20,7 @@
   </Window.Styles>
   <Border BorderBrush="{StaticResource InkBrush}" BorderThickness="2" Background="{StaticResource SurfaceBrush}">
     <Grid ColumnDefinitions="Auto,Auto">
-      <Grid Width="456" RowDefinitions="*,Auto">
+      <Grid Width="480" RowDefinitions="*,Auto">
         <StackPanel Margin="22,18" Spacing="12">
           <Grid ColumnDefinitions="96,*">
             <TextBlock Classes="field" Text="点位" />
@@ -45,10 +46,13 @@
             <TextBlock Classes="field" Text="功能" />
             <ComboBox Grid.Column="1" x:Name="Function" AutomationProperties.Name="功能" />
           </Grid>
-          <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12" MinHeight="38">
-            <CheckBox x:Name="HasPresets" Content="配置点表" FontWeight="Bold" VerticalAlignment="Center" />
-            <TextBlock x:Name="PresetNames" Grid.Column="1" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-            <Button x:Name="EditPresets" Grid.Column="2" Classes="projectAction" Content="编辑" Click="OnEditPresetsClick" />
+          <Grid ColumnDefinitions="96,112,*" MinHeight="38">
+            <TextBlock Classes="field" Text="点表" />
+            <ComboBox Grid.Column="1" x:Name="PresetKind" VerticalAlignment="Center" AutomationProperties.Name="点表" />
+            <Grid x:Name="PresetFields" Grid.Column="2" ColumnDefinitions="*,Auto" ColumnSpacing="12" Margin="12,0,0,0">
+              <TextBlock x:Name="PresetNames" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+              <Button x:Name="EditPresets" Grid.Column="1" Classes="projectAction" Content="编辑" Click="OnEditPresetsClick" />
+            </Grid>
           </Grid>
           <Grid ColumnDefinitions="96,*">
             <TextBlock Classes="field" Text="说明" />
@@ -68,7 +72,10 @@
       <!-- 点“编辑”后从右侧展开。 -->
       <Border x:Name="PresetPane" Grid.Column="1" Width="360" IsVisible="False"
               BorderBrush="{StaticResource InkBrush}" BorderThickness="2,0,0,0">
-        <controls:PresetEditor x:Name="Presets" />
+        <Panel>
+          <controls:PresetEditor x:Name="Presets" />
+          <controls:SwitchEditor x:Name="Switch" />
+        </Panel>
       </Border>
     </Grid>
   </Border>

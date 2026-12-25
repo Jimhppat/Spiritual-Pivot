@@ -51,6 +51,17 @@ public sealed class ResetTests
         Assert.Equal([Off, On, Off], _plc.Written);
     }
 
+    /// <summary>触发值可以是任意数，负数也能认出信号已停住。</summary>
+    [Theory]
+    [InlineData("1=OFF;2=ON", 2, 1)]
+    [InlineData("0=OFF;-1=ON", -1, 0)]
+    public async Task TriggerValues_ComeFromTheSwitch(string presets, int on, int off)
+    {
+        _plc.Value = on;
+        Assert.Null(await RunAsync(Fault with { Presets = presets }));
+        Assert.Equal([new(off, "OFF"), new(on, "ON"), new(off, "OFF")], _plc.Written);
+    }
+
     [Fact]
     public async Task Signal_IsHeldBeforeRelease()
     {
@@ -80,7 +91,7 @@ public sealed class ResetTests
         hold.SetResult();
         var error = await run;
         Assert.Contains("不确定有没有复位", error);
-        Assert.Contains("可能还停在 1", error);
+        Assert.Contains("可能还停在“ON”", error);
         Assert.Equal([On, Off, Off, Off], _plc.Written);
     }
 
