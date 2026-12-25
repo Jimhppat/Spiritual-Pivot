@@ -41,7 +41,7 @@ public sealed class PointFunctionTests : IDisposable
     [InlineData("D1", "浮点", "读写", "", "启停", "只能用于读写")]
     [InlineData("D1", "16位整数", "读写", "", "启停", "参数 1（开始）和 0（停止）")]
     [InlineData("D1", "16位整数", "读写", "1=复位", "启停", "参数 1（开始）和 0（停止）")]
-    [InlineData("D1", "16位整数", "读写", "", "加热", "功能“加热”不对，应为 无、启停、功能设定、温度参数、温度补偿")]
+    [InlineData("D1", "16位整数", "读写", "", "加热", "功能“加热”不对，应为 无、启停、功能设定、温度参数、温度补偿、复位信号")]
     [InlineData("D1", "16位整数", "读写", "1=模式一;2=模式二", "功能设定", null)]
     [InlineData("M1", "位", "读写", "", "功能设定", null)]
     [InlineData("D1", "16位整数", "读写", "", "温度参数", null)]
@@ -49,6 +49,12 @@ public sealed class PointFunctionTests : IDisposable
     [InlineData("D1", "16位整数", "只读", "", "功能设定", "功能“功能设定”只能用于读写")]
     [InlineData("D1", "16位整数", "只读", "", "温度参数", "功能“温度参数”只能用于读写")]
     [InlineData("D1", "浮点", "读写", "", "温度补偿", "功能“温度补偿”只能用于读写")]
+    [InlineData("D1", "16位整数", "读写", "1=心跳复位", "复位信号", null)]
+    [InlineData("D1", "16位整数", "读写", "0=OFF;1=ON", "复位信号", null)]
+    [InlineData("M1", "位", "读写", "", "复位信号", null)]
+    [InlineData("D1", "16位整数", "只读", "1=复位", "复位信号", "功能“复位信号”只能用于读写")]
+    [InlineData("D1", "16位整数", "读写", "", "复位信号", "参数 1（复位）")]
+    [InlineData("D1", "16位整数", "读写", "0=OFF;2=复位", "复位信号", "参数 1（复位）")]
     public void Function_IsCheckedAgainstThePoint(string address, string type, string access, string presets, string function, string? reason)
     {
         PointRow row = new(1, address, "名", type, access, "", "", presets, function);
@@ -59,6 +65,7 @@ public sealed class PointFunctionTests : IDisposable
     [Theory]
     [InlineData(PointFunction.None, false, PointFunction.None, null)]
     [InlineData(PointFunction.StartStop, false, PointFunction.None, null)]
+    [InlineData(PointFunction.Reset, false, PointFunction.None, null)]
     [InlineData(PointFunction.None, true, PointFunction.TemperatureParameter, UserRole.Technician)]
     [InlineData(PointFunction.TemperatureParameter, false, PointFunction.TemperatureParameter, UserRole.Technician)]
     [InlineData(PointFunction.FunctionSetting, true, PointFunction.FunctionSetting, UserRole.Engineer)]
@@ -86,12 +93,14 @@ public sealed class PointFunctionTests : IDisposable
         editor.UpdatePoint(started, moved);
         var parameter = _output with { Function = PointFunction.FunctionSetting };
         editor.UpdatePoint(_output, parameter);
+        var reset = new PlcPoint(_plc, "D", 336, "故障复位", PointType.Int16, true, "", 1, "0=OFF;1=ON", Function: PointFunction.Reset);
+        editor.AddPoint(reset);
         editor.Save();
-        Assert.Equal([moved, parameter, heat], TopologyProject.Open(_project.DatabaseFilePath).GetPoints());
+        Assert.Equal([moved, parameter, heat, reset], TopologyProject.Open(_project.DatabaseFilePath).GetPoints());
 
         // 早期的“温区设定”并入温度参数。
         Damage("UPDATE ConnectionPoints SET Function='ZoneTemperature' WHERE Number=101");
-        Assert.Equal([moved, parameter, heat], TopologyProject.Open(_project.DatabaseFilePath).GetPoints());
+        Assert.Equal([moved, parameter, heat, reset], TopologyProject.Open(_project.DatabaseFilePath).GetPoints());
 
         Damage("UPDATE ConnectionPoints SET Function='x' WHERE Number=200");
         Assert.False(TopologyProject.TryOpen(_project.DatabaseFilePath, out _, out var error));

@@ -36,7 +36,7 @@ public sealed class PointTableTests : IDisposable
         Assert.Empty(PointTableFile.Read(FilePath));
         using var book = new XLWorkbook(FilePath);
         Assert.Equal(["点表", "填写示例"], book.Worksheets.Select(sheet => sheet.Name));
-        Assert.Equal(["\"位,16位整数,16位无符号整数,32位整数,浮点\"", "\"只读,读写\"", "\"无,启停,功能设定,温度参数,温度补偿\"", "0"],
+        Assert.Equal(["\"位,16位整数,16位无符号整数,32位整数,浮点\"", "\"只读,读写\"", "\"无,启停,功能设定,温度参数,温度补偿,复位信号\"", "0"],
             book.Worksheet("点表").DataValidations.Select(rule => rule.Value));
 
         // 示例必须能通过自己的校验。
