@@ -20,6 +20,10 @@
     <Grid RowDefinitions="*,Auto">
       <StackPanel Margin="22,18" Spacing="12">
         <Grid ColumnDefinitions="108,*">
+          <TextBlock Classes="field" Text="类型" />
+          <ComboBox Grid.Column="1" x:Name="Category" AutomationProperties.Name="类型" />
+        </Grid>
+        <Grid ColumnDefinitions="108,*">
           <TextBlock Classes="field" Text="型号" />
           <ComboBox Grid.Column="1" x:Name="Model" AutomationProperties.Name="型号" />
         </Grid>

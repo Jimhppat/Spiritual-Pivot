@@ -16,14 +16,14 @@ public sealed class DriverLibrary
     public DriverLibrary(IEnumerable<IDriver> drivers)
     {
         _drivers = drivers.ToDictionary(driver => driver.Info.Id);
-        Models = [.. _drivers.Values.Select(driver =>
-            new DeviceModel(driver.Info.Id, driver.Info.Name, driver.MaxAddress, CanConfirm: driver.CanConfirm))];
+        Models = [.. _drivers.Values.OrderBy(driver => driver.Profile.Category).Select(driver => new DeviceModel(
+            driver.Info.Id, driver.Info.Name, driver.Profile.CategoryName, driver.MaxAddress, CanConfirm: driver.CanConfirm))];
     }
 
     /// <summary>尚未加载时使用。</summary>
     public static DriverLibrary Empty { get; } = new([]);
 
-    /// <summary>可以选用的全部型号。</summary>
+    /// <summary>可以选用的全部型号，同类型的排在一起。</summary>
     public IReadOnlyList<DeviceModel> Models { get; }
 
     /// <summary>没能加载的驱动及原因。</summary>
@@ -47,7 +47,7 @@ public sealed class DriverLibrary
     /// <summary>缺少驱动时返回占位型号，模块仍可查看和删除。</summary>
     public DeviceModel ModelOf(DeviceDefinition device) =>
         Models.FirstOrDefault(model => model.Id == device.Model) ??
-        new DeviceModel(device.Model, $"缺少驱动 {device.Model}", device.IsExclusive ? null : int.MaxValue, IsMissing: true);
+        new DeviceModel(device.Model, $"缺少驱动 {device.Model}", "缺少驱动", device.IsExclusive ? null : int.MaxValue, IsMissing: true);
 
     /// <summary>有驱动的模块，只有它们能测延迟。</summary>
     public IEnumerable<DeviceDefinition> Supported(IEnumerable<DeviceDefinition> devices) =>
