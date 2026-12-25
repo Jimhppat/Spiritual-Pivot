@@ -67,13 +67,7 @@ public partial class MainWindow : Window
         Topology.DataContext = _topology;
         DataContext = _topology;
 
-        AccountButton.IsVisible = _auth is not null;
-        AccountDivider.IsVisible = _auth is not null;
-        if (_auth is not null)
-        {
-            _auth.CurrentUserChanged += OnCurrentUserChanged;
-            UpdateAccountBadge(_auth.CurrentUser);
-        }
+        if (_auth is not null) _auth.CurrentUserChanged += OnCurrentUserChanged;
 
         ShowTopology();
         Opened += OnOpened;
@@ -106,18 +100,8 @@ public partial class MainWindow : Window
 
     private void OnCurrentUserChanged(UserAccount? user)
     {
-        UpdateAccountBadge(user);
         _parameters.Reload();
         _points.Reload();
-    }
-
-    private void UpdateAccountBadge(UserAccount? user) =>
-        CurrentUserText.Text = user?.DisplayLabel ?? "未登录";
-
-    private async void OnSwitchAccountClick(object? sender, RoutedEventArgs e)
-    {
-        if (_auth is null) return;
-        await new LoginWindow(_auth, isSwitchMode: true).ShowDialog(this);
     }
 
     private async void OnOpened(object? sender, EventArgs e)

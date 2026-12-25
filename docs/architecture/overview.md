@@ -51,7 +51,7 @@ flowchart LR
 | 产品监控与自适应看板 | [docs/modules/monitoring.md](../modules/monitoring.md) | 柜体胶囊滑块、按物理顺序展平的自适应看板已实现；产品格当前为“空闲”占位，**实时工况显示待接入** |
 | 日志与故障诊断 | [docs/modules/logging.md](../modules/logging.md) | Serilog 按天滚动落盘、内存最近 1000 条缓冲、`TraceBridge`、`BusStateLogger` 与日志页均已实现 |
 | 黑匣子引擎 | [docs/modules/blackbox.md](../modules/blackbox.md) | 内核模型与环形窗、`BlackBoxEngine`、按天 SQLite 存储、全业务采集适配、[回放查询与 JSON/CSV 导出前端接口](../modules/blackbox-ui.md) 与侧边栏查看页均已实现 |
-| 离线登录与角色分级 | [docs/modules/auth.md](../modules/auth.md) | 四级角色、内置无密码开发者账号 `Jimhppat`、本机 SQLite 多账号与 PBKDF2 密码存储、启动登录框、记住账号/密码、运行期切换账号与设置页账号管理均已实现，参数类点位已按角色限制下发；**其他页面权限分配待后续接入** |
+| 离线登录与角色分级 | [docs/modules/auth.md](../modules/auth.md) | 四级角色、内置无密码开发者账号 `Jimhppat`、本机 SQLite 多账号与 PBKDF2 密码存储、启动登录框、记住账号/密码、设置页账号管理与切换账号均已实现，参数类点位已按角色限制下发；**其他页面权限分配待后续接入** |
 | 桌面端 UI 视觉规范 | [docs/ui/visual-style.md](../ui/visual-style.md) | 工业新野兽派 v2.1 已定档，全项目主窗体、页面与对话框统一遵循 |
 
 ## 4. 工程划分与技术栈

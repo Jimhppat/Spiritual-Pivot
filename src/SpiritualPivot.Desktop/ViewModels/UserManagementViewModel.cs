@@ -52,11 +52,13 @@ internal sealed class UserManagementViewModel : INotifyPropertyChanged
             Notify(nameof(SelectedItem));
             Notify(nameof(HasSelection));
             Notify(nameof(CanDelete));
+            Notify(nameof(CanSwitch));
         }
     }
 
     public bool HasSelection => SelectedItem is not null;
     public bool CanDelete => SelectedItem is { CanDelete: true };
+    public bool CanSwitch => SelectedItem is { IsCurrent: false };
     public string StatusText => $"共 {Items.Count} 个账号";
 
     public event PropertyChangedEventHandler? PropertyChanged;
@@ -99,6 +101,15 @@ internal sealed class UserManagementViewModel : INotifyPropertyChanged
         ArgumentNullException.ThrowIfNull(row);
         _session.DeleteUser(row.Id);
         Reload();
+    }
+
+    /// <summary>为切换到指定账号准备登录框。</summary>
+    public LoginViewModel PrepareSwitch(UserAccountRow row)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        var login = new LoginViewModel(_session, isSwitchMode: true);
+        login.SelectAccount(row.Account);
+        return login;
     }
 
     private void Notify(string propertyName) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));

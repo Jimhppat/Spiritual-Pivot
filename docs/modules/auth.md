@@ -2,7 +2,7 @@
 
 | 项 | 内容 |
 |---|---|
-| 状态 | 四级角色模型、内置无密码开发者账号 `Jimhppat`、本机 SQLite 多账号库、PBKDF2 密码哈希、启动登录窗口、记住上次账号与密码、运行中切换账号及设置页账号管理均已实现；参数类点位已按角色限制下发，其他页面权限待后续接入 |
+| 状态 | 四级角色模型、内置无密码开发者账号 `Jimhppat`、本机 SQLite 多账号库、PBKDF2 密码哈希、启动登录窗口、记住上次账号与密码、设置页账号管理与切换账号均已实现；参数类点位已按角色限制下发，其他页面权限待后续接入 |
 | 日期 | 2026-12-24 |
 | 技术栈 | .NET 10 / C# 14 / SQLite + Dapper / `PBKDF2-SHA256` / Avalonia 12 |
 | 涉及工程 | `Kernel`、`Application`、`Persistence`、`Desktop` |
@@ -18,7 +18,7 @@
 
 ```mermaid
 flowchart LR
-    UI["Desktop (启动登录窗口 / 主窗体切换账号 / 设置页账号管理)"]
+    UI["Desktop (启动登录窗口 / 设置页账号管理与切换)"]
     Session["Application (AuthSession / IUserStore / ILoginCache)"]
     Kernel["Kernel (UserRole / UserAccount: 纯领域模型)"]
     Store["Persistence (SqliteUserStore + PasswordHasher + JsonLoginCache)"]
@@ -77,7 +77,7 @@ flowchart LR
 ## 4. 桌面端交互与黑匣子审计
 
 - **启动拦截**：程序启动时先居中弹出 `LoginWindow`（尚未创建 `MainWindow`，不加载驱动、不打开项目、不占用串口）；在登录框点“退出”或关闭窗口则直接退出程序；登录通过后才创建并展示主窗体。
-- **运行期切换账号**：主窗体顶部控制栏右侧显示 `当前账号 · 角色级别` 按钮，点击弹出“切换账号”窗口。切换成功后立即更新当前会话操作人，**不断开后台已连接的总线与运行状态**。
+- **运行期切换账号**：主窗体不显示当前账号。在“设置”窗口的“账号”分组选中另一个账号，点“切换账号”，在弹出的登录框中验证。选中当前账号时按钮变灰。切换成功后立即更新当前会话操作人，**不断开后台已连接的总线与运行状态**。
 - **设置页账号管理**：在“设置”窗口左侧切换到“账号”分组，可查看全部本地账号及状态（`内置` / `当前登录`），支持新建账号、双击或点“编辑”修改名称/角色/密码（保持原密码、修改密码、清空密码），以及删除非内置且非当前已登录的账号。
 - **黑匣子记录**：登录、切换账号、登录失败及账号增删改分别记录 `Auth.Login`、`Auth.Switched`、`Auth.LoginFailed`、`Auth.UserCreated`、`Auth.UserUpdated`、`Auth.UserDeleted` 与 `Auth.StoreFailed`（详见 [blackbox.md](blackbox.md)）。
 
