@@ -1,10 +1,9 @@
 <ContentPage xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:SpiritualPivot.Desktop.ViewModels"
-             xmlns:views="using:SpiritualPivot.Desktop.Views"
              xmlns:controls="using:SpiritualPivot.Desktop.Controls"
              x:Class="SpiritualPivot.Desktop.Views.ParameterPage"
-             x:DataType="vm:TopologyPageViewModel" x:CompileBindings="True"
+             x:DataType="vm:ParameterPageViewModel" x:CompileBindings="True"
              IsEnabled="{Binding !IsBusy}"
              Background="{StaticResource WorkspaceBrush}">
   <Grid>
@@ -20,14 +19,72 @@
       </StackPanel>
     </Border>
 
-    <Grid IsVisible="{Binding HasProject}" RowDefinitions="Auto,*">
+    <Grid IsVisible="{Binding HasProject}" RowDefinitions="Auto,Auto,*">
       <Border Background="{StaticResource DeckBrush}" BorderBrush="{StaticResource InkBrush}"
               BorderThickness="0,0,0,2.5" Padding="20,10">
-        <controls:CabinetCapsuleSlider x:Name="SectionSlider" AutomationProperties.Name="参数类别切换" />
+        <controls:CabinetCapsuleSlider x:Name="SectionSlider" Items="{Binding Labels}"
+                                       SelectedIndex="{Binding SelectedIndex, Mode=TwoWay}"
+                                       AutomationProperties.Name="参数类别切换" />
       </Border>
-      <Panel Grid.Row="1">
-        <views:ZoneParameterView x:Name="ZoneSection" />
-      </Panel>
+
+      <Border Grid.Row="2" IsVisible="{Binding !Current.HasRegions}"
+              HorizontalAlignment="Center" VerticalAlignment="Center"
+              Background="{StaticResource SurfaceBrush}"
+              BorderBrush="{StaticResource InkBrush}" BorderThickness="2.5"
+              BoxShadow="6 6 0 0 #0D0D0D" Padding="32,28" MaxWidth="460">
+        <StackPanel Spacing="18">
+          <TextBlock Text="{Binding Current.EmptyText}" FontSize="22" FontWeight="ExtraBold" />
+          <Button x:Name="ConfigureButton" Classes="projectAction accent" Content="{Binding Current.EmptyAction}"
+                  HorizontalAlignment="Center" Click="OnConfigureClick" />
+        </StackPanel>
+      </Border>
+
+      <Border Grid.Row="1" IsVisible="{Binding Current.HasStatus}" Background="{StaticResource DeckBrush}" Padding="24,8"
+              BorderBrush="{StaticResource InkBrush}" BorderThickness="0,0,0,2">
+        <TextBlock Text="{Binding Current.Status}" FontWeight="Bold" TextWrapping="Wrap" AutomationProperties.Name="读取状态" />
+      </Border>
+
+      <!-- 区域逐个向下排列，默认一行高，由点位撑开 -->
+      <ScrollViewer Grid.Row="2" IsVisible="{Binding Current.HasRegions}" HorizontalScrollBarVisibility="Disabled">
+        <ItemsControl x:Name="RegionCanvas" ItemsSource="{Binding Current.Regions}" Margin="24,16,24,24"
+                      AutomationProperties.Name="{Binding Current.Label}">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate><StackPanel Spacing="16" /></ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate DataType="vm:ParameterRegion">
+              <GroupBox Padding="18,12" CornerRadius="0" BorderBrush="{StaticResource InkBrush}" BorderThickness="2">
+                <GroupBox.Header>
+                  <TextBlock Text="{Binding Name}" FontSize="18" FontWeight="ExtraBold" Height="24"
+                             TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}" />
+                </GroupBox.Header>
+                <ItemsControl ItemsSource="{Binding Points}" MinHeight="24">
+                  <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate><UniformGrid Columns="6" ColumnSpacing="16" RowSpacing="10" /></ItemsPanelTemplate>
+                  </ItemsControl.ItemsPanel>
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate DataType="vm:PointItem">
+                      <!-- 位置不够时只截断名称，值始终完整 -->
+                      <Grid ColumnDefinitions="*,Auto,Auto" HorizontalAlignment="Left" Height="24" Background="Transparent"
+                            ToolTip.Tip="{Binding Name}">
+                        <TextBlock Text="{Binding Name}" FontWeight="Bold" TextTrimming="CharacterEllipsis" MaxLines="1"
+                                   VerticalAlignment="Center" />
+                        <TextBlock Grid.Column="1" Text="：" FontWeight="Bold" VerticalAlignment="Center" />
+                        <TextBlock Grid.Column="2" Text="{Binding Value}" IsVisible="{Binding !CanSend}" FontWeight="Bold"
+                                   VerticalAlignment="Center" />
+                        <!-- 可以下发的点位点击数值修改 -->
+                        <Button Grid.Column="2" Classes="projectAction" Content="{Binding Value}" IsVisible="{Binding CanSend}"
+                                IsEnabled="{Binding IsIdle}" MinWidth="48" MinHeight="0" Height="24" Padding="8,0" Margin="0,0,3,0"
+                                Click="OnValueClick" AutomationProperties.Name="{Binding Name}" />
+                      </Grid>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </GroupBox>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </ScrollViewer>
     </Grid>
   </Grid>
 </ContentPage>

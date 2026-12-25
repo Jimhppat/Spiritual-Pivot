@@ -20,7 +20,7 @@ public partial class MainWindow : Window
     private readonly TopologyPageViewModel _topology = new();
     private readonly MonitorPageViewModel _monitor = new();
     private readonly PartitionPageViewModel _partitions;
-    private readonly ZoneParameterViewModel _zoneParameters;
+    private readonly ParameterPageViewModel _parameters;
     private readonly NodeBindingPageViewModel _nodeBindings;
     private readonly ConnectionPageViewModel _connections;
     private readonly PointTablePageViewModel _points;
@@ -48,17 +48,18 @@ public partial class MainWindow : Window
         _partitions = new PartitionPageViewModel(_topology);
         _nodeBindings = new NodeBindingPageViewModel(_topology);
         _connections = new ConnectionPageViewModel(_topology, new TransportFactory());
-        _zoneParameters = new ZoneParameterViewModel(_topology, _connections);
-        _points = new PointTablePageViewModel(_topology, _connections);
+        var sender = new PointSender(_connections, () => _auth?.CurrentUser?.Role);
+        _parameters = new ParameterPageViewModel(_topology, _connections, sender);
+        _points = new PointTablePageViewModel(_topology, _connections, sender);
         _recipes = new RecipePageViewModel(new BurnInRecipeStore(), _settings.RecipeDirectory);
         _connections.ServiceChanged += _power.Attach;
         PowerPanel.DataContext = _power;
         _run = new RunModeSwitch(_topology, _connections);
         _console = new ConsolePageViewModel(_run, _connections);
         _pages = new MainPages(
-            _topology, _monitor, _partitions, _zoneParameters, _nodeBindings,
+            _topology, _monitor, _partitions, _parameters, _nodeBindings,
             _connections, _points, _recipes, _scan, _console, _log,
-            ShowTopology, ShowPartitions, ShowConnections, () => Topology.TrySaveAsync(this));
+            ShowTopology, ShowPartitions, ShowConnections, ShowPoints, () => Topology.TrySaveAsync(this));
 
         ModeSlider.Items = ["实机", "仿真"];
         ModeSlider.SelectedIndex = 0;
@@ -103,7 +104,12 @@ public partial class MainWindow : Window
         };
     }
 
-    private void OnCurrentUserChanged(UserAccount? user) => UpdateAccountBadge(user);
+    private void OnCurrentUserChanged(UserAccount? user)
+    {
+        UpdateAccountBadge(user);
+        _parameters.Reload();
+        _points.Reload();
+    }
 
     private void UpdateAccountBadge(UserAccount? user) =>
         CurrentUserText.Text = user?.DisplayLabel ?? "未登录";
@@ -195,8 +201,8 @@ public partial class MainWindow : Window
         SwitchPage(_pages.NodeBindings(), "节点绑定", NodeBindingButton, showTopologyStatus: true);
     private void OnConnectionClick(object? sender, RoutedEventArgs e) => ShowConnections();
     private void ShowConnections() => SwitchPage(_pages.Connections(), "连接管理", ConnectionButton, showTopologyStatus: true);
-    private void OnPointTableClick(object? sender, RoutedEventArgs e) =>
-        SwitchPage(_pages.Points(), "点位表", PointTableButton, showTopologyStatus: true);
+    private void OnPointTableClick(object? sender, RoutedEventArgs e) => ShowPoints();
+    private void ShowPoints() => SwitchPage(_pages.Points(), "点位表", PointTableButton, showTopologyStatus: true);
     private void OnParameterClick(object? sender, RoutedEventArgs e) =>
         SwitchPage(_pages.Parameters(), "参数设定", ParameterButton, showTopologyStatus: true);
 
@@ -272,7 +278,7 @@ public partial class MainWindow : Window
             _console.Attach(_topology.Project as TopologyProject);
             _connections.Reload();
             _points.Reload();
-            _zoneParameters.Reload();
+            _parameters.Reload();
             if (library.Failures.Count > 0)
                 ProjectError.ShowLogged("部分驱动没有加载", string.Join('\n', library.Failures));
             else if (library.Models.Count == 0) ProjectError.Show("没有加载到驱动", _settings.DriverDirectory);

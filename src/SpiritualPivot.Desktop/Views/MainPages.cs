@@ -8,7 +8,7 @@ internal sealed class MainPages(
     TopologyPageViewModel topology,
     MonitorPageViewModel monitor,
     PartitionPageViewModel partitions,
-    ZoneParameterViewModel zoneParameters,
+    ParameterPageViewModel parameters,
     NodeBindingPageViewModel nodeBindings,
     ConnectionPageViewModel connections,
     PointTablePageViewModel points,
@@ -19,6 +19,7 @@ internal sealed class MainPages(
     Action showTopology,
     Action showPartitions,
     Action showConnections,
+    Action showPoints,
     Func<Task> saveTopologyAsync)
 {
     private MonitorPage? _monitorPage;
@@ -104,16 +105,22 @@ internal sealed class MainPages(
     {
         if (_parameterPage is null)
         {
-            _parameterPage = new ParameterPage(topology, zoneParameters);
+            _parameterPage = new ParameterPage { DataContext = parameters };
             _parameterPage.NavigateToTopologyRequested += (_, _) => showTopology();
-            _parameterPage.ZoneSection.NavigateToZonesRequested += (_, _) =>
+            _parameterPage.ConfigureRequested += (_, _) =>
             {
+                if (!parameters.IsZones)
+                {
+                    showPoints();
+                    return;
+                }
+
                 partitions.ShowTemperatureZones();
                 showPartitions();
             };
         }
 
-        zoneParameters.Reload();
+        parameters.Reload();
         return _parameterPage;
     }
 

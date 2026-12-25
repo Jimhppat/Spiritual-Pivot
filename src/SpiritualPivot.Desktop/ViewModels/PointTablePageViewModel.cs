@@ -22,10 +22,10 @@ public sealed class PointTablePageViewModel : INotifyPropertyChanged
     private Guid _deviceId;
     private bool _readOnly;
 
-    internal PointTablePageViewModel(TopologyPageViewModel topology, ConnectionPageViewModel connections)
+    internal PointTablePageViewModel(TopologyPageViewModel topology, ConnectionPageViewModel connections, PointSender sender)
     {
         (_topology, _drivers) = (topology, () => connections.Drivers);
-        (_monitor, _sender) = (new PointMonitor(connections), new PointSender(connections));
+        (_monitor, _sender) = (new PointMonitor(connections), sender);
         _cells = new PointCellEditor(topology, text => Report(text, []));
         topology.PropertyChanged += (_, e) =>
         {
@@ -312,7 +312,7 @@ public sealed class PointTablePageViewModel : INotifyPropertyChanged
         Report(status, []);
         // 改动的点位要留在眼前，不能被分表或筛选藏起来。
         if (select is not null && !InTable(select)) TableIndex = 1 - TableIndex;
-        if (select is not null && !Matches(new PointItem(select, CanFill))) Filter = "";
+        if (select is not null && !Matches(ItemOf(select))) Filter = "";
         _topology.NotifyEdited();
         Reload(select);
     }
@@ -338,7 +338,7 @@ public sealed class PointTablePageViewModel : INotifyPropertyChanged
 
     private void ShowPoints(PlcPoint? select)
     {
-        PointItem[] found = [.. SelectedDevice?.Points.Select(point => new PointItem(point, CanFill)).Where(Matches) ?? []];
+        PointItem[] found = [.. SelectedDevice?.Points.Select(ItemOf).Where(Matches) ?? []];
         Items = [.. found.Where(item => InTable(item.Point))];
         var writable = found.Count(item => item.Point.CanWrite);
         string[] tables = [$"{PointTable.ReadWrite} {writable}", $"{PointTable.ReadOnly} {found.Length - writable}"];
@@ -353,6 +353,7 @@ public sealed class PointTablePageViewModel : INotifyPropertyChanged
         Select(SelectedItem is { } selected ? [selected] : []);
     }
 
+    private PointItem ItemOf(PlcPoint point) => new(point, CanFill, _sender.Allows(point));
     private bool InTable(PlcPoint point) => point.CanWrite != _readOnly;
     private bool Matches(PointItem item) => string.IsNullOrWhiteSpace(Filter) || item.Contains(Filter.Trim());
 

@@ -3,12 +3,13 @@ using SpiritualPivot.Desktop.Logging;
 
 namespace SpiritualPivot.Desktop.ViewModels;
 
-/// <summary>定时读取各温区的点位，每台 PLC 各读各的。</summary>
+/// <summary>定时读取一类参数，每台 PLC 各读各的。</summary>
+/// <param name="label">参数的类别，用于日志。</param>
 /// <param name="report">读取状态变化时回报，正常时为空。</param>
-internal sealed class ZoneMonitor(ConnectionPageViewModel connections, Action<string?> report)
+internal sealed class ParameterMonitor(ConnectionPageViewModel connections, string label, Action<string?> report)
 {
     private static readonly TimeSpan Interval = TimeSpan.FromSeconds(1);
-    private readonly SortedDictionary<string, string> _errors = [];
+    private readonly Dictionary<Guid, string> _errors = [];
     private CancellationTokenSource? _stop;
 
     /// <summary>换成新的点位重新开始。</summary>
@@ -44,7 +45,7 @@ internal sealed class ZoneMonitor(ConnectionPageViewModel connections, Action<st
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception ex)
         {
-            AppLog.Failure("连接", $"读取模块“{device.Name}”的温区点位已停止", ex);
+            AppLog.Failure("连接", $"读取模块“{device.Name}”的{label}已停止", ex);
             if (!token.IsCancellationRequested) Show(device, "读取已停止，详见日志。");
         }
         finally
@@ -66,16 +67,16 @@ internal sealed class ZoneMonitor(ConnectionPageViewModel connections, Action<st
 
     private void Report(DeviceDefinition device, string? error)
     {
-        if (error is null) AppLog.For("连接").Information("模块“{Module}”的温区点位已恢复读取", device.Name);
-        else AppLog.For("连接").Warning("读取模块“{Module}”的温区点位失败：{Reason}", device.Name, error);
+        if (error is null) AppLog.For("连接").Information("模块“{Module}”的{Label}已恢复读取", device.Name, label);
+        else AppLog.For("连接").Warning("读取模块“{Module}”的{Label}失败：{Reason}", device.Name, label, error);
         Show(device, error);
     }
 
     private void Show(DeviceDefinition device, string? error)
     {
-        if (error is null) _errors.Remove(device.Name);
-        else _errors[device.Name] = error;
-        report(_errors.Count == 0 ? null : string.Join("  ", _errors.Select(item => $"{item.Key}：{item.Value}")));
+        if (error is null) _errors.Remove(device.Id);
+        else _errors[device.Id] = $"{device.Name}：{error}";
+        report(_errors.Count == 0 ? null : string.Join("  ", _errors.Values.Order()));
     }
 
     private static void Clear(IReadOnlyList<PointItem> items)

@@ -3,6 +3,7 @@ using Microsoft.Data.Sqlite;
 using SpiritualPivot.Application.Connections;
 using SpiritualPivot.Application.Devices;
 using SpiritualPivot.Application.Topology;
+using SpiritualPivot.Kernel.Auth;
 using SpiritualPivot.Persistence;
 using Xunit;
 
@@ -40,17 +41,35 @@ public sealed class PointFunctionTests : IDisposable
     [InlineData("D1", "浮点", "读写", "", "启停", "只能用于读写")]
     [InlineData("D1", "16位整数", "读写", "", "启停", "参数 1（开始）和 0（停止）")]
     [InlineData("D1", "16位整数", "读写", "1=复位", "启停", "参数 1（开始）和 0（停止）")]
-    [InlineData("D1", "16位整数", "读写", "", "加热", "功能“加热”不对，应为 无、启停、温区设定")]
+    [InlineData("D1", "16位整数", "读写", "", "加热", "功能“加热”不对，应为 无、启停、温区设定、设备参数")]
     [InlineData("D1", "16位整数", "读写", "", "温区设定", null)]
     [InlineData("D1", "16位整数", "只读", "", "温区设定", "只能用于读写的 16 位整数")]
     [InlineData("D1", "16位整数", "读写", "0=OFF;1=ON", "温区设定", "不能配置点表")]
     [InlineData("D1", "浮点", "读写", "", "温区设定", "只能用于读写的 16 位整数")]
     [InlineData("M1", "位", "读写", "", "温区设定", "只能用于读写的 16 位整数")]
+    [InlineData("D1", "16位整数", "读写", "", "设备参数", null)]
+    [InlineData("D1", "16位整数", "读写", "1=模式一;2=模式二", "设备参数", null)]
+    [InlineData("M1", "位", "读写", "", "设备参数", null)]
+    [InlineData("D1", "16位整数", "只读", "", "设备参数", "只能用于读写")]
+    [InlineData("D1", "浮点", "读写", "", "设备参数", "只能用于读写")]
     public void Function_IsCheckedAgainstThePoint(string address, string type, string access, string presets, string function, string? reason)
     {
         PointRow row = new(1, address, "名", type, access, "", "", presets, function);
         if (reason is null) Assert.Equal(function.Trim(), PointFunctions.TextOf(PointTable.ParseOne(_plc, row, Areas).Function));
         else Assert.Contains(reason, Assert.Throws<ArgumentException>(() => PointTable.ParseOne(_plc, row, Areas)).Message);
+    }
+
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData(UserRole.Operator, false)]
+    [InlineData(UserRole.Technician, false)]
+    [InlineData(UserRole.Engineer, true)]
+    [InlineData(UserRole.Developer, true)]
+    public void DeviceParameter_NeedsAnEngineer_OtherPointsDoNot(UserRole? role, bool allowed)
+    {
+        Assert.Equal(allowed, PointFunctions.Allows(_voltage with { Function = PointFunction.DeviceParameter }, role));
+        Assert.True(PointFunctions.Allows(_voltage, role));
+        Assert.True(PointFunctions.Allows(_power with { Function = PointFunction.StartStop }, role));
     }
 
     [Fact]
@@ -66,8 +85,10 @@ public sealed class PointFunctionTests : IDisposable
         var heat = _voltage with { Presets = "", Scale = 0.1m, Function = PointFunction.ZoneTemperature };
         editor.UpdatePoint(_voltage, heat);
         editor.UpdatePoint(started, moved);
+        var parameter = _output with { Function = PointFunction.DeviceParameter };
+        editor.UpdatePoint(_output, parameter);
         editor.Save();
-        Assert.Equal([moved, _output, heat], TopologyProject.Open(_project.DatabaseFilePath).GetPoints());
+        Assert.Equal([moved, parameter, heat], TopologyProject.Open(_project.DatabaseFilePath).GetPoints());
 
         Damage("UPDATE ConnectionPoints SET Function='x' WHERE Number=200");
         Assert.False(TopologyProject.TryOpen(_project.DatabaseFilePath, out _, out var error));
@@ -86,7 +107,7 @@ public sealed class PointFunctionTests : IDisposable
     public void Excel_CarriesTheFunction_AndTablesWithoutTheColumnKeepIt()
     {
         var path = Path.Combine(_directory, "点表.xlsx");
-        PlcPoint[] current = [_power with { Function = PointFunction.StartStop }, _output with { Function = PointFunction.StartStop }, _voltage];
+        PlcPoint[] current = [_power with { Function = PointFunction.StartStop }, _output with { Function = PointFunction.DeviceParameter }, _voltage];
         PointTableFile.Write(path, current, Areas);
         Assert.Equal(current, PointTable.Parse(_plc, PointTableFile.Read(path), Areas).Points);
 

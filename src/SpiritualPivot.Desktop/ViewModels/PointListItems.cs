@@ -17,7 +17,8 @@ public sealed class PointDeviceItem(DeviceDefinition device, string busName, str
 }
 
 /// <summary>点位列表中的一行。</summary>
-public sealed class PointItem(PlcPoint point, bool canFill) : INotifyPropertyChanged
+/// <param name="isAllowed">当前账号可以下发这个点位。</param>
+public sealed class PointItem(PlcPoint point, bool canFill, bool isAllowed) : INotifyPropertyChanged
 {
     internal PlcPoint Point { get; set; } = point;
     public string Address => Point.Address;
@@ -58,7 +59,7 @@ public sealed class PointItem(PlcPoint point, bool canFill) : INotifyPropertyCha
     }
 
     /// <summary>读写点位才能下发，上一次完成前不能再发。</summary>
-    public bool CanSend => canFill && PointControl.Supports(Point);
+    public bool CanSend => canFill && isAllowed && PointControl.Supports(Point);
     public bool IsIdle
     {
         get;
