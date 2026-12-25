@@ -22,7 +22,8 @@ internal sealed class PointSender(ConnectionPageViewModel connections, Func<User
         try
         {
             // 选择内容期间账号可能已经切换。
-            if (!Allows(point)) throw new InvalidOperationException("没有下发，设备参数需要工程师或开发者账号。");
+            if (!Allows(point)) throw new InvalidOperationException(
+                $"没有下发，需要{UserRoleInfo.LabelOf(PointFunctions.RoleFor(point)!.Value)}及以上的账号。");
             result = await connections.PointsFor(device).WriteAsync(device, point, command);
         }
         catch (InvalidOperationException ex)

@@ -11,12 +11,11 @@ public sealed class ZoneTemperature
     private readonly DeviceDefinition _device;
     private readonly PlcPoint _point;
 
-    /// <exception cref="ArgumentException">点位的功能不是温区设定。</exception>
+    /// <exception cref="ArgumentException">点位不能直接填写温度。</exception>
     public ZoneTemperature(IPointAccess access, DeviceDefinition device, PlcPoint point)
     {
-        if (point.Function != PointFunction.ZoneTemperature)
-            throw new ArgumentException($"点位 {point.Address} 的功能不是温区设定。", nameof(point));
-        if (PointFunctions.Misfit(point) is { } reason) throw new ArgumentException(reason, nameof(point));
+        if (!PointControl.Supports(point) || !point.HasScale)
+            throw new ArgumentException($"点位 {point.Address} 应为读写的 16 位整数，并且不能配置点表。", nameof(point));
         (_access, _device, _point) = (access, device, point);
     }
 

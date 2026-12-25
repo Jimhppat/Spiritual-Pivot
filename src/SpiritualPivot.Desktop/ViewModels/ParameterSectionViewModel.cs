@@ -17,11 +17,10 @@ public sealed class ParameterSectionViewModel : INotifyPropertyChanged
 
     /// <param name="find">这类参数有哪些区域和点位。</param>
     internal ParameterSectionViewModel(TopologyPageViewModel topology, ConnectionPageViewModel connections, PointSender sender,
-        string label, string emptyText, string emptyAction,
-        Func<TopologyEditor, IEnumerable<(string Name, IEnumerable<PlcPoint> Points)>> find)
+        string label, Func<TopologyEditor, IEnumerable<(string Name, IEnumerable<PlcPoint> Points)>> find)
     {
         (_topology, _connections, _sender, _find) = (topology, connections, sender, find);
-        (Label, EmptyText, EmptyAction) = (label, emptyText, emptyAction);
+        Label = label;
         _monitor = new ParameterMonitor(connections, label, status =>
         {
             Status = status;
@@ -30,8 +29,7 @@ public sealed class ParameterSectionViewModel : INotifyPropertyChanged
     }
 
     public string Label { get; }
-    public string EmptyText { get; }
-    public string EmptyAction { get; }
+    public string EmptyText => $"暂无{Label}";
     public IReadOnlyList<ParameterRegion> Regions { get; private set; } = [];
     public bool HasRegions => Regions.Count > 0;
 

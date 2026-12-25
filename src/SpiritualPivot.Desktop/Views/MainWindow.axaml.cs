@@ -57,7 +57,7 @@ public partial class MainWindow : Window
         _run = new RunModeSwitch(_topology, _connections);
         _console = new ConsolePageViewModel(_run, _connections);
         _pages = new MainPages(
-            _topology, _monitor, _partitions, _parameters, _nodeBindings,
+            _monitor, _partitions, _parameters, _nodeBindings,
             _connections, _points, _recipes, _scan, _console, _log,
             ShowTopology, ShowPartitions, ShowConnections, ShowPoints, () => Topology.TrySaveAsync(this));
 

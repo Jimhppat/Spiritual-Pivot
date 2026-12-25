@@ -34,8 +34,8 @@
               BoxShadow="6 6 0 0 #0D0D0D" Padding="32,28" MaxWidth="460">
         <StackPanel Spacing="18">
           <TextBlock Text="{Binding Current.EmptyText}" FontSize="22" FontWeight="ExtraBold" />
-          <Button x:Name="ConfigureButton" Classes="projectAction accent" Content="{Binding Current.EmptyAction}"
-                  HorizontalAlignment="Center" Click="OnConfigureClick" />
+          <Button x:Name="OpenPointsButton" Classes="projectAction accent" Content="前往点位表"
+                  HorizontalAlignment="Center" Click="OnNavigatePointsClick" />
         </StackPanel>
       </Border>
 

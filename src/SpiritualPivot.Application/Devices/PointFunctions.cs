@@ -3,7 +3,7 @@ using SpiritualPivot.Kernel.Auth;
 namespace SpiritualPivot.Application.Devices;
 
 /// <summary>点位的功能，名称写入项目文件。</summary>
-public enum PointFunction { None, StartStop, ZoneTemperature, DeviceParameter }
+public enum PointFunction { None, StartStop, FunctionSetting, TemperatureParameter, TemperatureCompensation }
 
 /// <summary>功能的写法，以及对点位的要求。</summary>
 public static class PointFunctions
@@ -14,16 +14,31 @@ public static class PointFunctions
     /// <summary>功能在表格和界面上的写法。</summary>
     public static IReadOnlyList<(PointFunction Function, string Text)> All { get; } =
     [
-        (PointFunction.None, "无"), (PointFunction.StartStop, "启停"), (PointFunction.ZoneTemperature, "温区设定"),
-        (PointFunction.DeviceParameter, "设备参数")
+        (PointFunction.None, "无"), (PointFunction.StartStop, "启停"), (PointFunction.FunctionSetting, "功能设定"),
+        (PointFunction.TemperatureParameter, "温度参数"), (PointFunction.TemperatureCompensation, "温度补偿")
     ];
 
     public static string TextOf(PointFunction function) => All.First(item => item.Function == function).Text;
 
-    /// <summary>设备参数很少修改，工程师及以上才能下发。</summary>
+    /// <summary>点位属于哪一类参数，不是参数时为“无”。</summary>
+    public static PointFunction ParameterOf(PlcPoint point) => point.Function switch
+    {
+        PointFunction.FunctionSetting or PointFunction.TemperatureCompensation => point.Function,
+        // 绑定了温区的点位不用再选功能。
+        _ when point.Function == PointFunction.TemperatureParameter || point.ZoneId is not null => PointFunction.TemperatureParameter,
+        _ => PointFunction.None
+    };
+
+    /// <summary>下发需要的最低角色，不限制时为空。</summary>
+    public static UserRole? RoleFor(PlcPoint point) => ParameterOf(point) switch
+    {
+        PointFunction.None => null,
+        PointFunction.TemperatureParameter => UserRole.Technician,
+        _ => UserRole.Engineer
+    };
+
     /// <param name="role">当前账号的角色，未登录时为空。</param>
-    public static bool Allows(PlcPoint point, UserRole? role) =>
-        point.Function != PointFunction.DeviceParameter || role >= UserRole.Engineer;
+    public static bool Allows(PlcPoint point, UserRole? role) => RoleFor(point) is not { } needed || role >= needed;
 
     /// <summary>启停开始时写的选项，参数固定为 1。</summary>
     public static PointPreset? StartOf(PlcPoint point) => OptionOf(point, StartValue);
@@ -34,13 +49,10 @@ public static class PointFunctions
     /// <summary>点位不适合所选功能时返回原因。</summary>
     public static string? Misfit(PlcPoint point) => point.Function switch
     {
-        PointFunction.StartStop when !PointControl.Supports(point) => "功能“启停”只能用于读写的开关量或 16 位整数。",
+        not PointFunction.None when !PointControl.Supports(point) =>
+            $"功能“{TextOf(point.Function)}”只能用于读写的开关量或 16 位整数。",
         PointFunction.StartStop when StartOf(point) is null || StopOf(point) is null =>
             "功能“启停”需要点表有参数 1（开始）和 0（停止）。",
-        // 温度直接填数值，不能是开关或选项。
-        PointFunction.ZoneTemperature when !PointControl.Supports(point) || !point.HasScale =>
-            "功能“温区设定”只能用于读写的 16 位整数，并且不能配置点表。",
-        PointFunction.DeviceParameter when !PointControl.Supports(point) => "功能“设备参数”只能用于读写的开关量或 16 位整数。",
         _ => null
     };
 

@@ -5,7 +5,6 @@ namespace SpiritualPivot.Desktop.Views;
 
 /// <summary>主窗体各业务子页面的惰性创建与事件装配。</summary>
 internal sealed class MainPages(
-    TopologyPageViewModel topology,
     MonitorPageViewModel monitor,
     PartitionPageViewModel partitions,
     ParameterPageViewModel parameters,
@@ -107,17 +106,7 @@ internal sealed class MainPages(
         {
             _parameterPage = new ParameterPage { DataContext = parameters };
             _parameterPage.NavigateToTopologyRequested += (_, _) => showTopology();
-            _parameterPage.ConfigureRequested += (_, _) =>
-            {
-                if (!parameters.IsZones)
-                {
-                    showPoints();
-                    return;
-                }
-
-                partitions.ShowTemperatureZones();
-                showPartitions();
-            };
+            _parameterPage.NavigateToPointsRequested += (_, _) => showPoints();
         }
 
         parameters.Reload();

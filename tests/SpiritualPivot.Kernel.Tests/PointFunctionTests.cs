@@ -41,17 +41,14 @@ public sealed class PointFunctionTests : IDisposable
     [InlineData("D1", "浮点", "读写", "", "启停", "只能用于读写")]
     [InlineData("D1", "16位整数", "读写", "", "启停", "参数 1（开始）和 0（停止）")]
     [InlineData("D1", "16位整数", "读写", "1=复位", "启停", "参数 1（开始）和 0（停止）")]
-    [InlineData("D1", "16位整数", "读写", "", "加热", "功能“加热”不对，应为 无、启停、温区设定、设备参数")]
-    [InlineData("D1", "16位整数", "读写", "", "温区设定", null)]
-    [InlineData("D1", "16位整数", "只读", "", "温区设定", "只能用于读写的 16 位整数")]
-    [InlineData("D1", "16位整数", "读写", "0=OFF;1=ON", "温区设定", "不能配置点表")]
-    [InlineData("D1", "浮点", "读写", "", "温区设定", "只能用于读写的 16 位整数")]
-    [InlineData("M1", "位", "读写", "", "温区设定", "只能用于读写的 16 位整数")]
-    [InlineData("D1", "16位整数", "读写", "", "设备参数", null)]
-    [InlineData("D1", "16位整数", "读写", "1=模式一;2=模式二", "设备参数", null)]
-    [InlineData("M1", "位", "读写", "", "设备参数", null)]
-    [InlineData("D1", "16位整数", "只读", "", "设备参数", "只能用于读写")]
-    [InlineData("D1", "浮点", "读写", "", "设备参数", "只能用于读写")]
+    [InlineData("D1", "16位整数", "读写", "", "加热", "功能“加热”不对，应为 无、启停、功能设定、温度参数、温度补偿")]
+    [InlineData("D1", "16位整数", "读写", "1=模式一;2=模式二", "功能设定", null)]
+    [InlineData("M1", "位", "读写", "", "功能设定", null)]
+    [InlineData("D1", "16位整数", "读写", "", "温度参数", null)]
+    [InlineData("D1", "16位整数", "读写", "", "温度补偿", null)]
+    [InlineData("D1", "16位整数", "只读", "", "功能设定", "功能“功能设定”只能用于读写")]
+    [InlineData("D1", "16位整数", "只读", "", "温度参数", "功能“温度参数”只能用于读写")]
+    [InlineData("D1", "浮点", "读写", "", "温度补偿", "功能“温度补偿”只能用于读写")]
     public void Function_IsCheckedAgainstThePoint(string address, string type, string access, string presets, string function, string? reason)
     {
         PointRow row = new(1, address, "名", type, access, "", "", presets, function);
@@ -60,16 +57,18 @@ public sealed class PointFunctionTests : IDisposable
     }
 
     [Theory]
-    [InlineData(null, false)]
-    [InlineData(UserRole.Operator, false)]
-    [InlineData(UserRole.Technician, false)]
-    [InlineData(UserRole.Engineer, true)]
-    [InlineData(UserRole.Developer, true)]
-    public void DeviceParameter_NeedsAnEngineer_OtherPointsDoNot(UserRole? role, bool allowed)
+    [InlineData(PointFunction.None, false, PointFunction.None, null)]
+    [InlineData(PointFunction.StartStop, false, PointFunction.None, null)]
+    [InlineData(PointFunction.None, true, PointFunction.TemperatureParameter, UserRole.Technician)]
+    [InlineData(PointFunction.TemperatureParameter, false, PointFunction.TemperatureParameter, UserRole.Technician)]
+    [InlineData(PointFunction.FunctionSetting, true, PointFunction.FunctionSetting, UserRole.Engineer)]
+    [InlineData(PointFunction.TemperatureCompensation, true, PointFunction.TemperatureCompensation, UserRole.Engineer)]
+    public void Parameter_BelongsToOneKind_WhichDecidesTheRole(PointFunction function, bool hasZone, PointFunction kind, UserRole? needed)
     {
-        Assert.Equal(allowed, PointFunctions.Allows(_voltage with { Function = PointFunction.DeviceParameter }, role));
-        Assert.True(PointFunctions.Allows(_voltage, role));
-        Assert.True(PointFunctions.Allows(_power with { Function = PointFunction.StartStop }, role));
+        var point = _power with { Function = function, ZoneId = hasZone ? Guid.CreateVersion7() : null };
+        Assert.Equal(kind, PointFunctions.ParameterOf(point));
+        Assert.Equal(needed is null, PointFunctions.Allows(point, null));
+        foreach (var role in UserRoleInfo.All) Assert.Equal(needed is null || role >= needed, PointFunctions.Allows(point, role));
     }
 
     [Fact]
@@ -82,12 +81,16 @@ public sealed class PointFunctionTests : IDisposable
         Assert.Throws<InvalidOperationException>(() => editor.UpdatePoint(started, started with { Presets = "0=OFF" }));
         // 改编号和名称时功能跟着走。
         var moved = started with { Number = 200, Name = "整机启动" };
-        var heat = _voltage with { Presets = "", Scale = 0.1m, Function = PointFunction.ZoneTemperature };
+        var heat = _voltage with { Presets = "", Scale = 0.1m, Function = PointFunction.TemperatureParameter };
         editor.UpdatePoint(_voltage, heat);
         editor.UpdatePoint(started, moved);
-        var parameter = _output with { Function = PointFunction.DeviceParameter };
+        var parameter = _output with { Function = PointFunction.FunctionSetting };
         editor.UpdatePoint(_output, parameter);
         editor.Save();
+        Assert.Equal([moved, parameter, heat], TopologyProject.Open(_project.DatabaseFilePath).GetPoints());
+
+        // 早期的“温区设定”并入温度参数。
+        Damage("UPDATE ConnectionPoints SET Function='ZoneTemperature' WHERE Number=101");
         Assert.Equal([moved, parameter, heat], TopologyProject.Open(_project.DatabaseFilePath).GetPoints());
 
         Damage("UPDATE ConnectionPoints SET Function='x' WHERE Number=200");
@@ -107,7 +110,7 @@ public sealed class PointFunctionTests : IDisposable
     public void Excel_CarriesTheFunction_AndTablesWithoutTheColumnKeepIt()
     {
         var path = Path.Combine(_directory, "点表.xlsx");
-        PlcPoint[] current = [_power with { Function = PointFunction.StartStop }, _output with { Function = PointFunction.DeviceParameter }, _voltage];
+        PlcPoint[] current = [_power with { Function = PointFunction.StartStop }, _output with { Function = PointFunction.TemperatureCompensation }, _voltage];
         PointTableFile.Write(path, current, Areas);
         Assert.Equal(current, PointTable.Parse(_plc, PointTableFile.Read(path), Areas).Points);
 

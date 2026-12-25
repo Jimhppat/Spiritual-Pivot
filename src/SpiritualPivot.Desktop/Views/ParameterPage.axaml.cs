@@ -9,9 +9,7 @@ namespace SpiritualPivot.Desktop.Views;
 public partial class ParameterPage : ContentPage
 {
     public event EventHandler? NavigateToTopologyRequested;
-
-    /// <summary>当前这一类还没有内容，要去配置。</summary>
-    public event EventHandler? ConfigureRequested;
+    public event EventHandler? NavigateToPointsRequested;
 
     public ParameterPage()
     {
@@ -25,7 +23,8 @@ public partial class ParameterPage : ContentPage
     private void OnNavigateTopologyClick(object? sender, RoutedEventArgs e) =>
         NavigateToTopologyRequested?.Invoke(this, EventArgs.Empty);
 
-    private void OnConfigureClick(object? sender, RoutedEventArgs e) => ConfigureRequested?.Invoke(this, EventArgs.Empty);
+    private void OnNavigatePointsClick(object? sender, RoutedEventArgs e) =>
+        NavigateToPointsRequested?.Invoke(this, EventArgs.Empty);
 
     private void OnValueClick(object? sender, RoutedEventArgs e)
     {

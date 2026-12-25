@@ -10,7 +10,7 @@ public sealed class ZoneTemperatureTests
     private static readonly DeviceDefinition Device =
         DeviceDefinition.CreateMany(Guid.CreateVersion7(), TestDevices.Smart, "PLC", station: 1, count: 1)[0];
     private static readonly PlcPoint Point =
-        new(Device.Id, "VW", 300, "温度设定", PointType.Int16, true, "", 0.1m, "", 2, PointFunction.ZoneTemperature);
+        new(Device.Id, "VW", 300, "温度设定", PointType.Int16, true, "", 0.1m, "", 2);
     private readonly VirtualPlc _plc = new();
 
     [Theory]
@@ -46,10 +46,10 @@ public sealed class ZoneTemperatureTests
     }
 
     [Fact]
-    public void Point_NeedsTheFunction()
+    public void Point_MustTakeANumber()
     {
-        Assert.Contains("不是温区设定", Assert.Throws<ArgumentException>(() => Open(Point with { Function = PointFunction.None })).Message);
-        Assert.Contains("只能用于读写", Assert.Throws<ArgumentException>(() => Open(Point with { CanWrite = false })).Message);
+        Assert.Contains("不能配置点表", Assert.Throws<ArgumentException>(() => Open(Point with { Scale = 1, Presets = "0=OFF" })).Message);
+        Assert.Contains("应为读写", Assert.Throws<ArgumentException>(() => Open(Point with { CanWrite = false })).Message);
     }
 
     private ZoneTemperature Open(PlcPoint point) => new(_plc, Device, point);

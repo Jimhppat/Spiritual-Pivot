@@ -53,7 +53,7 @@ internal static class SqlitePointStore
                 transaction: transaction);
             return LegacyPointBindings.Apply(connection, transaction, Array.AsReadOnly(rows.Select(row => new PlcPoint(
                 row.DeviceId, row.Area, row.Number, row.Name, Parse<PointType>(row, "数据类型", row.Type), row.CanWrite, row.Note,
-                ParseScale(row), row.Presets, row.Step, Parse<PointFunction>(row, "功能", row.Function), row.ZoneId)).ToArray()));
+                ParseScale(row), row.Presets, row.Step, ParseFunction(row), row.ZoneId)).ToArray()));
         }
         catch (Exception ex) when (ex is DataException or SqliteException { SqliteErrorCode: 1 })
         {
@@ -88,6 +88,10 @@ internal static class SqlitePointStore
     private static decimal ParseScale(PointRecord row) =>
         decimal.TryParse(row.Scale, NumberStyles.Float, CultureInfo.InvariantCulture, out var scale) ? scale
             : throw new InvalidDataException($"项目的点位表无效：点位 {row.Area}{row.Number} 的倍数“{row.Scale}”无法识别。");
+
+    // 早期的“温区设定”并入温度参数。
+    private static PointFunction ParseFunction(PointRecord row) => row.Function == "ZoneTemperature"
+        ? PointFunction.TemperatureParameter : Parse<PointFunction>(row, "功能", row.Function);
 
     // 只认名称，数字写法不算。
     private static T Parse<T>(PointRecord row, string column, string text) where T : struct, Enum =>
