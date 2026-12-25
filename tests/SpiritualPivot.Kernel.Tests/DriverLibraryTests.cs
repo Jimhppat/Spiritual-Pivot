@@ -54,10 +54,11 @@ public sealed class DriverLibraryTests
 
     private static DeviceDefinition Device(string model, string address) => new(Guid.CreateVersion7(), "模块", Bus, model, address);
 
-    private sealed class FakeDriver(string id, int? maxAddress, Func<CancellationToken, ValueTask<Identification>>? identify = null) : PlcDriver
+    private sealed class FakeDriver(string id, int? maxAddress, Func<CancellationToken, ValueTask<Identification>>? identify = null)
+        : PlcDriver(TestDevices.Info(id, "fake"))
     {
-        public override DriverInfo Info { get; } =
-            new() { Id = id, Name = id, Vendor = "测试", Version = "1.0.0", Protocol = "fake", MaxAddress = maxAddress };
+        public override string Protocol => "fake";
+        public override int? MaxAddress => maxAddress;
         public override PlcProfile Profile { get; } = new() { Areas = [new PlcArea("D", PointKind.Word, 1)] };
 
         public override ValueTask<Identification> IdentifyAsync(IByteChannel channel, string address, CancellationToken cancellationToken) =>

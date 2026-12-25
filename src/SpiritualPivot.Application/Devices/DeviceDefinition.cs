@@ -8,7 +8,7 @@ namespace SpiritualPivot.Application.Devices;
 /// <param name="Id">写入项目文件，与驱动的型号标识一致。</param>
 /// <param name="MaxStation">最大从站号；为 null 表示独占总线。</param>
 /// <param name="IsMissing">没有加载到对应的驱动。</param>
-/// <param name="CanConfirm">能读识别码核实型号。</param>
+/// <param name="CanConfirm">驱动能从设备核实型号。</param>
 public sealed record DeviceModel(string Id, string Name, int? MaxStation, bool IsMissing = false, bool CanConfirm = false)
 {
     /// <summary>校验从站号并转成写入项目的地址。</summary>

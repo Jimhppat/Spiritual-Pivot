@@ -16,8 +16,8 @@ public sealed class DriverLibrary
     public DriverLibrary(IEnumerable<IDriver> drivers)
     {
         _drivers = drivers.ToDictionary(driver => driver.Info.Id);
-        Models = [.. _drivers.Values.Select(driver => driver.Info)
-            .Select(info => new DeviceModel(info.Id, info.Name, info.MaxAddress, CanConfirm: info.CanConfirm))];
+        Models = [.. _drivers.Values.Select(driver =>
+            new DeviceModel(driver.Info.Id, driver.Info.Name, driver.MaxAddress, CanConfirm: driver.CanConfirm))];
     }
 
     /// <summary>尚未加载时使用。</summary>
@@ -71,7 +71,7 @@ public sealed class DriverLibrary
     public async IAsyncEnumerable<ScannedAddress> ScanAsync(IBytePipe pipe, int from, int to, TimeSpan timeout, bool exclusive,
         [EnumeratorCancellation] CancellationToken cancellationToken)
     {
-        IDriver[] drivers = [.. _drivers.Values.Where(driver => exclusive || driver.Info.MaxAddress is not null)];
+        IDriver[] drivers = [.. _drivers.Values.Where(driver => exclusive || driver.MaxAddress is not null)];
         var options = new ScanOptions(from, to) { Timeout = timeout };
         await foreach (var result in BusScanner.ScanAsync(new Channel(pipe), drivers, options, cancellationToken).ConfigureAwait(false))
         {
