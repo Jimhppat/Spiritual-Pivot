@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Interactivity;
 using SpiritualPivot.Application.Auth;
 using SpiritualPivot.Application.BlackBox;
@@ -58,6 +59,8 @@ public partial class MainWindow : Window
         _run = new RunModeSwitch(_topology, _connections);
         _console = new ConsolePageViewModel(_run, _connections);
         ResetButton.DataContext = _reset = new ResetViewModel(_run, _connections);
+        _reset.Failed += ProjectError.ShowLogged;
+        _connections.BeforeDisconnectAsync = _reset.WhenIdleAsync;
         _pages = new MainPages(
             _monitor, _partitions, _parameters, _nodeBindings,
             _connections, _points, _recipes, _scan, _console, _log,
@@ -156,8 +159,9 @@ public partial class MainWindow : Window
 
     private async void OnResetClick(object? sender, RoutedEventArgs e)
     {
-        try { await new ResetDialog(_reset.CreateItems()).ShowDialog(this); }
-        catch (Exception ex) { ProjectError.Show("无法打开复位", ex); }
+        // 只有一个点位时直接复位，不用再选。
+        if (_reset.Items is [var only]) await _reset.RunAsync(only);
+        else FlyoutBase.ShowAttachedFlyout(ResetButton);
     }
 
     private async void OnPowerOnClick(object? sender, RoutedEventArgs e)
@@ -170,6 +174,7 @@ public partial class MainWindow : Window
     {
         try
         {
+            await _reset.WhenIdleAsync();
             if (await _power.PowerOffAsync() is { } reason) ProjectError.ShowLogged("关机失败", reason);
         }
         catch (Exception ex) { ProjectError.Show("关机失败", ex); }

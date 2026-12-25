@@ -146,7 +146,23 @@
             <mi:MaterialIcon Kind="Lan" />
           </Border>
           <Button x:Name="ResetButton" x:DataType="vm:ResetViewModel" Classes="projectAction" Width="84" Height="36" Padding="0"
-                  Content="复位" IsEnabled="{Binding CanOpen}" Click="OnResetClick" />
+                  Content="{Binding Text}" IsEnabled="{Binding CanOpen}" Click="OnResetClick" ToolTip.Tip="{Binding Error}"
+                  AutomationProperties.Name="复位">
+            <Button.Styles>
+              <Style Selector="FlyoutPresenter">
+                <Setter Property="CornerRadius" Value="0" />
+                <Setter Property="Background" Value="{StaticResource SurfaceBrush}" />
+                <Setter Property="BorderBrush" Value="{StaticResource InkBrush}" />
+                <Setter Property="BorderThickness" Value="2" />
+                <Setter Property="Padding" Value="0" />
+              </Style>
+            </Button.Styles>
+            <FlyoutBase.AttachedFlyout>
+              <Flyout Placement="BottomEdgeAlignedLeft">
+                <views:ResetMenu />
+              </Flyout>
+            </FlyoutBase.AttachedFlyout>
+          </Button>
           <Button x:Name="PowerOnButton" Classes="projectAction accent powerOn" Width="84" Height="36" Padding="0"
                   Content="开机" IsEnabled="{Binding CanPowerOn}" Click="OnPowerOnClick" />
           <Button x:Name="PowerOffButton" Classes="projectAction accent powerOff" Width="84" Height="36" Padding="0"

@@ -47,6 +47,9 @@ public sealed class ConnectionPageViewModel : INotifyPropertyChanged, IAsyncDisp
         OnSaved();
     }
 
+    /// <summary>断开总线前等正在进行的动作收尾。</summary>
+    internal Func<Task> BeforeDisconnectAsync { get; set; } = () => Task.CompletedTask;
+
     internal IConnectionManager? Manager => _service?.Connections;
 
     /// <summary>取得模块的点位读写，不能收发时说明原因。</summary>
@@ -331,6 +334,7 @@ public sealed class ConnectionPageViewModel : INotifyPropertyChanged, IAsyncDisp
         {
             if (row.Active)
             {
+                await BeforeDisconnectAsync();
                 await manager.DisconnectAsync(row.Bus.Id);
                 return null;
             }
@@ -356,6 +360,7 @@ public sealed class ConnectionPageViewModel : INotifyPropertyChanged, IAsyncDisp
         Notify(nameof(IsBusy));
         try
         {
+            await BeforeDisconnectAsync();
             await service.DisposeAsync();
             service.Connections.StateChanged -= _onState;
             _service = null;

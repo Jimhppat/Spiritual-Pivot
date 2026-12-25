@@ -4,36 +4,31 @@ using Xunit;
 
 namespace SpiritualPivot.Kernel.Tests;
 
-/// <summary>复位按点表决定要不要写回 0，信号不能停在 1。</summary>
+/// <summary>复位写 ON 确认后写 OFF，信号不能停在 ON。</summary>
 public sealed class ResetTests
 {
     private static readonly DeviceDefinition Device =
         DeviceDefinition.CreateMany(Guid.CreateVersion7(), TestDevices.Smart, "PLC", station: 1, count: 1)[0];
     private static readonly PlcPoint Fault =
         new(Device.Id, "VW", 336, "故障复位", PointType.Int16, true, "", 1, "0=OFF;1=ON", 2, PointFunction.Reset);
-    private static readonly PlcPoint Heartbeat = Fault with { Number = 122, Name = "心跳时间复位", Presets = "1=心跳复位" };
     private static readonly PointPreset On = new(1, "ON"), Off = new(0, "OFF");
     private readonly VirtualPlc _plc = new();
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task WithZero_GoesBackToZero_EvenIfThePlcClearsItself(bool clearsItself)
+    [Fact]
+    public async Task On_IsConfirmed_ThenOffIsWritten()
     {
-        _plc.ClearsItself = clearsItself;
         Assert.Null(await RunAsync(Fault));
         Assert.Equal([On, Off], _plc.Written);
         Assert.Equal(0, _plc.Value);
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task WithoutZero_WritesOnce(bool clearsItself)
+    /// <summary>读回不是 ON 就不算成功，但 OFF 照样要写。</summary>
+    [Fact]
+    public async Task OnNotConfirmed_IsAFailure_ButOffIsStillWritten()
     {
-        _plc.ClearsItself = clearsItself;
-        Assert.Null(await RunAsync(Heartbeat));
-        Assert.Equal([new(1, "心跳复位")], _plc.Written);
+        _plc.ClearsItself = true;
+        Assert.Equal("PLC 已应答", await RunAsync(Fault));
+        Assert.Equal([On, Off], _plc.Written);
     }
 
     [Fact]
@@ -68,7 +63,7 @@ public sealed class ResetTests
         var run = Reset.Open(_plc, Device, Fault, TimeSpan.FromMilliseconds(300)).RunAsync();
         Assert.Equal([On], _plc.Written);
         Assert.False(run.IsCompleted);
-        Assert.Null(await run);
+        Assert.True((await run).IsConfirmed);
         Assert.Equal([On, Off], _plc.Written);
     }
 
@@ -76,11 +71,11 @@ public sealed class ResetTests
     public async Task UnreadablePoint_SendsNothing()
     {
         _plc.IsOnline = false;
-        Assert.Contains("没有复位，读不到点位", await RunAsync(Fault));
+        Assert.Contains("没有下发，读不到点位", await RunAsync(Fault));
         Assert.Empty(_plc.Written);
     }
 
-    /// <summary>信号只发一次，写回 0 最多试三次。</summary>
+    /// <summary>信号只发一次，OFF 最多试三次。</summary>
     [Fact]
     public async Task LostAnswer_IsUncertain_AndTheSignalIsNotResent()
     {
@@ -90,17 +85,32 @@ public sealed class ResetTests
         _plc.IsOnline = false;
         hold.SetResult();
         var error = await run;
-        Assert.Contains("不确定有没有复位", error);
-        Assert.Contains("可能还停在“ON”", error);
+        Assert.Contains("没有写回“OFF”，可能还停在“ON”", error);
         Assert.Equal([On, Off, Off, Off], _plc.Written);
     }
 
+    /// <summary>复位途中释放，要等 OFF 写完，之后不再下发。</summary>
     [Fact]
-    public async Task LostAnswer_WithoutZero_WritesOnlyOnce()
+    public async Task Dispose_WaitsForOff()
     {
-        _plc.IsOnline = false;
-        Assert.Contains("不确定有没有复位", await RunAsync(Heartbeat));
-        Assert.Single(_plc.Written);
+        var reset = Reset.Open(_plc, Device, Fault, TimeSpan.FromMilliseconds(200));
+        var run = reset.RunAsync();
+        Assert.Equal([On], _plc.Written);
+        await reset.DisposeAsync();
+        Assert.Equal([On, Off], _plc.Written);
+        Assert.True((await run).IsConfirmed);
+        await Assert.ThrowsAsync<ObjectDisposedException>(() => reset.RunAsync());
+        Assert.Equal(2, _plc.Written.Count);
+    }
+
+    [Fact]
+    public async Task SecondRun_IsRefused_UntilTheFirstFinishes()
+    {
+        await using var reset = Reset.Open(_plc, Device, Fault, TimeSpan.FromMilliseconds(100));
+        var run = reset.RunAsync();
+        Assert.Contains("还没有完成", (await Assert.ThrowsAsync<InvalidOperationException>(() => reset.RunAsync())).Message);
+        await run;
+        Assert.Equal([On, Off], _plc.Written);
     }
 
     [Fact]
@@ -110,7 +120,15 @@ public sealed class ResetTests
             Reset.Open(_plc, Device, Fault with { Function = PointFunction.None })).Message);
         Assert.Contains("参数 1", Assert.Throws<ArgumentException>(() =>
             Reset.Open(_plc, Device, Fault with { Presets = "0=OFF" })).Message);
+        Assert.Contains("没有 OFF", Assert.Throws<ArgumentException>(() =>
+            Reset.Open(_plc, Device, Fault with { Presets = "1=心跳复位" })).Message);
     }
 
-    private Task<string?> RunAsync(PlcPoint point) => Reset.Open(_plc, Device, point, TimeSpan.Zero).RunAsync();
+    /// <returns>没有成功的原因，成功时为空。</returns>
+    private async Task<string?> RunAsync(PlcPoint point)
+    {
+        await using var reset = Reset.Open(_plc, Device, point, TimeSpan.Zero);
+        try { return await reset.RunAsync() is { IsConfirmed: false } result ? result.Message : null; }
+        catch (InvalidOperationException ex) { return ex.Message; }
+    }
 }

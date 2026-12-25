@@ -51,7 +51,7 @@ public static class PointFunctions
     /// <summary>复位时写的选项。</summary>
     public static PointPreset? ResetOf(PlcPoint point) => OnOf(point);
 
-    /// <summary>复位后写回的选项，可以没有。</summary>
+    /// <summary>复位后写回的选项，没有时不能复位。</summary>
     public static PointPreset? ReleaseOf(PlcPoint point) => OffOf(point);
 
     /// <summary>点位不适合所选功能时返回原因。</summary>

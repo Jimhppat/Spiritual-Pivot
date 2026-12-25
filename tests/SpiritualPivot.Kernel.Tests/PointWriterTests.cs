@@ -249,30 +249,37 @@ public sealed class PointWriterTests : IAsyncDisposable
         int Writes() => _requests.Count(request => request[1] == 6);
     }
 
-    /// <summary>复位经真实连接写 1 再写回 0，没打开、被拒绝都说明原因。</summary>
+    /// <summary>复位经真实连接写 ON 再写 OFF，失败时说明原因。</summary>
     [Fact]
     public async Task Reset_PulsesOnTheRealConnection_AndExplainsFailures()
     {
         PlcPoint point = new(_plc.Id, "D", 336, "故障复位", PointType.Int16, true, "", 1, "0=OFF;1=ON", Function: PointFunction.Reset);
-        var reset = Reset.Open(Access, _plc, point, TimeSpan.FromMilliseconds(50));
-        Assert.Contains("总线没有打开", await reset.RunAsync());
+        await using var reset = Reset.Open(Access, _plc, point, TimeSpan.FromMilliseconds(50));
+        Assert.Contains("总线没有打开", (await Assert.ThrowsAsync<InvalidOperationException>(() => reset.RunAsync())).Message);
         await _service.ConnectAllAsync();
-        Assert.Null(await reset.RunAsync());
+        Assert.True((await reset.RunAsync()).IsConfirmed);
         Assert.Equal([1, 0], Writes());
 
-        // PLC 收到后自己清零。
+        // 应答了但没有写进去，不算成功，仍要写 OFF。
         _requests.Clear();
         _onWrite = request => request;
-        Assert.Null(await reset.RunAsync());
+        await Refuse("读回的是“OFF”");
         Assert.Equal([1, 0], Writes());
 
-        // 被拒绝时没有写进去，不用写回 0。
+        // 被拒绝时没有写进去，不用写 OFF。
         _requests.Clear();
         _onWrite = request => ModbusRtu.Seal([request[0], 0x86, 3]);
-        Assert.StartsWith("没有执行。", await reset.RunAsync());
+        await Refuse("没有执行。");
         Assert.Equal([1], Writes());
 
         int[] Writes() => [.. _requests.Where(request => request[1] == 6).Select(request => (int)request[5])];
+
+        async Task Refuse(string reason)
+        {
+            var result = await reset.RunAsync();
+            Assert.False(result.IsConfirmed);
+            Assert.Contains(reason, result.Message);
+        }
     }
 
     private static async Task WaitUntilAsync(Func<bool> condition)
