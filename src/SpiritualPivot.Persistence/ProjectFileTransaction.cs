@@ -29,7 +29,8 @@ internal static class ProjectFileTransaction
         IReadOnlyList<ChannelTwin>? Channels = null,
         IReadOnlyList<BusDefinition>? Buses = null,
         IReadOnlyList<DeviceDefinition>? Devices = null,
-        IReadOnlyList<PlcPoint>? Points = null);
+        IReadOnlyList<PlcPoint>? Points = null,
+        IReadOnlyList<ChannelBinding>? Bindings = null);
 
     public static void ValidateProjectDirectory(string projectDirectory)
     {
@@ -101,10 +102,11 @@ internal static class ProjectFileTransaction
             }
 
             candidatePoints = SqlitePointStore.UpgradeIdentities(ctx.Connection, ctx.Transaction, candidatePoints);
+            var channels = ResolveChannels(current.Channels, overrides?.Channels, candidate);
             var next = new ProjectState(candidate, candidateDefaults, controls,
                 ResolveGroups(NodeGroupKind.TemperatureZone, current.TemperatureZones, overrides?.TemperatureZones, candidate),
-                ResolveChannels(current.Channels, overrides?.Channels, candidate),
-                candidateBuses, candidateDevices, candidatePoints, current.Version + 1);
+                channels, candidateBuses, candidateDevices, candidatePoints,
+                ResolveBindings(current.Bindings, overrides?.Bindings, channels, candidateDevices), current.Version + 1);
             PointBindings.ValidateOwners(next.Points, candidate, controls, next.TemperatureZones);
             ApplyDatabaseAndJsonChanges(ctx, current, next, applyDb, baselineJson);
 
@@ -184,6 +186,14 @@ internal static class ProjectFileTransaction
         return channels;
     }
 
+    private static IReadOnlyList<ChannelBinding> ResolveBindings(IReadOnlyList<ChannelBinding> current,
+        IReadOnlyList<ChannelBinding>? replacement, IReadOnlyList<ChannelTwin> channels, IReadOnlyList<DeviceDefinition> devices)
+    {
+        var bindings = replacement is null ? ChannelBinding.Retain(current, channels, devices) : ChannelBinding.Sort(replacement);
+        ChannelBinding.Validate(bindings, channels, devices);
+        return bindings;
+    }
+
     private static void ApplyDatabaseAndJsonChanges(
         WriteContext ctx, ProjectState current, ProjectState next,
         Action<SqliteConnection, SqliteTransaction> applyDb, byte[] baselineJson)
@@ -206,6 +216,8 @@ internal static class ProjectFileTransaction
             SqliteBusDeviceStore.ReplaceDevices(ctx.Connection!, ctx.Transaction!, next.Devices);
         if (!next.Points.SequenceEqual(current.Points) || LegacyPointBindings.Exists(ctx.Connection!, ctx.Transaction!))
             SqlitePointStore.Replace(ctx.Connection!, ctx.Transaction!, next.Points);
+        if (!next.Bindings.SequenceEqual(current.Bindings))
+            SqliteChannelBindingStore.Replace(ctx.Connection!, ctx.Transaction!, next.Bindings);
 
         if (!ctx.UpdateJson)
         {

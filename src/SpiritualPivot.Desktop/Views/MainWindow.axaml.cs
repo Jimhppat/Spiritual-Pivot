@@ -22,7 +22,7 @@ public partial class MainWindow : Window
     private readonly MonitorPageViewModel _monitor = new();
     private readonly PartitionPageViewModel _partitions;
     private readonly ParameterPageViewModel _parameters;
-    private readonly NodeBindingPageViewModel _nodeBindings;
+    private readonly ChannelMapPageViewModel _channelMap;
     private readonly ConnectionPageViewModel _connections;
     private readonly PointTablePageViewModel _points;
     private readonly RecipePageViewModel _recipes;
@@ -48,8 +48,8 @@ public partial class MainWindow : Window
         InitializeComponent();
         _auth = auth;
         _partitions = new PartitionPageViewModel(_topology);
-        _nodeBindings = new NodeBindingPageViewModel(_topology);
         _connections = new ConnectionPageViewModel(_topology, new TransportFactory());
+        _channelMap = new ChannelMapPageViewModel(_topology, _connections);
         var sender = new PointSender(_connections, () => _auth?.CurrentUser?.Role);
         _parameters = new ParameterPageViewModel(_topology, _connections, sender);
         _points = new PointTablePageViewModel(_topology, _connections, sender);
@@ -62,7 +62,7 @@ public partial class MainWindow : Window
         _reset.Failed += ProjectError.ShowLogged;
         _connections.BeforeDisconnectAsync = _reset.WhenIdleAsync;
         _pages = new MainPages(
-            _monitor, _partitions, _parameters, _nodeBindings,
+            _monitor, _partitions, _parameters, _channelMap,
             _connections, _points, _recipes, _scan, _console, _log,
             ShowTopology, ShowPartitions, ShowConnections, ShowPoints, () => Topology.TrySaveAsync(this));
 
@@ -196,8 +196,8 @@ public partial class MainWindow : Window
     private void ShowTopology() => SwitchPage(Topology, "拓扑结构", TopologyButton, showTopologyStatus: true);
     private void OnPartitionClick(object? sender, RoutedEventArgs e) => ShowPartitions();
     private void ShowPartitions() => SwitchPage(_pages.Partitions(), "逻辑分区", PartitionButton, showTopologyStatus: true);
-    private void OnNodeBindingClick(object? sender, RoutedEventArgs e) =>
-        SwitchPage(_pages.NodeBindings(), "节点绑定", NodeBindingButton, showTopologyStatus: true);
+    private void OnChannelMapClick(object? sender, RoutedEventArgs e) =>
+        SwitchPage(_pages.ChannelMap(), "通道映射", ChannelMapButton, showTopologyStatus: true);
     private void OnConnectionClick(object? sender, RoutedEventArgs e) => ShowConnections();
     private void ShowConnections() => SwitchPage(_pages.Connections(), "连接管理", ConnectionButton, showTopologyStatus: true);
     private void OnPointTableClick(object? sender, RoutedEventArgs e) => ShowPoints();
@@ -240,7 +240,7 @@ public partial class MainWindow : Window
         MainContent.Content = page;
         CurrentPageTitle.Text = title;
         TopologyStatusText.IsVisible = showTopologyStatus;
-        Button[] navButtons = [MonitorButton, TopologyButton, PartitionButton, NodeBindingButton, ConnectionButton,
+        Button[] navButtons = [MonitorButton, TopologyButton, PartitionButton, ChannelMapButton, ConnectionButton,
             PointTableButton, ParameterButton, RecipeButton, ScanButton, ConsoleButton, LogButton, BlackBoxButton];
         foreach (var button in navButtons) button.Classes.Set("current", ReferenceEquals(button, activeButton));
     }
@@ -278,6 +278,7 @@ public partial class MainWindow : Window
             _connections.Reload();
             _points.Reload();
             _parameters.Reload();
+            _channelMap.Reload();
             if (library.Failures.Count > 0)
                 ProjectError.ShowLogged("部分驱动没有加载", string.Join('\n', library.Failures));
             else if (library.Models.Count == 0) ProjectError.Show("没有加载到驱动", _settings.DriverDirectory);

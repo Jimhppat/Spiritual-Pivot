@@ -1,0 +1,45 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="SpiritualPivot.Desktop.Views.ChannelMapDialog"
+        Title="映射通道" Width="520" SizeToContent="Height" CanResize="False"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False" FontFamily="Microsoft YaHei UI"
+        Background="{StaticResource SurfaceBrush}" Foreground="{StaticResource InkBrush}">
+  <Window.Styles>
+    <Style Selector="TextBlock.field">
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="FontWeight" Value="Bold" />
+    </Style>
+    <Style Selector="ComboBox">
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="CornerRadius" Value="0" />
+      <Setter Property="BorderBrush" Value="{StaticResource InkBrush}" />
+      <Setter Property="BorderThickness" Value="2" />
+    </Style>
+  </Window.Styles>
+  <Border BorderBrush="{StaticResource InkBrush}" BorderThickness="2" Background="{StaticResource SurfaceBrush}">
+    <Grid RowDefinitions="*,Auto">
+      <StackPanel Margin="22,18" Spacing="12">
+        <Grid ColumnDefinitions="84,*" MinHeight="32">
+          <TextBlock Classes="field" Text="通道" />
+          <TextBlock Grid.Column="1" x:Name="ChannelName" VerticalAlignment="Center" TextWrapping="Wrap" />
+        </Grid>
+        <Grid ColumnDefinitions="84,*">
+          <TextBlock Classes="field" Text="模块" />
+          <ComboBox Grid.Column="1" x:Name="Module" AutomationProperties.Name="模块" />
+        </Grid>
+        <Grid ColumnDefinitions="84,*">
+          <TextBlock Classes="field" Text="第几路" />
+          <ComboBox Grid.Column="1" x:Name="Line" AutomationProperties.Name="第几路" />
+        </Grid>
+        <TextBlock x:Name="Error" IsVisible="False" TextWrapping="Wrap" FontWeight="Bold" />
+      </StackPanel>
+      <Border Grid.Row="1" Background="{StaticResource DeckBrush}" BorderBrush="{StaticResource InkBrush}"
+              BorderThickness="0,2,0,0" Padding="22,14">
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="12">
+          <Button Classes="projectAction" Content="取消" IsCancel="True" Click="OnCancelClick" MinWidth="86" />
+          <Button x:Name="ApplyButton" Classes="projectAction accent" Content="确定" IsDefault="True" Click="OnApplyClick" MinWidth="86" />
+        </StackPanel>
+      </Border>
+    </Grid>
+  </Border>
+</Window>

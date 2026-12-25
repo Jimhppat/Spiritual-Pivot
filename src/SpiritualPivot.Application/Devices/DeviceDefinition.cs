@@ -10,7 +10,9 @@ namespace SpiritualPivot.Application.Devices;
 /// <param name="MaxStation">最大从站号；为 null 表示独占总线。</param>
 /// <param name="IsMissing">没有加载到对应的驱动。</param>
 /// <param name="CanConfirm">驱动能从设备核实型号。</param>
-public sealed record DeviceModel(string Id, string Name, string Category, int? MaxStation, bool IsMissing = false, bool CanConfirm = false)
+/// <param name="LineCount">有几路，PLC 和缺少驱动时为 0。</param>
+public sealed record DeviceModel(string Id, string Name, string Category, int? MaxStation, bool IsMissing = false, bool CanConfirm = false,
+    int LineCount = 0)
 {
     /// <summary>校验从站号并转成写入项目的地址。</summary>
     public string AddressOf(int station) => MaxStation is not int max ? ""

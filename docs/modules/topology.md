@@ -2,8 +2,8 @@
 
 | 项 | 内容 |
 |---|---|
-| 状态 | 已实现物理拓扑、分级控制组和温区、逻辑通道、点位归属、项目保存及桌面编辑 |
-| 日期 | 2026-12-24 |
+| 状态 | 已实现物理拓扑、分级控制组和温区、逻辑通道、通道映射、点位归属、项目保存及桌面编辑 |
+| 日期 | 2026-12-26 |
 | 技术栈 | .NET 10 / C# 14 / SQLite + Dapper |
 | 涉及工程 | `Kernel`、`Application`、`Persistence`、`Desktop` |
 
@@ -13,12 +13,12 @@
 
 这个模块用来描述老化测试设备的**静态物理结构**、**节点分组（控制组与温区）**以及**挂载在物理节点上的逻辑通道**，并负责整套项目数据的原子落盘与并发防覆盖。
 
-- **管什么**：项目物理拓扑树、按项目启用中间层（8 种层级组合）、一键生成规则拓扑、控制组、温区、物理节点上的逻辑通道、条码数量默认值配置、编辑草稿与原子保存。
+- **管什么**：项目物理拓扑树、按项目启用中间层（8 种层级组合）、一键生成规则拓扑、控制组、温区、物理节点上的逻辑通道、通道映射、条码数量默认值配置、编辑草稿与原子保存。
 - **不管什么**：扫码运行记录（见 [条码配置与深度优先扫码](scanning.md)）、串口/TCP 总线与模块配置（见 [项目总线、模块与连接管理](connectivity.md)）、硬件通信与实时通道状态（见 [硬件接入、运行层与仿真](device-access.md)）。
 
 ```mermaid
 flowchart LR
-    UI["Desktop (拓扑页 / 逻辑分区页 / 参数设定页 / 节点绑定页)"]
+    UI["Desktop (拓扑页 / 逻辑分区页 / 参数设定页 / 通道映射页)"]
     Editor["Application (TopologyEditor / RegularTopologyPlan)"]
     Kernel["Kernel (TopologyTree / TopologyProfile / NodeGroup / ChannelTwin)"]
     Store["Persistence (TopologyProject / SqliteTopologyStore / PhysicalPositionFile)"]
@@ -94,13 +94,23 @@ flowchart LR
 ### 3.3 逻辑通道（`ChannelTwin`）
 - 挂在非根物理节点（柜体至产品位）上的独立逻辑通道，由 `(Id, NodeId, Name)` 组成。
 - 名称在同一物理节点下唯一，可改名；`Id` 不随显示顺序或改名变化。
-- 桌面端“节点绑定”页复用拓扑页的惰性节点树，节点旁的数字是通道数。支持单节点新增/改名/删除通道，以及为选中范围内缺少通道的产品位一键补齐。
+- 桌面端“通道映射”页复用拓扑页的惰性节点树，节点旁的数字是通道数。支持单节点新增/改名/删除通道，以及为选中范围内缺少通道的产品位一键补齐。
+
+### 3.4 通道映射（`ChannelBinding`）
+记录通道接在哪个模块的第几路，由 `(ChannelId, DeviceId, Line)` 组成，在“通道映射”页配置。它是静态配置，不读取设备，也不下发。
+
+- 一个通道对一路，一路只能给一个通道。模块和路号只存在映射里，不写进内核的通道，换硬件不用改通道。
+- 只能选有路数的模块，路数由驱动决定，PLC 没有路数。已被占用的路显示使用它的通道，不能选。
+- 批量映射对选中节点范围内的通道按物理顺序排列，从指定模块的指定路开始，一个模块排满接下一个，顺序是总线、从站号。可以只排某个名称的通道。范围内原有的映射会被替换，预览中列出原来的位置。要用的路被范围外的通道占用，或者路数不够时，整批不改。
+- 删除通道时映射一起删除。删除模块、总线或缩减拓扑时，相关映射解除，操作前提示。
+- 换型号时，如果已映射的路在新型号中不存在，拒绝更换。
+- 缺少驱动时不知道路数，映射照常保留和保存，列表中注明“缺少驱动”。
 
 ---
 
 ## 4. 应用层编辑与提交模型
 
-`TopologyEditor` 持有项目签出的工作副本，负责把拓扑、条码默认配置、控制组、温区、逻辑通道、总线、模块与点位表纳入同一套“编辑 → 预览 → 一次性提交 / 放弃”事务流程：
+`TopologyEditor` 持有项目签出的工作副本，负责把拓扑、条码默认配置、控制组、温区、逻辑通道、通道映射、总线、模块与点位表纳入同一套“编辑 → 预览 → 一次性提交 / 放弃”事务流程：
 
 ```csharp
 public interface ITopologyProject
@@ -113,12 +123,13 @@ public interface ITopologyProject
     IReadOnlyList<BusDefinition> GetBuses();
     IReadOnlyList<DeviceDefinition> GetDevices();
     IReadOnlyList<PlcPoint> GetPoints();
+    IReadOnlyList<ChannelBinding> GetChannelBindings();
 
     void Save(TopologyTree tree, BarcodeDefaultProfile barcodeDefaults,
         IReadOnlyList<NodeGroup> controlGroups, IReadOnlyList<NodeGroup> temperatureZones,
         IReadOnlyList<ChannelTwin> channels,
         IReadOnlyList<BusDefinition> buses, IReadOnlyList<DeviceDefinition> devices,
-        IReadOnlyList<PlcPoint> points);
+        IReadOnlyList<PlcPoint> points, IReadOnlyList<ChannelBinding> bindings);
 }
 ```
 
@@ -144,6 +155,7 @@ public interface ITopologyProject
 - `ControlGroups` / `ControlGroupMembers`：可选表，保存控制组与成员
 - `TemperatureZones` / `TemperatureZoneMembers`：可选表，保存温区与成员，结构同控制组；旧项目第一次保存温区时创建
 - `ChannelTwins`：可选表，保存物理节点上的逻辑通道
+- `ChannelBindings`：可选表，保存通道映射。旧项目第一次保存映射时创建。旧程序不认识这张表，删除已映射的通道或模块时会保存失败，不会留下无效映射
 - `ConnectionBuses` / `ConnectionDevices` / `ConnectionPoints`：可选表，保存总线、模块与 PLC 点位表（详见 [connectivity.md](connectivity.md)）
 
 ### 5.2 兼容与安全防线
@@ -158,5 +170,5 @@ public interface ITopologyProject
 ## 6. 验证
 
 ```powershell
-dotnet test tests/SpiritualPivot.Kernel.Tests/SpiritualPivot.Kernel.Tests.csproj --filter "FullyQualifiedName~TopologyTreeTests|FullyQualifiedName~TopologyProfileTests|FullyQualifiedName~TopologyEditorTests|FullyQualifiedName~TopologyProjectPersistenceTests|FullyQualifiedName~ControlGroupTests|FullyQualifiedName~TemperatureZoneTests|FullyQualifiedName~ZonePointTests|FullyQualifiedName~ChannelTwinTests|FullyQualifiedName~PointFunctionTests|FullyQualifiedName~T001"
+dotnet test tests/SpiritualPivot.Kernel.Tests/SpiritualPivot.Kernel.Tests.csproj --filter "FullyQualifiedName~TopologyTreeTests|FullyQualifiedName~TopologyProfileTests|FullyQualifiedName~TopologyEditorTests|FullyQualifiedName~TopologyProjectPersistenceTests|FullyQualifiedName~ControlGroupTests|FullyQualifiedName~TemperatureZoneTests|FullyQualifiedName~ZonePointTests|FullyQualifiedName~ChannelTwinTests|FullyQualifiedName~ChannelBindingTests|FullyQualifiedName~PointFunctionTests|FullyQualifiedName~T001"
 ```

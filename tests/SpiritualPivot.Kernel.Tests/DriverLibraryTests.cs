@@ -31,6 +31,7 @@ public sealed class DriverLibraryTests
         var library = new DriverLibrary([new FakeSource(), new FakeDriver("plc-a", 32), new FakeDriver("plc-b", 32)]);
         Assert.Equal([("PLC", "plc-a"), ("PLC", "plc-b"), ("双向源载", "source")], library.Models.Select(model => (model.Category, model.Id)));
         Assert.Empty(library.AreasOf(Device("source", "1")));
+        Assert.Equal([0, 0, 1], library.Models.Select(model => model.LineCount));
     }
 
     [Fact]

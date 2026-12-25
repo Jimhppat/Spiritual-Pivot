@@ -689,16 +689,20 @@ public sealed class TopologyEditorTests : IDisposable
         private IReadOnlyList<PlcPoint> _points = [];
         public IReadOnlyList<PlcPoint> GetPoints() => _points;
 
+        private IReadOnlyList<ChannelBinding> _bindings = [];
+        public IReadOnlyList<ChannelBinding> GetChannelBindings() => _bindings;
+
         public void Save(TopologyTree tree, BarcodeDefaultProfile barcodeDefaults,
             IReadOnlyList<NodeGroup> controlGroups, IReadOnlyList<NodeGroup> temperatureZones,
             IReadOnlyList<ChannelTwin> channels, IReadOnlyList<BusDefinition> buses,
-            IReadOnlyList<DeviceDefinition> devices, IReadOnlyList<PlcPoint> points)
+            IReadOnlyList<DeviceDefinition> devices, IReadOnlyList<PlcPoint> points, IReadOnlyList<ChannelBinding> bindings)
         {
             Save(tree, barcodeDefaults, controlGroups, channels);
             _temperatureZones = temperatureZones;
             _buses = buses;
             _devices = devices;
             _points = points;
+            _bindings = bindings;
         }
 
         private IReadOnlyList<ChannelTwin> Channels { get; set; } = [];

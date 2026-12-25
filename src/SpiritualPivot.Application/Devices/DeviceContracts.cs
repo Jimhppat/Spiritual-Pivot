@@ -34,6 +34,3 @@ public sealed record LineTarget(int Line, bool OutputOn, IReadOnlyDictionary<Qua
 
 /// <summary>目标被设备或驱动明确拒绝。</summary>
 public sealed class DeviceRejectedException(string reason) : Exception(reason);
-
-/// <summary>逻辑通道与设备路号的映射关系。</summary>
-public sealed record ChannelBinding(Guid ChannelId, Guid DeviceId, int Line);

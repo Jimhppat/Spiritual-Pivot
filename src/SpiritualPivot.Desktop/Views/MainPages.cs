@@ -8,7 +8,7 @@ internal sealed class MainPages(
     MonitorPageViewModel monitor,
     PartitionPageViewModel partitions,
     ParameterPageViewModel parameters,
-    NodeBindingPageViewModel nodeBindings,
+    ChannelMapPageViewModel channelMap,
     ConnectionPageViewModel connections,
     PointTablePageViewModel points,
     RecipePageViewModel recipes,
@@ -24,7 +24,7 @@ internal sealed class MainPages(
     private MonitorPage? _monitorPage;
     private PartitionPage? _partitionPage;
     private ParameterPage? _parameterPage;
-    private NodeBindingPage? _nodeBindingPage;
+    private ChannelMapPage? _channelMapPage;
     private ConnectionPage? _connectionPage;
     private PointTablePage? _pointPage;
     private RecipePage? _recipePage;
@@ -57,17 +57,17 @@ internal sealed class MainPages(
         return _partitionPage;
     }
 
-    public NodeBindingPage NodeBindings()
+    public ChannelMapPage ChannelMap()
     {
-        if (_nodeBindingPage is null)
+        if (_channelMapPage is null)
         {
-            _nodeBindingPage = new NodeBindingPage { DataContext = nodeBindings };
-            _nodeBindingPage.NavigateToTopologyRequested += (_, _) => showTopology();
-            _nodeBindingPage.SaveRequested += async (_, _) => { await saveTopologyAsync(); nodeBindings.Reload(); };
+            _channelMapPage = new ChannelMapPage { DataContext = channelMap };
+            _channelMapPage.NavigateToTopologyRequested += (_, _) => showTopology();
+            _channelMapPage.SaveRequested += async (_, _) => { await saveTopologyAsync(); channelMap.Reload(); };
         }
 
-        nodeBindings.Reload();
-        return _nodeBindingPage;
+        channelMap.Reload();
+        return _channelMapPage;
     }
 
     public ConnectionPage Connections()

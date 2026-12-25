@@ -17,9 +17,10 @@ internal sealed record ProjectState(
     IReadOnlyList<BusDefinition> Buses,
     IReadOnlyList<DeviceDefinition> Devices,
     IReadOnlyList<PlcPoint> Points,
+    IReadOnlyList<ChannelBinding> Bindings,
     long Version)
 {
-    public static ProjectState Create(TopologyTree tree) => new(tree, BarcodeDefaultProfile.Empty, [], [], [], [], [], [], Version: 1);
+    public static ProjectState Create(TopologyTree tree) => new(tree, BarcodeDefaultProfile.Empty, [], [], [], [], [], [], [], Version: 1);
 }
 
 /// <summary>项目快照、基线一致性与配置校验。</summary>
@@ -105,6 +106,7 @@ internal static class ProjectSnapshotValidator
         var buses = SqliteBusDeviceStore.LoadBuses(connection, null);
         var devices = SqliteBusDeviceStore.LoadDevices(connection, null);
         var points = SqlitePointStore.Load(connection, null);
+        var bindings = SqliteChannelBindingStore.Load(connection, null);
         try
         {
             NodeGroup.Validate(tree, NodeGroupKind.Control, controlGroups);
@@ -113,10 +115,11 @@ internal static class ProjectSnapshotValidator
             DeviceDefinition.Validate(devices, buses);
             PlcPoint.Validate(points, devices);
             PointBindings.ValidateOwners(points, tree, controlGroups, temperatureZones);
+            ChannelBinding.Validate(bindings, channels, devices);
         }
         catch (InvalidOperationException ex) { throw new InvalidDataException($"项目配置非法：{ex.Message}", ex); }
 
-        return new(tree, defaults, controlGroups, temperatureZones, channels, buses, devices, points, version);
+        return new(tree, defaults, controlGroups, temperatureZones, channels, buses, devices, points, bindings, version);
     }
 
     private static void VerifyPersistedExtras(SqliteConnection connection, SqliteTransaction transaction, ProjectState expected)
@@ -134,6 +137,8 @@ internal static class ProjectSnapshotValidator
             throw new InvalidOperationException("当前项目实例状态已过期，磁盘上的总线模块已发生修改，请重新加载项目后再保存。");
         if (!SqlitePointStore.Load(connection, transaction).SequenceEqual(expected.Points))
             throw new InvalidOperationException("当前项目实例状态已过期，磁盘上的点位表已发生修改，请重新加载项目后再保存。");
+        if (!SqliteChannelBindingStore.Load(connection, transaction).SequenceEqual(expected.Bindings))
+            throw new InvalidOperationException("当前项目实例状态已过期，磁盘上的通道映射已发生修改，请重新加载项目后再保存。");
     }
 
     private static void VerifyPersistedGroups(

@@ -42,7 +42,7 @@ flowchart LR
 
 | 模块 | 文档 | 当前进度 |
 |---|---|---|
-| 物理拓扑、节点分组与逻辑通道 | [docs/modules/topology.md](../modules/topology.md) | 项目下最多五层物理拓扑（8 种组合），控制组和温区各自分级。PLC 点位可归属物理节点或逻辑分区，随项目保存 |
+| 物理拓扑、节点分组与逻辑通道 | [docs/modules/topology.md](../modules/topology.md) | 项目下最多五层物理拓扑（8 种组合），控制组和温区各自分级。通道可映射到模块的某一路。PLC 点位可归属物理节点或逻辑分区，随项目保存 |
 | 老化测试配方与脚本装载 | [docs/modules/recipes.md](../modules/recipes.md) | 内核配方模型、`.burnin` JSON 脚本编解码、目录增删改查、外部脚本装载、默认配方目录设置与侧边栏页面均已实现；**挂载运行待后续接入** |
 | 条码配置与深度优先扫码 | [docs/modules/scanning.md](../modules/scanning.md) | 0–64 条码配置、前序 DFS 扫码会话、按控制组扫码、实机/仿真分目录独立 SQLite 持久化与扫码页均已实现 |
 | 项目总线、模块与连接管理 | [docs/modules/connectivity.md](../modules/connectivity.md) | 串口/TCP 总线与模块持久化、从独立驱动库读取型号、PLC 点位表页（增删改查、Excel 导入导出、读取实际值与下发）、参数设定页、单会话独占管道、`PointProbe` 读取测试、扫描设备与控制栏 [开机、关机、指示灯与应答延迟](../modules/connectivity-ui.md) 已就绪；待真机联调 |

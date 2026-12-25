@@ -1,9 +1,8 @@
 <ContentPage xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:SpiritualPivot.Desktop.ViewModels"
-             xmlns:channels="clr-namespace:SpiritualPivot.Kernel.Channels;assembly=SpiritualPivot.Kernel"
-             x:Class="SpiritualPivot.Desktop.Views.NodeBindingPage"
-             x:DataType="vm:NodeBindingPageViewModel" x:CompileBindings="True"
+             x:Class="SpiritualPivot.Desktop.Views.ChannelMapPage"
+             x:DataType="vm:ChannelMapPageViewModel" x:CompileBindings="True"
              IsEnabled="{Binding !IsBusy}" Background="{StaticResource WorkspaceBrush}">
   <Grid RowDefinitions="Auto,*">
     <Border IsVisible="{Binding HasProject}" Background="{StaticResource DeckBrush}"
@@ -98,6 +97,12 @@
                     IsEnabled="{Binding CanEditChannel}" Click="OnRenameClick" />
             <Button x:Name="DeleteChannelButton" Classes="projectAction" Content="删除通道"
                     IsEnabled="{Binding CanEditChannel}" Click="OnDeleteClick" />
+            <Button x:Name="MapButton" Classes="projectAction" Content="映射"
+                    IsEnabled="{Binding CanEditChannel}" Click="OnMapClick" />
+            <Button x:Name="UnmapButton" Classes="projectAction" Content="解除映射"
+                    IsEnabled="{Binding CanUnmap}" Click="OnUnmapClick" />
+            <Button x:Name="MapAllButton" Classes="projectAction" Content="批量映射"
+                    IsEnabled="{Binding CanMapAll}" Click="OnMapAllClick" />
           </WrapPanel>
         </Border>
         <Panel Grid.Row="2">
@@ -108,14 +113,14 @@
                    Padding="8" AutomationProperties.Name="节点通道" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                    SizeChanged="OnChannelListSizeChanged">
             <ListBox.Styles>
-              <Style Selector="TextBlock.channelId">
+              <Style Selector="TextBlock.channelTarget">
                 <Setter Property="Grid.Column" Value="1" />
                 <Setter Property="TextAlignment" Value="Right" />
               </Style>
-              <Style Selector="ListBox.compact TextBlock.channelName, ListBox.compact TextBlock.channelId">
+              <Style Selector="ListBox.compact TextBlock.channelName, ListBox.compact TextBlock.channelTarget">
                 <Setter Property="Grid.ColumnSpan" Value="2" />
               </Style>
-              <Style Selector="ListBox.compact TextBlock.channelId">
+              <Style Selector="ListBox.compact TextBlock.channelTarget">
                 <Setter Property="Grid.Column" Value="0" />
                 <Setter Property="Grid.Row" Value="1" />
                 <Setter Property="Margin" Value="0,4,0,0" />
@@ -139,11 +144,11 @@
               </Style>
             </ListBox.Styles>
             <ListBox.ItemTemplate>
-              <DataTemplate DataType="channels:ChannelTwin">
-                <Grid ColumnDefinitions="2*,3*" RowDefinitions="Auto,Auto" ColumnSpacing="14">
+              <DataTemplate DataType="vm:ChannelItem">
+                <Grid ColumnDefinitions="2*,3*" RowDefinitions="Auto,Auto" ColumnSpacing="14" ToolTip.Tip="{Binding Id}">
                   <TextBlock Classes="channelName" Text="{Binding Name}" FontWeight="Bold" TextWrapping="Wrap"
                              VerticalAlignment="Center" Foreground="{StaticResource InkBrush}" />
-                  <TextBlock Classes="channelId" Text="{Binding Id}" FontFamily="Consolas" TextWrapping="Wrap"
+                  <TextBlock Classes="channelTarget" Text="{Binding Target}" TextWrapping="Wrap"
                              VerticalAlignment="Center" Foreground="{StaticResource InkBrush}" />
                 </Grid>
               </DataTemplate>
