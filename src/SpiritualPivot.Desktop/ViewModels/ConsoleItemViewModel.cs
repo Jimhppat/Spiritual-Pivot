@@ -15,6 +15,7 @@ public abstract class ConsoleItemViewModel : INotifyPropertyChanged
     public virtual bool HasNodes => false;
     public virtual int NodeCount => 0;
     public virtual int BarcodeTotal => 0;
+    public virtual string Preview => "";
     public bool CanScan => BarcodeTotal > 0;
     public string Status { get; private set; }
     public bool CanStart { get; private set; }

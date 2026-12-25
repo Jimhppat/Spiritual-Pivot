@@ -102,11 +102,11 @@ flowchart LR
 - 每次启动默认进入**实机**，不记住上次选择；底部信息栏实机为黑底，仿真整条变为荧光黄。
 - 切仿真前先释放全部硬件连接（释放失败则留在实机）；仿真期间不创建 `ConnectionManager`。
 - 切回实机不自动连接、不恢复输出，仿真目标与读数不带入实机。
-- 保存项目时若通道有增减，仿真自动重启且全部输出归零关闭。
+- 保存后若通道、控制范围或预览命令变化，仿真重新开始，全部虚拟输出归零关闭。切换页面不重启仿真。
 - 虚拟设备每路带 `10 Ω` 负载，接受 `0..60 V` 电压设定；当前控制台未提供设定值输入，仿真统一按 `12 V` 下发。
 - 控制台右侧用下拉菜单选择启停点位或控制组，左侧只显示当前选中项，开始、停止、扫码只作用于选中项；仿真扫码目录见 [scanning.md](scanning.md)。
 - 控制组的状态由组内全部通道回读聚合得出。
-- 功能为[“启停”](functions.md)的点位排在控制组前面，每个点位一项，显示点位名称，重名时加上模块名称。只在实机可用，不能扫码：
+- 功能为[“启停”](functions.md)且未指定信号的单点排在控制组前面，重名时加上模块名称。只在实机可用，不能扫码。
 
 | 状态 | 开始 | 停止 |
 |---|---|---|
@@ -118,6 +118,17 @@ flowchart LR
 
 - 启停点位的状态只在控制台显示且选中它时每秒读取一次。写入失败时弹窗说明原因，不自动重发。
 
+### 控制组离线预览
+
+控制台按[逻辑分区](topology.md)的完整路径列出控制组。打开或保存项目时，`ControlPlanner` 根据已保存配置生成每个组的 `ControlPlan`。草稿不影响当前计划。预览列出作用范围、总线、模块、地址、启动值、停止值和同一对象的独立反馈点。
+
+1. 汇总所选组和下级的物理成员，按物理顺序展开子树，收集节点、条码和通道。
+2. 有“整组运行命令”的分支只选该命令，跳过它的下级命令和逐层电源。没有物理成员的分区不产生命令。
+3. 其余范围按实际物理末端节点向上查找“测试电源使能”。同一路电源只列一次。两个上级回路重叠、遗漏回路或只选中共用回路的一部分时，显示冲突，整份命令列表置空，禁止启动。旧项目没有配置电源或当前分支命令时仍可单独仿真通道。
+4. 仿真只向计划中的虚拟通道登记目标，按通道回读显示状态。PLC 命令及运行反馈仅供核对，预览不读写 PLC，也不证明实机已经启动或停止。
+
+离线示例中，第 1 至 6 层独立电源依次绑定 `VW102` 至 `VW112`，间隔为 2。A 组从第 1、2、3 层改为第 1、3、5 层，保存后预览为 `VW102、VW106、VW110`。保留点位标识并交换第 1、2 层地址后，预览变为 `VW104、VW106、VW110`。整机单点和温区参数均不参与。
+
 ---
 
 ## 6. 安全边界与当前范围
@@ -125,7 +136,7 @@ flowchart LR
 - **安全边界**：断线、死机或程序退出后的输出状态由设备自身决定，软件不保证关断；涉及人身或产品安全的关断必须依赖硬件急停或设备通信超时保护。
 - **断线关断确认**：`ChannelState.LastSample` 保留最近有效采样，`IsShutdownConfirmed` 在通道进入 `Lost` 后仍可区分“断线前是否已由回读证实输出关闭”。
 - **当前未完成**：
-  - 控制组还不会写入 PLC；尚无通道与电源等模块路号的绑定、多总线并发装配及真实设备驱动。实机下控制组显示“未接入设备”，不会向硬件下发。
+  - 实机下控制组只提供预览和扫码。控制组写入 PLC、独立反馈闭环、通道与模块路号绑定、多总线并发装配及真实通道驱动均未接入。
   - 产品监控页尚未显示实时运行阶段与读数（见 [monitoring.md](monitoring.md)）。
 
 ---
@@ -133,5 +144,5 @@ flowchart LR
 ## 7. 验证
 
 ```powershell
-dotnet test tests/SpiritualPivot.Kernel.Tests/SpiritualPivot.Kernel.Tests.csproj --filter "FullyQualifiedName~KernelBoundaryTests|FullyQualifiedName~ChannelStateTests|FullyQualifiedName~BusWorkerTests|FullyQualifiedName~ChannelRuntimeTests|FullyQualifiedName~DeviceContractTests"
+dotnet test tests/SpiritualPivot.Kernel.Tests/SpiritualPivot.Kernel.Tests.csproj --filter "FullyQualifiedName~KernelBoundaryTests|FullyQualifiedName~ChannelStateTests|FullyQualifiedName~BusWorkerTests|FullyQualifiedName~ChannelRuntimeTests|FullyQualifiedName~DeviceContractTests|FullyQualifiedName~LogicalTreeTests|FullyQualifiedName~PointBindingTests|FullyQualifiedName~ControlPlanTests"
 ```

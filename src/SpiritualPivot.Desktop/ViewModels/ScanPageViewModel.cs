@@ -3,6 +3,7 @@ using System.Data.Common;
 using SpiritualPivot.Application.Scanning;
 using SpiritualPivot.Desktop.Logging;
 using SpiritualPivot.Kernel.Scanning;
+using SpiritualPivot.Kernel.Topology;
 using SpiritualPivot.Persistence;
 
 namespace SpiritualPivot.Desktop.ViewModels;
@@ -158,9 +159,9 @@ public sealed class ScanPageViewModel : INotifyPropertyChanged
         var resumed = false;
         await RunAsync(() =>
         {
-            var group = project.GetControlGroups().FirstOrDefault(group => group.Id == controlGroupId)
-                ?? throw new InvalidOperationException("控制组不存在，可能已被删除。");
-            var session = ScanSession.CreateForControlGroup(project.SnapshotTree(), group);
+            var tree = project.SnapshotTree();
+            var groups = new LogicalTree(tree, NodeGroupKind.Control, project.GetControlGroups());
+            var session = ScanSession.CreateForControlGroup(tree, groups.Resolve(controlGroupId));
             if (TryResume(project.DatabaseFilePath, session, simulated) is { } existing)
             {
                 resumed = true;

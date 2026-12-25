@@ -18,7 +18,7 @@ public sealed class PointDeviceItem(DeviceDefinition device, string busName, str
 
 /// <summary>点位列表中的一行。</summary>
 /// <param name="isAllowed">当前账号可以下发这个点位。</param>
-public sealed class PointItem(PlcPoint point, bool canFill, bool isAllowed) : INotifyPropertyChanged
+public sealed class PointItem(PlcPoint point, bool canFill, bool isAllowed, string owner = "") : INotifyPropertyChanged
 {
     internal PlcPoint Point { get; set; } = point;
     public string Address => Point.Address;
@@ -26,6 +26,8 @@ public sealed class PointItem(PlcPoint point, bool canFill, bool isAllowed) : IN
     public string Type => PointTable.TextOf(Point.Type);
     public string Scale => PointTable.ScaleOf(Point);
     public string Function => Point.Function == PointFunction.None ? "" : PointFunctions.TextOf(Point.Function);
+    public string Owner => owner;
+    public string Signal => Point.Role == PointRole.None ? "" : PointBindings.Label(Point.Role);
     public string Note => Point.Note;
     public string Presets => PointPresets.Format(PointPresets.Of(Point), "  ");
 
@@ -71,7 +73,7 @@ public sealed class PointItem(PlcPoint point, bool canFill, bool isAllowed) : IN
     } = true;
 
     internal bool Contains(string text) =>
-        new[] { Address, Name, Note }.Any(value => value.Contains(text, StringComparison.OrdinalIgnoreCase));
+        new[] { Address, Name, Note, Owner, Signal }.Any(value => value.Contains(text, StringComparison.OrdinalIgnoreCase));
 
     internal string TextOf(PointField field) => field switch
     {

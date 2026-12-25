@@ -13,6 +13,15 @@ public static class Simulation
     public static IReadOnlyDictionary<Quantity, double> Setpoints { get; } =
         new Dictionary<Quantity, double> { [Quantity.Voltage] = 12 };
 
+    /// <summary>整组校验后只登记虚拟通道目标。</summary>
+    public static void Request(ChannelRuntime runtime, ControlPlan plan, bool outputOn)
+    {
+        if (outputOn && plan.Conflict is { } error) throw new InvalidOperationException(error);
+        if (plan.Channels.Count == 0) throw new InvalidOperationException("控制组没有仿真通道。");
+        foreach (var id in plan.Channels) _ = runtime[id];
+        foreach (var id in plan.Channels) runtime.Request(new(id, outputOn, Setpoints));
+    }
+
     /// <summary>开始一次仿真，所有输出从关闭开始。</summary>
     public static ChannelRuntime Start(IEnumerable<Guid> channels, BlackBox.IBlackBoxRecorder? blackBox = null)
     {

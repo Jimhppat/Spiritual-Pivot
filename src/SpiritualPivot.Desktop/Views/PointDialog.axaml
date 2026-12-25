@@ -2,7 +2,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:controls="using:SpiritualPivot.Desktop.Controls"
         x:Class="SpiritualPivot.Desktop.Views.PointDialog"
-        SizeToContent="WidthAndHeight" CanResize="False"
+        SizeToContent="WidthAndHeight" CanResize="False" MaxHeight="720"
         WindowStartupLocation="CenterOwner" ShowInTaskbar="False" FontFamily="Microsoft YaHei UI"
         Background="{StaticResource SurfaceBrush}" Foreground="{StaticResource InkBrush}">
   <Window.Styles>
@@ -21,6 +21,7 @@
   <Border BorderBrush="{StaticResource InkBrush}" BorderThickness="2" Background="{StaticResource SurfaceBrush}">
     <Grid ColumnDefinitions="Auto,Auto">
       <Grid Width="480" RowDefinitions="*,Auto">
+        <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
         <StackPanel Margin="22,18" Spacing="12">
           <Grid ColumnDefinitions="96,*">
             <TextBlock Classes="field" Text="点位" />
@@ -46,6 +47,18 @@
             <TextBlock Classes="field" Text="功能" />
             <ComboBox Grid.Column="1" x:Name="Function" AutomationProperties.Name="功能" />
           </Grid>
+          <Grid ColumnDefinitions="96,*">
+            <TextBlock Classes="field" Text="所属层级" />
+            <ComboBox Grid.Column="1" x:Name="Level" AutomationProperties.Name="所属层级" />
+          </Grid>
+          <Grid ColumnDefinitions="96,*">
+            <TextBlock Classes="field" Text="所属对象" />
+            <ComboBox Grid.Column="1" x:Name="BelongsTo" AutomationProperties.Name="所属对象" />
+          </Grid>
+          <Grid ColumnDefinitions="96,*">
+            <TextBlock Classes="field" Text="信号" />
+            <ComboBox Grid.Column="1" x:Name="Signal" AutomationProperties.Name="信号" />
+          </Grid>
           <Grid ColumnDefinitions="96,112,*" MinHeight="38">
             <TextBlock Classes="field" Text="点表" />
             <ComboBox Grid.Column="1" x:Name="PresetKind" VerticalAlignment="Center" AutomationProperties.Name="点表" />
@@ -61,6 +74,7 @@
           </Grid>
           <TextBlock x:Name="Error" IsVisible="False" TextWrapping="Wrap" FontWeight="Bold" />
         </StackPanel>
+        </ScrollViewer>
         <Border Grid.Row="1" Background="{StaticResource DeckBrush}" BorderBrush="{StaticResource InkBrush}"
                 BorderThickness="0,2,0,0" Padding="22,14">
           <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="12">

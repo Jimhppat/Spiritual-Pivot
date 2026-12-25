@@ -45,7 +45,7 @@ public partial class PointTablePage : ContentPage
     }
 
     // 宽度固定下来，表头和各行的列才能对齐。
-    private void OnTableSizeChanged(object? sender, SizeChangedEventArgs e) => Table.Width = Math.Max(920, e.NewSize.Width);
+    private void OnTableSizeChanged(object? sender, SizeChangedEventArgs e) => Table.Width = Math.Max(1200, e.NewSize.Width);
 
     private void OnSelectionChanged(object? sender, SelectionChangedEventArgs e) =>
         ViewModel.Select([.. PointList.SelectedItems!.OfType<PointItem>()]);
@@ -148,14 +148,14 @@ public partial class PointTablePage : ContentPage
     private async void OnCreateClick(object? sender, RoutedEventArgs e)
     {
         if (ViewModel is not { CanFill: true, IsBusy: false, SelectedDevice: { } device } vm) return;
-        await new PointDialog("新增点位", vm.NewRow(), device.Areas, row => vm.Save(null, row)).ShowDialog(Owner);
+        await new PointDialog("新增点位", vm.NewRow(), device.Areas, vm.Owners!, row => vm.Save(null, row)).ShowDialog(Owner);
     }
 
     private async void OnInsertClick(object? sender, RoutedEventArgs e)
     {
         if (ViewModel is not { CanEdit: true, IsBusy: false, SelectedDevice: { } device } vm) return;
         var before = vm.Selection[0];
-        await new PointDialog($"插入到 {before.Address} 前面", vm.NewRow(before), device.Areas,
+        await new PointDialog($"插入到 {before.Address} 前面", vm.NewRow(before), device.Areas, vm.Owners!,
             row => vm.Save(null, row, before)).ShowDialog(Owner);
     }
 
@@ -172,7 +172,7 @@ public partial class PointTablePage : ContentPage
     {
         if (ViewModel is not { CanEdit: true, IsBusy: false, SelectedDevice: { } device } vm) return;
         var point = vm.Selection[0];
-        await new PointDialog("编辑点位", PointTable.RowOf(point), device.Areas, row => vm.Save(point, row)).ShowDialog(Owner);
+        await new PointDialog("编辑点位", PointTable.RowOf(point), device.Areas, vm.Owners!, row => vm.Save(point, row)).ShowDialog(Owner);
     }
 
     private async void OnDeleteClick(object? sender, RoutedEventArgs e) => await RunAsync("删除点位失败", async owner =>

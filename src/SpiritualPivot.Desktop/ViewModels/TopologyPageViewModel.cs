@@ -177,11 +177,12 @@ public sealed class TopologyPageViewModel : INotifyPropertyChanged
             SelectedNode is not { } node || _editor is null) return false;
         if (count < CurrentCount)
         {
-            var (targets, descendants) = _editor.PreviewReduction(node.Id, count, out var channelCount);
+            var (targets, descendants) = _editor.PreviewReduction(node.Id, count, out var channelCount, out var pointCount);
             var names = string.Join("、", targets.Select(target => target.Name));
             var message = $"{node.Path}\n{node.ChildTypeName}数量将从 {CurrentCount} 减至 {count}。\n\n" +
                           $"将移除以下 {targets.Count} 个节点及其 {descendants} 个下级节点。\n\n{names}";
             if (channelCount > 0) message += $"\n\n同时移除这些节点上的 {channelCount} 个通道。";
+            if (pointCount > 0) message += $"\n\n保留 {pointCount} 个 PLC 点位，清除它们的物理归属和信号。";
             if (!await confirmReduction(message)) return false;
         }
 

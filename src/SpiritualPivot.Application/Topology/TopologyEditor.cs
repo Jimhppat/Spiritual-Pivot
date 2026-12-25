@@ -51,6 +51,10 @@ public sealed class TopologyEditor
 
     public (IReadOnlyList<TopologyNode> Targets, int DescendantCount) PreviewReduction(
         Guid parentId, int targetCount, out int channelCount)
+        => PreviewReduction(parentId, targetCount, out channelCount, out _);
+
+    public (IReadOnlyList<TopologyNode> Targets, int DescendantCount) PreviewReduction(
+        Guid parentId, int targetCount, out int channelCount, out int releasedPointCount)
     {
         EnsureSessionEditable();
         var children = GetChildren(parentId);
@@ -59,6 +63,8 @@ public sealed class TopologyEditor
 
         var targets = GetRemovalTargets(children, children.Count - targetCount);
         channelCount = 0;
+        releasedPointCount = 0;
+        var points = _busDevices.Points.Where(point => point.NodeId.HasValue).ToLookup(point => point.NodeId!.Value);
         var descendantCount = 0;
         foreach (var target in targets)
         {
@@ -66,6 +72,7 @@ public sealed class TopologyEditor
             {
                 if (node.Id != target.Id) descendantCount++;
                 channelCount += _channels.GetCount(node.Id);
+                releasedPointCount += points[node.Id].Count();
             }
         }
 
@@ -152,13 +159,18 @@ public sealed class TopologyEditor
     }
 
     public IReadOnlyList<NodeGroup> GetGroups(NodeGroupKind kind) => Draft(kind).Groups;
+    public LogicalTree GetLogicalTree(NodeGroupKind kind) => Draft(kind).Tree;
     public NodeGroup CreateGroup(NodeGroupKind kind, string? name = null) => Edit(() => Draft(kind).Create(name));
+    public NodeGroup CreateChildGroup(NodeGroupKind kind, Guid parentId, string? name = null) =>
+        Edit(() => Draft(kind).Create(name, parentId));
+    public void MoveGroup(NodeGroupKind kind, Guid groupId, Guid? parentId) =>
+        EditIfChanged(() => Draft(kind).Move(groupId, parentId));
     public void RenameGroup(NodeGroupKind kind, Guid groupId, string name) =>
         EditIfChanged(() => Draft(kind).Rename(groupId, name));
     public void DeleteGroup(NodeGroupKind kind, Guid groupId) => Edit(() =>
     {
         Draft(kind).Delete(groupId);
-        if (kind == NodeGroupKind.TemperatureZone) _busDevices.ReleaseZone(groupId);
+        _busDevices.ReleaseOwners(kind == NodeGroupKind.Control ? PointOwnerKind.Control : PointOwnerKind.TemperatureZone, [groupId]);
     });
     public int AddToGroup(NodeGroupKind kind, Guid groupId, IEnumerable<Guid> nodeIds) =>
         EditCount(() => Draft(kind).AddNodes(groupId, nodeIds));
@@ -191,20 +203,47 @@ public sealed class TopologyEditor
     public void DeleteDevice(Guid id) => Edit(() => _busDevices.DeleteDevice(id));
 
     public IReadOnlyList<PlcPoint> GetPoints(Guid deviceId) => _busDevices.GetPoints(deviceId);
-    public void AddPoint(PlcPoint point, PlcPoint? before = null) => EditIfChanged(() => _busDevices.AddPoint(point, before));
-    public void UpdatePoint(PlcPoint current, PlcPoint next) => EditIfChanged(() => _busDevices.UpdatePoint(current, next));
+    public void AddPoint(PlcPoint point, PlcPoint? before = null) => EditIfChanged(() =>
+    {
+        ValidateOwners([point]);
+        return _busDevices.AddPoint(point, before);
+    });
+
+    public void UpdatePoint(PlcPoint current, PlcPoint next) => EditIfChanged(() =>
+    {
+        if (current.PointId.HasValue && next.PointId != current.PointId)
+            throw new InvalidOperationException("编辑点位不能更换点位标识。");
+        ValidateOwners([next]);
+        return _busDevices.UpdatePoint(current, next);
+    });
+
+    public PlcPoint SetPointOwner(PlcPoint point, PointOwner? owner, PointRole role = PointRole.None)
+    {
+        var next = point.Bind(owner, role);
+        UpdatePoint(point, next);
+        return next;
+    }
     /// <summary>把点位绑定到温区，为空时解除。</summary>
     /// <returns>更新后的点位。</returns>
-    public PlcPoint SetPointZone(PlcPoint point, Guid? zoneId) => Edit(() =>
+    public PlcPoint SetPointZone(PlcPoint point, Guid? zoneId)
     {
-        if (zoneId is Guid id) _temperatureZones.GetNodes(id);
-        return _busDevices.SetZone(point, zoneId);
-    });
+        if (point.Owner is { Kind: not PointOwnerKind.TemperatureZone })
+            throw new InvalidOperationException("请在点位表中修改已有归属。");
+        if (zoneId is not Guid id) return SetPointOwner(point, null);
+        if (!_temperatureZones.Groups.Any(zone => zone.Id == id)) throw new KeyNotFoundException("未找到指定温区。");
+        return SetPointOwner(point, new PointOwner(PointOwnerKind.TemperatureZone, id), point.Role);
+    }
     public void DeletePoints(Guid deviceId, IReadOnlyCollection<PlcPoint> points) =>
         EditIfChanged(() => _busDevices.DeletePoints(deviceId, points));
     /// <summary>整表替换一台 PLC 的点表。</summary>
-    public void ReplacePoints(Guid deviceId, IReadOnlyList<PlcPoint> points) =>
-        EditIfChanged(() => _busDevices.ReplacePoints(deviceId, points));
+    public void ReplacePoints(Guid deviceId, IReadOnlyList<PlcPoint> points) => EditIfChanged(() =>
+    {
+        ValidateOwners(points);
+        return _busDevices.ReplacePoints(deviceId, points);
+    });
+
+    private void ValidateOwners(IReadOnlyList<PlcPoint> points) =>
+        PointBindings.ValidateOwners(points, _snapshot, _controlGroups.Groups, _temperatureZones.Groups);
 
     public void Save()
     {
@@ -287,6 +326,7 @@ public sealed class TopologyEditor
         {
             foreach (var target in targets) removedNodes.AddRange(_snapshot.RemoveNode(target.Id));
             _channels.RemoveByNodes(removedNodes);
+            _busDevices.ReleaseOwners(PointOwnerKind.Physical, removedNodes.Select(node => node.Id));
             _controlGroups.PruneMissing();
             _temperatureZones.PruneMissing();
             _hasChanges = true;

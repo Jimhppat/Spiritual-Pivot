@@ -28,6 +28,27 @@ public sealed record PlcPoint(
     string Presets = "", int Step = 1, PointFunction Function = PointFunction.None,
     Guid? ZoneId = null)
 {
+    public Guid? PointId { get; init; }
+    public Guid? NodeId { get; init; }
+    public Guid? ControlGroupId { get; init; }
+    public PointRole Role { get; init; }
+    public PointOwner? Owner => NodeId is Guid node ? new(PointOwnerKind.Physical, node)
+        : ControlGroupId is Guid group ? new(PointOwnerKind.Control, group)
+        : ZoneId is Guid zone ? new(PointOwnerKind.TemperatureZone, zone) : null;
+
+    public PlcPoint Bind(PointOwner? owner, PointRole role = PointRole.None)
+    {
+        if (owner is not null && !Enum.IsDefined(owner.Kind)) throw new ArgumentOutOfRangeException(nameof(owner));
+        return this with
+        {
+            PointId = PointId ?? Guid.CreateVersion7(),
+            NodeId = owner?.Kind == PointOwnerKind.Physical ? owner.Id : null,
+            ControlGroupId = owner?.Kind == PointOwnerKind.Control ? owner.Id : null,
+            ZoneId = owner?.Kind == PointOwnerKind.TemperatureZone ? owner.Id : null,
+            Role = role
+        };
+    }
+
     public string Address => $"{Area}{Number}";
 
     /// <summary>位和配置了点表的点位直接对应名称，没有倍数。</summary>
@@ -47,8 +68,12 @@ public sealed record PlcPoint(
     public static void Validate(IEnumerable<PlcPoint> points, IEnumerable<DeviceDefinition> devices)
     {
         var tables = devices.ToDictionary(device => device.Id, device => (device.Name, Used: new PointOccupancy()));
+        var identities = new HashSet<Guid>();
+        var roles = new HashSet<(PointOwner, PointRole)>();
         foreach (var point in points)
         {
+            if (point.PointId is Guid id && (!TopologyTree.IsValidNodeId(id) || !identities.Add(id)))
+                throw new InvalidOperationException($"点位 {point.Address} 的标识无效或重复。");
             if (!tables.TryGetValue(point.DeviceId, out var table))
                 throw new InvalidOperationException($"点位 {point.Address} 所属的模块不存在。");
             if (string.IsNullOrWhiteSpace(point.Area) || point.Number < 0 || point.Step < 1 || !Enum.IsDefined(point.Type))
@@ -61,6 +86,9 @@ public sealed record PlcPoint(
                 throw new InvalidOperationException($"模块“{table.Name}”的点位 {point.Address} {error}");
             if (PointFunctions.Misfit(point) is { } reason)
                 throw new InvalidOperationException($"模块“{table.Name}”的点位 {point.Address} 不能用：{reason}");
+            PointBindings.Validate(point);
+            if (point.Owner is { } owner && point.Role != PointRole.None && !roles.Add((owner, point.Role)))
+                throw new InvalidOperationException($"点位 {point.Address} 的所属对象已绑定“{PointBindings.Label(point.Role)}”。");
             if (table.Used.Add(point) is { } conflict)
                 throw new InvalidOperationException($"模块“{table.Name}”的{conflict}");
         }

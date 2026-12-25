@@ -3,42 +3,50 @@ using SpiritualPivot.Application.Devices;
 using SpiritualPivot.Desktop.Logging;
 using SpiritualPivot.Kernel.BlackBox;
 using SpiritualPivot.Kernel.Channels;
-using SpiritualPivot.Kernel.Topology;
 
 namespace SpiritualPivot.Desktop.ViewModels;
 
 /// <summary>控制台中的一个控制组。</summary>
 public sealed class ConsoleGroupItemViewModel : ConsoleItemViewModel
 {
-    private readonly Guid[] _channels;
+    private readonly ControlPlan _plan;
     private readonly ChannelRuntime? _runtime;
 
-    internal ConsoleGroupItemViewModel(NodeGroup group, IReadOnlyList<TopologyNode> nodes,
-        ILookup<Guid, Guid> channelsByNode, ChannelRuntime? runtime) : base(group.Id, group.Name,
-            nodes.Count == 0 ? "无节点" : nodes.Any(node => channelsByNode.Contains(node.Id)) ? "未接入设备" : "无通道")
+    internal ConsoleGroupItemViewModel(ControlPlan plan, IReadOnlyDictionary<Guid, string> devices, ChannelRuntime? runtime)
+        : base(plan.GroupId, plan.Path, plan.Conflict is not null ? "范围冲突" : runtime is null ? "仅预览" : "无通道")
     {
-        GroupId = group.Id;
-        NodeCount = nodes.Count;
-        BarcodeTotal = nodes.Sum(static node => node.BarcodeCount);
-        _channels = [.. nodes.SelectMany(node => channelsByNode[node.Id])];
+        _plan = plan;
         _runtime = runtime;
+        Preview = Describe(plan, devices);
         Refresh();
     }
 
-    public Guid GroupId { get; }
+    public Guid GroupId => _plan.GroupId;
     public override bool HasNodes => true;
+    public override string Preview { get; }
 
     /// <summary>覆盖的节点数，含各级子节点。</summary>
-    public override int NodeCount { get; }
+    public override int NodeCount => _plan.NodeCount;
 
     /// <summary>覆盖节点的条码数量之和。</summary>
-    public override int BarcodeTotal { get; }
+    public override int BarcodeTotal => _plan.BarcodeTotal;
+
+    private static string Describe(ControlPlan plan, IReadOnlyDictionary<Guid, string> devices)
+    {
+        if (plan.Conflict is not null) return plan.Conflict;
+        var summary = $"仿真通道 {plan.Channels.Count}　PLC 命令预览 {plan.Commands.Count}";
+        if (plan.Commands.Count == 0) return summary + "　未配置组控信号";
+        string Address(PlcPoint point) => $"{devices[point.DeviceId]} / {point.Address}";
+        return string.Join(Environment.NewLine, plan.Commands.Select(command =>
+            $"{command.Scope} → {Address(command.Point)}　启动 {command.Start.Value}　停止 {command.Stop.Value}　" +
+            (command.Feedback is { } point ? $"反馈 {Address(point)}" : "未绑定运行反馈")).Prepend(summary));
+    }
 
     /// <summary>按通道的目标与回读更新状态，按钮按下不算运行。</summary>
     internal override void Refresh()
     {
-        if (_runtime is not { } runtime || _channels.Length == 0) return;
-        var channels = _channels
+        if (_runtime is not { } runtime || _plan.Channels.Count == 0) return;
+        var channels = _plan.Channels
             .Select(id => (Phase: runtime.GetPhase(id), TargetOn: runtime[id].Target is { OutputOn: true })).ToHashSet();
         var phases = channels.Select(channel => channel.Phase).ToHashSet();
         var started = channels.All(channel => channel.TargetOn);
@@ -53,7 +61,8 @@ public sealed class ConsoleGroupItemViewModel : ConsoleItemViewModel
             phases.Count > 1 ? "部分运行" :
             phases.Contains(ChannelPhase.Running) ? "运行中" : "已停止";
         // 只要不能确认全部输出已关闭，就允许停止。
-        Show(status, !started, !phases.SetEquals([ChannelPhase.Idle]));
+        Show(_plan.Conflict is null ? $"仿真 · {status}" : "范围冲突",
+            !started && _plan.Conflict is null, !phases.SetEquals([ChannelPhase.Idle]));
     }
 
     internal override Task<string?> StartAsync() => Request(outputOn: true);
@@ -63,12 +72,12 @@ public sealed class ConsoleGroupItemViewModel : ConsoleItemViewModel
     // 只登记目标，结果由回读得出。
     private Task<string?> Request(bool outputOn)
     {
-        if (_runtime is null) return Task.FromResult<string?>(null);
-        foreach (var id in _channels) _runtime.Request(new ChannelTarget(id, outputOn, Simulation.Setpoints));
+        if (_runtime is null) return Task.FromResult<string?>("控制组仅提供离线预览和通道仿真。");
+        Simulation.Request(_runtime, _plan, outputOn);
         var action = outputOn ? "开始" : "停止";
-        AppLog.For("控制台").Information("{Group} {Action}，共 {Count} 个通道", Name, action, _channels.Length);
+        AppLog.For("控制台").Information("{Group} 仿真{Action}，共 {Count} 个通道", Name, action, _plan.Channels.Count);
         AppBlackBox.Recorder.Record(BlackBoxCategory.Operation, BlackBoxSeverity.Info,
-            outputOn ? "Group.Start" : "Group.Stop", $"{Name} {action}（{_channels.Length} 个通道）", GroupId, Name);
+            outputOn ? "Group.Start" : "Group.Stop", $"{Name} 仿真{action}（{_plan.Channels.Count} 个通道）", GroupId, Name);
         return Task.FromResult<string?>(null);
     }
 }

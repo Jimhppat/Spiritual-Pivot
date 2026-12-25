@@ -304,6 +304,7 @@ public partial class MainWindow : Window
             if (!await Topology.CanLeaveProjectAsync(this)) return;
             IsEnabled = false;
             await _connections.DisposeAsync();
+            await _run.DisposeAsync();
             _allowClose = true;
         }
         catch (Exception ex)

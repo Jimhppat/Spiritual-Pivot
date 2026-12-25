@@ -5,6 +5,7 @@ using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using SpiritualPivot.Application.Devices;
+using SpiritualPivot.Desktop.ViewModels;
 
 namespace SpiritualPivot.Desktop.Views;
 
@@ -18,7 +19,7 @@ public partial class PointDialog : Window
 
     public PointDialog() => InitializeComponent();
 
-    internal PointDialog(string title, PointRow row, IReadOnlyList<PointArea> areas, Action<PointRow> apply) : this()
+    internal PointDialog(string title, PointRow row, IReadOnlyList<PointArea> areas, PointOwnerChoices owners, Action<PointRow> apply) : this()
     {
         (Title, _areas, _apply) = (title, areas, apply);
         Type.ItemsSource = PointTable.Types.Select(item => item.Text).ToArray();
@@ -29,6 +30,10 @@ public partial class PointDialog : Window
         Type.SelectedItem = row.Type;
         Access.SelectedItem = row.Access;
         Function.SelectedItem = row.Function ?? PointFunctions.TextOf(PointFunction.None);
+        Level.ItemsSource = owners.Levels;
+        Level.SelectedItem = owners.LevelOf(row.Owner);
+        ShowOwners(owners, row.Owner, row.Role);
+        Level.SelectionChanged += (_, _) => ShowOwners(owners, null, PointRole.None);
         Note.Text = row.Note;
         PointScale.Text = row.Scale;
         LoadPresets(row.Presets);
@@ -42,6 +47,18 @@ public partial class PointDialog : Window
         MatchType();
         ShowFields();
         Opened += (_, _) => (row.Address.Length == 0 ? Address : PointName).Focus();
+    }
+
+    private void ShowOwners(PointOwnerChoices owners, PointOwner? selected, PointRole role)
+    {
+        if (Level.SelectedItem is not OwnerLevel level) return;
+        var choices = owners.For(level).ToArray();
+        BelongsTo.ItemsSource = choices;
+        BelongsTo.SelectedItem = choices.FirstOrDefault(item => item.Owner == selected);
+        BelongsTo.IsEnabled = Signal.IsEnabled = level.Kind.HasValue;
+        Signal.ItemsSource = Enum.GetValues<PointRole>().Where(value => PointBindings.Allows(level.Kind, value))
+            .Select(value => new SignalChoice(value)).ToArray();
+        Signal.SelectedItem = new SignalChoice(role);
     }
 
     // 位只有一种类型，直接选好并锁定。
@@ -141,15 +158,22 @@ public partial class PointDialog : Window
     {
         try
         {
+            var owner = (BelongsTo.SelectedItem as OwnerChoice)?.Owner;
+            if (Level.SelectedItem is OwnerLevel { Kind: not null } && owner is null)
+                throw new ArgumentException("请选择所属对象。没有可选对象时，请先创建节点或分区。");
             _apply(new PointRow(0, Address.Text ?? "", PointName.Text ?? "", Type.SelectedItem as string ?? "",
                 Access.SelectedItem as string ?? "", Note.Text ?? "", PointScale.Text ?? "",
-                ReadPresets(), Function.SelectedItem as string));
+                ReadPresets(), Function.SelectedItem as string)
+            {
+                Owner = owner, Role = (Signal.SelectedItem as SignalChoice)?.Role ?? PointRole.None
+            });
             Close();
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or KeyNotFoundException)
         {
             Error.Text = ex.Message;
             Error.IsVisible = true;
+            Dispatcher.UIThread.Post(() => Error.BringIntoView(), DispatcherPriority.Background);
         }
     }
 

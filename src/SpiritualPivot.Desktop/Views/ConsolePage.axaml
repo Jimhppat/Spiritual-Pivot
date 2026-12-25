@@ -73,6 +73,9 @@
               <TextBlock Classes="groupCount" Text="{Binding BarcodeTotal}" />
             </StackPanel>
           </WrapPanel>
+          <ScrollViewer IsVisible="{Binding HasNodes}" MaxHeight="260" HorizontalScrollBarVisibility="Disabled">
+            <TextBlock Text="{Binding Preview}" TextWrapping="Wrap" LineHeight="24" />
+          </ScrollViewer>
         </StackPanel>
       </Border>
 

@@ -33,6 +33,12 @@ public partial class PartitionPage : ContentPage
     private void OnCreateGroupClick(object? sender, RoutedEventArgs e) =>
         Run($"无法新建{ViewModel?.Label}", vm => vm.CreateGroup());
 
+    private void OnCreateChildClick(object? sender, RoutedEventArgs e) =>
+        Run($"无法新建下级{ViewModel?.Label}", vm => vm.CreateChild());
+
+    private void OnMoveClick(object? sender, RoutedEventArgs e) =>
+        Run($"无法移动{ViewModel?.Label}", vm => vm.MoveSelected());
+
     private void OnRenameGroupClick(object? sender, RoutedEventArgs e) =>
         Run($"无法修改{ViewModel?.Label}名称", vm => vm.RenameSelectedGroup());
 
@@ -46,7 +52,12 @@ public partial class PartitionPage : ContentPage
     private async void OnDeleteGroupClick(object? sender, RoutedEventArgs e)
     {
         if (ViewModel is not { SelectedGroup: { } group } vm || Owner is not { } owner) return;
-        var bound = vm.Points?.HasBound == true;
+        if (vm.IsBranch)
+        {
+            owner.ProjectError.Show($"无法删除{vm.Label}", new InvalidOperationException($"请先移出下级{vm.Label}。"));
+            return;
+        }
+        var bound = vm.HasBoundPoints;
         if ((group.MemberCount > 0 || bound) &&
             !await ProjectDialog.ConfirmAsync(owner, $"删除{vm.Label}", $"{group.Name}\n\n删除后其中的节点不再属于任何{vm.Label}。{(bound ? "绑定的点位会保留，变为未绑定。" : "")}", "删除"))
             return;

@@ -7,12 +7,14 @@ using SpiritualPivot.Kernel.BlackBox;
 namespace SpiritualPivot.Desktop.ViewModels;
 
 /// <summary>实机与仿真运行模式切换器。</summary>
-internal sealed class RunModeSwitch(TopologyPageViewModel topology, ConnectionPageViewModel connections)
+internal sealed class RunModeSwitch(TopologyPageViewModel topology, ConnectionPageViewModel connections) : IAsyncDisposable
 {
     private ITopologyProject? _project;
     private HashSet<Guid> _channels = [];
+    private Task _retiring = Task.CompletedTask;
 
     public bool IsSimulating { get; private set; }
+    public IReadOnlyList<ControlPlan> Plans { get; private set; } = [];
 
     /// <summary>当前通道运行层，未接入时为 null。</summary>
     public ChannelRuntime? Runtime { get; private set; }
@@ -32,15 +34,36 @@ internal sealed class RunModeSwitch(TopologyPageViewModel topology, ConnectionPa
     /// <summary>按当前模式与已保存通道同步运行层。</summary>
     public void Sync()
     {
+        var previous = Plans;
+        Plans = topology.Project is { } saved && saved.GetControlGroups().Count > 0 ? new ControlPlanner(saved).All() : [];
         var project = IsSimulating ? topology.Project : null;
         var channels = project?.GetChannels().Select(channel => channel.Id).ToHashSet() ?? [];
-        if (ReferenceEquals(project, _project) && channels.SetEquals(_channels)) return;
+        if (ReferenceEquals(project, _project) && channels.SetEquals(_channels) &&
+            previous.Count == Plans.Count && previous.Zip(Plans).All(pair => pair.First.SameTargets(pair.Second))) return;
 
         if (project is not null && ReferenceEquals(project, _project))
-            AppLog.For("运行").Information("通道已变化，仿真重新开始，所有输出为关闭");
-        // 虚拟设备不占用硬件，旧的运行层自行收尾，不必等待。
-        _ = Runtime?.DisposeAsync().AsTask();
+            AppLog.For("运行").Information("通道或控制范围已变化，仿真重新开始，所有输出为关闭");
+        RetireSimulation();
         Runtime = project is null ? null : Simulation.Start(channels, AppBlackBox.Recorder);
         (_project, _channels) = (project, channels);
+    }
+
+    private void RetireSimulation()
+    {
+        if (Runtime is not { } runtime) return;
+        Runtime = null;
+        _retiring = Task.WhenAll(_retiring, StopAsync(runtime));
+    }
+
+    private static async Task StopAsync(ChannelRuntime runtime)
+    {
+        try { await runtime.DisposeAsync(); }
+        catch (Exception ex) { AppLog.Failure("运行", "结束仿真失败", ex); }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        RetireSimulation();
+        await _retiring;
     }
 }

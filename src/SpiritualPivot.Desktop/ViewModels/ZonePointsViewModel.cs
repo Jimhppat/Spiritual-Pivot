@@ -16,9 +16,6 @@ public sealed class ZonePointsViewModel(TopologyPageViewModel topology) : INotif
     public bool HasRows => Rows.Count > 0;
     public string EmptyText => _all.Count == 0 ? "点位表中暂无点位" : "没有符合的点位";
 
-    /// <summary>当前温区是否绑定了点位。</summary>
-    internal bool HasBound => _all.Any(row => row.IsChecked);
-
     public string? Filter
     {
         get;
@@ -89,9 +86,10 @@ public sealed class ZonePointRow(PlcPoint point, string module) : INotifyPropert
 
     internal void Update(Guid? zoneId, IReadOnlyDictionary<Guid, string> zones)
     {
-        CanToggle = zoneId is not null;
+        CanToggle = zoneId is not null && Point.NodeId is null && Point.ControlGroupId is null;
         IsChecked = zoneId is not null && Point.ZoneId == zoneId;
-        ZoneTag = !IsChecked && Point.ZoneId is Guid other ? zones.GetValueOrDefault(other) : null;
+        ZoneTag = Point.NodeId.HasValue ? "已绑定物理节点" : Point.ControlGroupId.HasValue ? "已绑定控制组"
+            : !IsChecked && Point.ZoneId is Guid other ? zones.GetValueOrDefault(other) : null;
         foreach (var name in new[] { nameof(IsChecked), nameof(CanToggle), nameof(ZoneTag), nameof(HasZoneTag) })
             PropertyChanged?.Invoke(this, new(name));
     }

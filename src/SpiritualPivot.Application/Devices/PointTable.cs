@@ -1,4 +1,5 @@
 using System.Globalization;
+using SpiritualPivot.Kernel.Topology;
 
 namespace SpiritualPivot.Application.Devices;
 
@@ -6,7 +7,12 @@ namespace SpiritualPivot.Application.Devices;
 /// <param name="Number">表格行号，用于报错。</param>
 /// <param name="Function">表格没有功能列时为 null。</param>
 public sealed record PointRow(int Number, string Address, string Name, string Type, string Access, string Note,
-    string Scale = "", string Presets = "", string? Function = null);
+    string Scale = "", string Presets = "", string? Function = null)
+{
+    public string Identity { get; init; } = "";
+    public PointOwner? Owner { get; init; }
+    public PointRole Role { get; init; }
+}
 
 /// <summary>解析结果，有错误时不应使用点位。</summary>
 public sealed record PointTableResult(IReadOnlyList<PlcPoint> Points, IReadOnlyList<string> Errors);
@@ -29,7 +35,10 @@ public static class PointTable
 
     public static PointRow RowOf(PlcPoint point) =>
         new(0, point.Address, point.Name, TextOf(point.Type), AccessOf(point), point.Note, ScaleOf(point), point.Presets,
-            PointFunctions.TextOf(point.Function));
+            PointFunctions.TextOf(point.Function))
+        {
+            Identity = point.PointId?.ToString("D") ?? "", Owner = point.Owner, Role = point.Role
+        };
 
     /// <summary>倍数的文字，没有倍数时为空。</summary>
     public static string ScaleOf(PlcPoint point) => !point.HasScale ? ""
@@ -49,10 +58,12 @@ public static class PointTable
         var points = new List<PlcPoint>();
         var errors = new List<string>();
         var used = new PointOccupancy();
+        var identities = new HashSet<Guid>();
         foreach (var row in rows)
         {
             var reasons = new List<string>();
             var point = ParseRow(deviceId, row, areas, reasons);
+            if (point?.PointId is Guid id && !identities.Add(id)) reasons.Add("点位标识重复。");
             if (point is not null && (Misfit(point, areas) ?? used.Add(point)) is { } reason) reasons.Add(reason);
             if (reasons.Count > 0) errors.Add($"第 {row.Number} 行：{string.Concat(reasons)}");
             else points.Add(point!);
@@ -151,10 +162,24 @@ public static class PointTable
         var functionText = row.Function?.Trim() is { Length: > 0 } text ? text : PointFunctions.TextOf(PointFunction.None);
         var function = PointFunctions.All.FirstOrDefault(item => item.Text == functionText);
         if (function.Text is null) reasons.Add(Unknown("功能", functionText, PointFunctions.All.Select(item => item.Text)));
+        Guid? identity = null;
+        if (!string.IsNullOrWhiteSpace(row.Identity))
+        {
+            if (Guid.TryParse(row.Identity, out var id) && TopologyTree.IsValidNodeId(id)) identity = id;
+            else reasons.Add("点位标识应为 UUID v7。");
+        }
         if (reasons.Count > 0) return null;
 
         var point = new PlcPoint(deviceId, area, number, name, type.Type, access == ReadWrite, row.Note.Trim(), scale,
-            presets.Text, areas.FirstOrDefault(item => item.Name == area)?.Step ?? 1, function.Function);
+            presets.Text, areas.FirstOrDefault(item => item.Name == area)?.Step ?? 1, function.Function) { PointId = identity };
+        if (row.Owner is not null || row.Role != PointRole.None)
+        {
+            point = point.Bind(row.Owner, row.Role);
+            if (row.Owner?.Kind == PointOwnerKind.TemperatureZone && row.Role == PointRole.None && identity is null)
+                point = point with { PointId = null };
+            try { PointBindings.Validate(point); }
+            catch (InvalidOperationException ex) { reasons.Add(ex.Message); }
+        }
         if (PointFunctions.Misfit(point) is not { } reason) return point;
         reasons.Add(reason);
         return null;

@@ -34,8 +34,9 @@ internal static class SqliteGroupChannelStore
         var (groupTable, memberTable) = TablesOf(kind);
         if (!SqliteDatabase.TableExists(connection, transaction, groupTable)) return [];
 
+        var parentColumn = HasParent(connection, transaction, groupTable) ? "ParentId" : "NULL AS ParentId";
         var rows = connection.Query<GroupRow>(
-            $"SELECT Id, Name FROM {groupTable} ORDER BY Position;", transaction: transaction).ToList();
+            $"SELECT Id, Name, {parentColumn} FROM {groupTable} ORDER BY Position;", transaction: transaction).ToList();
         var members = SqliteDatabase.TableExists(connection, transaction, memberTable)
             ? connection.Query<GroupMemberRow>(
                 $"SELECT NodeId, GroupId FROM {memberTable};", transaction: transaction).ToList()
@@ -49,7 +50,7 @@ internal static class SqliteGroupChannelStore
         var membersByGroup = members.ToLookup(static member => member.GroupId, static member => member.NodeId);
         try
         {
-            return Array.AsReadOnly(rows.Select(row => new NodeGroup(kind, row.Id, row.Name, membersByGroup[row.Id])).ToArray());
+            return Array.AsReadOnly(rows.Select(row => new NodeGroup(kind, row.Id, row.Name, membersByGroup[row.Id], row.ParentId)).ToArray());
         }
         catch (ArgumentException ex) { throw new InvalidDataException($"项目{label}数据非法。", ex); }
     }
@@ -62,19 +63,26 @@ internal static class SqliteGroupChannelStore
 
         var (groupTable, memberTable) = TablesOf(kind);
         connection.Execute(CreateGroupSchemaSql(kind), transaction: transaction);
+        if (!HasParent(connection, transaction, groupTable))
+            connection.Execute($"ALTER TABLE {groupTable} ADD COLUMN ParentId TEXT NULL REFERENCES {groupTable}(Id) DEFERRABLE INITIALLY DEFERRED;",
+                transaction: transaction);
         connection.Execute($"DELETE FROM {memberTable}; DELETE FROM {groupTable};", transaction: transaction);
 
         for (var position = 0; position < groups.Count; position++)
         {
             var group = groups[position];
             connection.Execute(
-                $"INSERT INTO {groupTable} (Id, Name, Position) VALUES (@Id, @Name, @Position);",
-                new { group.Id, group.Name, Position = position }, transaction);
+                $"INSERT INTO {groupTable} (Id, Name, Position, ParentId) VALUES (@Id, @Name, @Position, @ParentId);",
+                new { group.Id, group.Name, Position = position, group.ParentId }, transaction);
             connection.Execute(
                 $"INSERT INTO {memberTable} (NodeId, GroupId) VALUES (@NodeId, @GroupId);",
                 group.MemberIds.Select(nodeId => new { NodeId = nodeId, GroupId = group.Id }), transaction);
         }
     }
+
+    private static bool HasParent(SqliteConnection connection, SqliteTransaction? transaction, string table) =>
+        connection.ExecuteScalar<long>("SELECT COUNT(*) FROM pragma_table_info(@table) WHERE name = 'ParentId';",
+            new { table }, transaction) == 1;
 
     private static (string Groups, string Members) TablesOf(NodeGroupKind kind) => kind switch
     {
@@ -89,6 +97,7 @@ internal static class SqliteGroupChannelStore
         return $"""
             CREATE TABLE IF NOT EXISTS {groupTable} (
                 Id TEXT NOT NULL PRIMARY KEY,
+                ParentId TEXT NULL REFERENCES {groupTable}(Id) DEFERRABLE INITIALLY DEFERRED,
                 Name TEXT NOT NULL UNIQUE,
                 Position INTEGER NOT NULL UNIQUE,
                 CHECK (length(trim(Id)) > 0),
@@ -141,6 +150,7 @@ internal static class SqliteGroupChannelStore
     private sealed class GroupRow
     {
         public Guid Id { get; init; }
+        public Guid? ParentId { get; init; }
         public string Name { get; init; } = string.Empty;
     }
 

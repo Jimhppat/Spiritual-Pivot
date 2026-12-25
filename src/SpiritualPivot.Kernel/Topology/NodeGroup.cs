@@ -13,6 +13,9 @@ public sealed class NodeGroup : IEquatable<NodeGroup>
     private readonly HashSet<Guid> _memberSet;
 
     public NodeGroup(NodeGroupKind kind, Guid id, string name, IEnumerable<Guid> memberIds)
+        : this(kind, id, name, memberIds, null) { }
+
+    public NodeGroup(NodeGroupKind kind, Guid id, string name, IEnumerable<Guid> memberIds, Guid? parentId)
     {
         if (!TopologyTree.IsValidNodeId(id))
             throw new ArgumentException($"{LabelOf(kind)}标识必须是合法的 UUID v7：{id:D}。", nameof(id));
@@ -27,12 +30,14 @@ public sealed class NodeGroup : IEquatable<NodeGroup>
         Array.Sort(members);
         Kind = kind;
         Id = id;
+        ParentId = parentId;
         Name = NormalizeName(kind, name, nameof(name));
         MemberIds = Array.AsReadOnly(members);
     }
 
     public NodeGroupKind Kind { get; }
     public Guid Id { get; }
+    public Guid? ParentId { get; }
     public string Name { get; }
 
     /// <summary>直接加入本组的节点标识。</summary>
@@ -47,7 +52,9 @@ public sealed class NodeGroup : IEquatable<NodeGroup>
     };
 
     /// <summary>同一分组换成新的名称或成员。</summary>
-    public NodeGroup With(string name, IEnumerable<Guid> memberIds) => new(Kind, Id, name, memberIds);
+    public NodeGroup With(string name, IEnumerable<Guid> memberIds) => new(Kind, Id, name, memberIds, ParentId);
+
+    public NodeGroup WithParent(Guid? parentId) => new(Kind, Id, Name, MemberIds, parentId);
 
     public static string NormalizeName(NodeGroupKind kind, string? name, string paramName = "name")
     {
@@ -86,7 +93,10 @@ public sealed class NodeGroup : IEquatable<NodeGroup>
     }
 
     /// <summary>校验同一用途分组的标识、名称与互斥成员。</summary>
-    public static void Validate(TopologyTree tree, NodeGroupKind kind, IReadOnlyList<NodeGroup> groups)
+    public static void Validate(TopologyTree tree, NodeGroupKind kind, IReadOnlyList<NodeGroup> groups) =>
+        _ = new LogicalTree(tree, kind, groups);
+
+    internal static void ValidateMembers(TopologyTree tree, NodeGroupKind kind, IReadOnlyList<NodeGroup> groups)
     {
         ArgumentNullException.ThrowIfNull(tree);
         ArgumentNullException.ThrowIfNull(groups);
@@ -124,12 +134,13 @@ public sealed class NodeGroup : IEquatable<NodeGroup>
         other is not null &&
         Kind == other.Kind &&
         Id == other.Id &&
+        ParentId == other.ParentId &&
         TopologyTree.NameComparer.Equals(Name, other.Name) &&
         MemberIds.SequenceEqual(other.MemberIds);
 
     public override bool Equals(object? obj) => Equals(obj as NodeGroup);
 
-    public override int GetHashCode() => HashCode.Combine(Kind, Id, Name, MemberIds.Count);
+    public override int GetHashCode() => HashCode.Combine(Kind, Id, ParentId, Name, MemberIds.Count);
 
     private bool IsCoveredByMember(TopologyTree tree, Guid nodeId)
     {

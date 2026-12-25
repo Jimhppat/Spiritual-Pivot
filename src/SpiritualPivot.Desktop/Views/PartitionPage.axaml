@@ -18,6 +18,7 @@
     <SolidColorBrush x:Key="CheckBoxCheckBackgroundFillCheckedPointerOver" Color="#FF4D00" />
   </ContentPage.Resources>
   <ContentPage.Styles>
+    <StyleInclude Source="/Views/DropDownStyles.axaml" />
     <Style Selector="CheckBox">
       <Setter Property="CornerRadius" Value="0" />
     </Style>
@@ -54,6 +55,8 @@
                 <TextBlock Text="{Binding Current.CreateText}" VerticalAlignment="Center" />
               </StackPanel>
             </Button>
+            <Button Content="新建下级" Classes="projectAction" Click="OnCreateChildClick"
+                    IsVisible="{Binding Current.HasSelectedGroup}" VerticalAlignment="Center" />
             <StackPanel Orientation="Horizontal" Spacing="10" IsVisible="{Binding Current.HasSelectedGroup}"
                         VerticalAlignment="Center">
               <TextBlock Text="名称" FontWeight="Bold" VerticalAlignment="Center" />
@@ -61,6 +64,12 @@
                        VerticalContentAlignment="Center" FontWeight="Bold" KeyDown="OnGroupNameKeyDown"
                        AutomationProperties.Name="{Binding Current.NameText}" />
               <Button x:Name="RenameGroupButton" Content="改名" Classes="projectAction" Click="OnRenameGroupClick" />
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" Spacing="10" IsVisible="{Binding Current.HasSelectedGroup}">
+              <TextBlock Text="上级" FontWeight="Bold" VerticalAlignment="Center" />
+              <ComboBox Width="170" ItemsSource="{Binding Current.Parents}" CornerRadius="0"
+                        SelectedItem="{Binding Current.ParentChoice, Mode=TwoWay}" AutomationProperties.Name="上级分区" />
+              <Button Content="移动" Classes="projectAction" Click="OnMoveClick" />
             </StackPanel>
             <Button x:Name="DeleteGroupButton" Content="{Binding Current.DeleteText}" Classes="projectAction"
                     IsVisible="{Binding Current.HasSelectedGroup}" VerticalAlignment="Center" Click="OnDeleteGroupClick" />
@@ -110,7 +119,7 @@
                   <ListBox.ItemTemplate>
                     <DataTemplate DataType="vm:NodeGroupItemViewModel">
                       <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
-                        <TextBlock Text="{Binding Name}" FontWeight="Bold" TextTrimming="CharacterEllipsis"
+                        <TextBlock Text="{Binding DisplayName}" ToolTip.Tip="{Binding Name}" FontWeight="Bold" TextTrimming="CharacterEllipsis"
                                    VerticalAlignment="Center" />
                         <TextBlock Grid.Column="1" Text="{Binding MemberCount}" FontFamily="Bahnschrift, Consolas"
                                    FontWeight="ExtraBold" VerticalAlignment="Center" />

@@ -91,12 +91,21 @@ internal static class ProjectFileTransaction
             var (candidate, changeResult, applyDb) = prepareChange(current.Tree, candidateDefaults);
             result = changeResult;
 
-            var next = new ProjectState(candidate, candidateDefaults,
-                ResolveGroups(NodeGroupKind.Control, current.ControlGroups, overrides?.ControlGroups, candidate),
+            var controls = ResolveGroups(NodeGroupKind.Control, current.ControlGroups, overrides?.ControlGroups, candidate);
+            if (overrides?.Points is null)
+            {
+                var retained = controls.Select(group => group.Id).ToHashSet();
+                candidatePoints = Array.AsReadOnly(candidatePoints.Select(point =>
+                    point.NodeId is Guid node && !candidate.TryGetNode(node, out _) ||
+                    point.ControlGroupId is Guid group && !retained.Contains(group) ? point.Bind(null) : point).ToArray());
+            }
+
+            candidatePoints = SqlitePointStore.UpgradeIdentities(ctx.Connection, ctx.Transaction, candidatePoints);
+            var next = new ProjectState(candidate, candidateDefaults, controls,
                 ResolveGroups(NodeGroupKind.TemperatureZone, current.TemperatureZones, overrides?.TemperatureZones, candidate),
                 ResolveChannels(current.Channels, overrides?.Channels, candidate),
                 candidateBuses, candidateDevices, candidatePoints, current.Version + 1);
-            PlcPoint.ValidateZones(next.Points, next.TemperatureZones);
+            PointBindings.ValidateOwners(next.Points, candidate, controls, next.TemperatureZones);
             ApplyDatabaseAndJsonChanges(ctx, current, next, applyDb, baselineJson);
 
             ctx.Transaction.Commit();

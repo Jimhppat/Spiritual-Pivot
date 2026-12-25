@@ -64,10 +64,11 @@ public sealed class ParameterPageViewModel : INotifyPropertyChanged
         var devices = editor.GetDevices();
         var zoned = devices.SelectMany(device => editor.GetPoints(device.Id))
             .Where(point => PointFunctions.ParameterOf(point) == kind).ToLookup(point => point.ZoneId);
-        foreach (var zone in editor.GetGroups(NodeGroupKind.TemperatureZone))
+        var zones = editor.GetLogicalTree(NodeGroupKind.TemperatureZone);
+        foreach (var (zone, _) in zones.Ordered)
         {
             // 没有点位的温区只在温度参数中列出。
-            if (kind == PointFunction.TemperatureParameter || zoned.Contains(zone.Id)) yield return (zone.Name, zoned[zone.Id]);
+            if (kind == PointFunction.TemperatureParameter || zoned.Contains(zone.Id)) yield return (zones.PathOf(zone.Id), zoned[zone.Id]);
         }
 
         var rest = zoned[null].ToLookup(point => point.DeviceId);

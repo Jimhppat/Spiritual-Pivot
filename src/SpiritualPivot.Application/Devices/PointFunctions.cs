@@ -80,12 +80,40 @@ public static class PointFunctions
         return [.. next.Select(point => point with { ZoneId = zones.GetValueOrDefault((point.Area, point.Number)) })];
     }
 
-    /// <summary>换成新的点位后，会失去功能或温区的点位数量。</summary>
-    public static int CountLost(IReadOnlyList<PlcPoint> next, IReadOnlyList<PlcPoint> current)
+    /// <summary>只继承本台 PLC 上能确认身份的绑定。</summary>
+    public static IReadOnlyList<PlcPoint> RestoreBindings(IReadOnlyList<PlcPoint> next,
+        IReadOnlyList<PlcPoint> current, bool keepFunctions)
     {
-        var kept = next.Select(point => (point.Area, point.Number, point.Function, point.ZoneId)).ToHashSet();
-        return current.Count(point => (point.Function != PointFunction.None || point.ZoneId is not null) &&
-            !kept.Contains((point.Area, point.Number, point.Function, point.ZoneId)));
+        var known = current.Where(point => point.PointId.HasValue)
+            .ToDictionary(point => (point.DeviceId, point.PointId));
+        var reserved = next.Where(point => point.PointId.HasValue).Select(point => point.PointId).ToHashSet();
+        var legacy = current.Where(point => !reserved.Contains(point.PointId))
+            .ToDictionary(point => (point.DeviceId, point.Area, point.Number, point.Name));
+        return [.. next.Select(point =>
+        {
+            var prior = point.PointId.HasValue ? known.GetValueOrDefault((point.DeviceId, point.PointId))
+                : legacy.GetValueOrDefault((point.DeviceId, point.Area, point.Number, point.Name));
+            var restored = (point with { PointId = prior?.PointId }).Bind(prior?.Owner, prior?.Role ?? PointRole.None);
+            if (keepFunctions && prior is not null)
+            {
+                restored = restored with { Function = prior.Function };
+                if (Misfit(restored) is not null) restored = restored with { Function = PointFunction.None };
+            }
+            PointBindings.Validate(restored);
+            return restored;
+        })];
+    }
+
+    /// <summary>统计会失去功能、归属或信号的点位。</summary>
+    public static int CountLost(IReadOnlyList<PlcPoint> next, IReadOnlyList<PlcPoint> current) => Lost(next, current).Count;
+
+    public static IReadOnlyList<PlcPoint> Lost(IReadOnlyList<PlcPoint> next, IReadOnlyList<PlcPoint> current)
+    {
+        var ids = next.Select(p => (p.DeviceId, p.PointId, p.Function, p.Owner, p.Role)).ToHashSet();
+        var addresses = next.Select(p => (p.DeviceId, p.Area, p.Number, p.Function, p.Owner, p.Role)).ToHashSet();
+        return [.. current.Where(p => (p.Function != PointFunction.None || p.Owner is not null) &&
+            !(p.PointId.HasValue ? ids.Contains((p.DeviceId, p.PointId, p.Function, p.Owner, p.Role))
+                : addresses.Contains((p.DeviceId, p.Area, p.Number, p.Function, p.Owner, p.Role))))];
     }
 
     /// <summary>开关量按状态取，触发值和名称可以改。</summary>

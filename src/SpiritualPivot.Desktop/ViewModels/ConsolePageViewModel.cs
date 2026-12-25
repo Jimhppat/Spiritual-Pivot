@@ -71,18 +71,18 @@ public sealed class ConsolePageViewModel : INotifyPropertyChanged
 
     private ConsoleItemViewModel[] CreateItems(TopologyProject project)
     {
-        var tree = project.SnapshotTree();
-        var channels = project.GetChannels().ToLookup(channel => channel.NodeId, channel => channel.Id);
+        var buses = project.GetBuses().ToDictionary(bus => bus.Id, bus => bus.Name);
+        var devices = project.GetDevices().ToDictionary(device => device.Id, device => $"{buses[device.BusId]} / {device.Name}");
         return
         [
             .. CreatePoints(project),
-            .. project.GetControlGroups().Select(group =>
-                new ConsoleGroupItemViewModel(group, group.GetNodes(tree), channels, _run.Runtime))
+            .. _run.Plans.Select(plan => new ConsoleGroupItemViewModel(plan, devices, _run.Runtime))
         ];
     }
 
     private IEnumerable<ConsolePointItemViewModel> CreatePoints(TopologyProject project) =>
-        FunctionPoints.Of(project, PointFunction.StartStop).Select(item => new ConsolePointItemViewModel(item.Device, item.Point, item.Name,
+        FunctionPoints.Of(project, PointFunction.StartStop).Where(item => item.Point.Role == PointRole.None)
+            .Select(item => new ConsolePointItemViewModel(item.Device, item.Point, item.Name,
             _run.IsSimulating ? null : StartStop.Open(_connections.PointsFor(item.Device), item.Device, item.Point)));
 
     public event PropertyChangedEventHandler? PropertyChanged;
