@@ -28,7 +28,7 @@ internal sealed class PointSender(ConnectionPageViewModel connections, Func<User
         }
         catch (InvalidOperationException ex)
         {
-            result = new(false, ex.Message, [], []);
+            result = new(false, PointReply.NotSent, ex.Message, [], []);
         }
 
         AppLog.For("连接").Write(result.IsConfirmed ? LogEventLevel.Information : LogEventLevel.Warning,

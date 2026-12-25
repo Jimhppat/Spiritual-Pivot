@@ -47,7 +47,7 @@ public sealed class PointSwitchTests
         await Assert.ThrowsAsync<InvalidOperationException>(() => power.SetAsync(Off));
         Assert.Equal(On, power.Current);
 
-        _access.Write = () => Task.FromResult(new PointWriteResult(false, "不确定有没有执行", [], []));
+        _access.Write = () => Task.FromResult(new PointWriteResult(false, PointReply.Missing, "不确定有没有执行", [], []));
         Assert.False((await power.SetAsync(Off)).IsConfirmed);
         Assert.Null(power.Current);
 
@@ -137,7 +137,7 @@ public sealed class PointSwitchTests
         public List<PointPreset> Written { get; } = [];
         public Func<Task<PointWriteResult>> Write { get; set; } = Confirm;
 
-        public static Task<PointWriteResult> Confirm() => Task.FromResult(new PointWriteResult(true, "读回一致", [], []));
+        public static Task<PointWriteResult> Confirm() => Task.FromResult(new PointWriteResult(true, PointReply.Accepted, "读回一致", [], []));
 
         public async Task WaitForReadsAsync(int count)
         {

@@ -29,6 +29,7 @@ public partial class MainWindow : Window
     private readonly RunModeSwitch _run;
     private readonly ScanPageViewModel _scan = new();
     private readonly ConsolePageViewModel _console;
+    private readonly ResetViewModel _reset;
     private readonly LogPageViewModel _log = new(AppLog.Recent);
     private readonly StartupSettings _settings = StartupSettings.ForCurrentUser();
     private readonly MainPages _pages;
@@ -56,6 +57,7 @@ public partial class MainWindow : Window
         PowerPanel.DataContext = _power;
         _run = new RunModeSwitch(_topology, _connections);
         _console = new ConsolePageViewModel(_run, _connections);
+        ResetButton.DataContext = _reset = new ResetViewModel(_run, _connections);
         _pages = new MainPages(
             _monitor, _partitions, _parameters, _nodeBindings,
             _connections, _points, _recipes, _scan, _console, _log,
@@ -129,7 +131,9 @@ public partial class MainWindow : Window
     private void SyncRuntime()
     {
         _run.Sync();
-        _console.Attach(_topology.Project as TopologyProject);
+        var project = _topology.Project as TopologyProject;
+        _console.Attach(project);
+        _reset.Attach(project);
     }
 
     private async void OnModeSliderChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
@@ -145,9 +149,15 @@ public partial class MainWindow : Window
             ModeSlider.SelectedIndex = _run.IsSimulating ? 1 : 0;
             InfoBar.Classes.Set("simulating", _run.IsSimulating);
             _scan.IsSimulated = _run.IsSimulating;
-            _console.Attach(_topology.Project as TopologyProject);
+            SyncRuntime();
         }
         catch (Exception ex) { ProjectError.Show("切换实机与仿真失败", ex); }
+    }
+
+    private async void OnResetClick(object? sender, RoutedEventArgs e)
+    {
+        try { await new ResetDialog(_reset.CreateItems()).ShowDialog(this); }
+        catch (Exception ex) { ProjectError.Show("无法打开复位", ex); }
     }
 
     private async void OnPowerOnClick(object? sender, RoutedEventArgs e)

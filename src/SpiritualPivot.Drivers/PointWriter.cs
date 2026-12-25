@@ -36,27 +36,33 @@ internal static class PointWriter
         PointArea area, PlcPoint point, PointPreset command)
     {
         var channel = new PointProbe.Recorder(pipe);
-        PointWriteResult Result(bool confirmed, string message) => new(confirmed, message, [.. channel.Sent], [.. channel.Received]);
+        var reply = PointReply.NotSent;
+        PointWriteResult Result(bool confirmed, string message) => new(confirmed, reply, message, [.. channel.Sent], [.. channel.Received]);
 
         // 先丢弃迟到的应答，避免当成这次的。
         try { await SilenceAsync(pipe).ConfigureAwait(false); }
         catch (IOException ex) { return Result(false, $"没有下发：{ex.Message}"); }
 
-        var answered = false;
+        reply = PointReply.Missing;
         try
         {
             var plc = await drivers.OpenPlcAsync(channel, device, CancellationToken.None).ConfigureAwait(false);
             await (area.IsBit
                 ? plc.WriteBitsAsync(area.Name, point.Number, [command.Value != 0], CancellationToken.None)
                 : plc.WriteWordsAsync(area.Name, point.Number, [unchecked((ushort)command.Value)], CancellationToken.None)).ConfigureAwait(false);
-            answered = true;
+            reply = PointReply.Accepted;
         }
-        catch (DeviceLibrary.DeviceRejectedException ex) { return Result(false, $"没有执行。{ex.Message}"); }
+        catch (DeviceLibrary.DeviceRejectedException ex)
+        {
+            reply = PointReply.Rejected;
+            return Result(false, $"没有执行。{ex.Message}");
+        }
         catch (Exception ex) when (ex is TimeoutException or IOException or InvalidDataException or ObjectDisposedException or OperationCanceledException)
         {
             // 可能已经执行，下面读回来判断。
         }
 
+        var answered = reply == PointReply.Accepted;
         var (actual, error) = await ReadBackAsync(drivers, pipe, device, area, point, answered).ConfigureAwait(false);
         if (error is null && actual == command.Name) return Result(true, "读回一致");
         return Result(false, (answered, error) switch

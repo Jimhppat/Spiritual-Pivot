@@ -25,4 +25,15 @@ public readonly record struct PointSample(PlcPoint Point, ushort[]? Raw)
 
 /// <summary>一次下发的结果与原始报文。</summary>
 /// <param name="IsConfirmed">读回的值与下发的一致。</param>
-public sealed record PointWriteResult(bool IsConfirmed, string Message, byte[] Sent, byte[] Received);
+public sealed record PointWriteResult(bool IsConfirmed, PointReply Reply, string Message, byte[] Sent, byte[] Received);
+
+/// <summary>PLC 对一次写入的答复。</summary>
+public enum PointReply
+{
+    /// <summary>没有发出去。</summary>
+    NotSent,
+    /// <summary>没有正常应答，不确定有没有执行。</summary>
+    Missing,
+    Rejected,
+    Accepted
+}

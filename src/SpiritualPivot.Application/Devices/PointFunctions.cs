@@ -11,6 +11,7 @@ public static class PointFunctions
     private const int StartValue = 1;
     private const int StopValue = 0;
     private const int ResetValue = 1;
+    private const int ReleaseValue = 0;
 
     /// <summary>功能在表格和界面上的写法。</summary>
     public static IReadOnlyList<(PointFunction Function, string Text)> All { get; } =
@@ -48,6 +49,12 @@ public static class PointFunctions
     /// <summary>启停停止时写的选项，参数固定为 0。</summary>
     public static PointPreset? StopOf(PlcPoint point) => OptionOf(point, StopValue);
 
+    /// <summary>复位时写的选项，参数固定为 1。</summary>
+    public static PointPreset? ResetOf(PlcPoint point) => OptionOf(point, ResetValue);
+
+    /// <summary>复位后写回的选项，参数固定为 0，可以没有。</summary>
+    public static PointPreset? ReleaseOf(PlcPoint point) => OptionOf(point, ReleaseValue);
+
     /// <summary>点位不适合所选功能时返回原因。</summary>
     public static string? Misfit(PlcPoint point) => point.Function switch
     {
@@ -55,7 +62,7 @@ public static class PointFunctions
             $"功能“{TextOf(point.Function)}”只能用于读写的开关量或 16 位整数。",
         PointFunction.StartStop when StartOf(point) is null || StopOf(point) is null =>
             "功能“启停”需要点表有参数 1（开始）和 0（停止）。",
-        PointFunction.Reset when OptionOf(point, ResetValue) is null => "功能“复位信号”需要点表有参数 1（复位）。",
+        PointFunction.Reset when ResetOf(point) is null => "功能“复位信号”需要点表有参数 1（复位）。",
         _ => null
     };
 

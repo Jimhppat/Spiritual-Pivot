@@ -51,6 +51,7 @@ public sealed class PointWriterTests : IAsyncDisposable
         Assert.Equal(3, _memory[500]);
         Assert.Equal([ModbusRtu.Seal([7, 6, 1, 244, 0, 3]), ModbusRtu.Seal([7, 3, 1, 244, 0, 1])], _requests);
         Assert.Equal(_requests.First(), result.Sent);
+        Assert.Equal(PointReply.Accepted, result.Reply);
     }
 
     [Fact]
@@ -136,6 +137,7 @@ public sealed class PointWriterTests : IAsyncDisposable
         _onWrite = request => { Store(request); return null; };
         var late = await SendAsync(_voltage, "220V");
         Assert.True(late.IsConfirmed, late.Message);
+        Assert.Equal(PointReply.Missing, late.Reply);
         Assert.Equal(4, _requests.Count(request => request[1] == 6));
 
         _muteReads = true;
@@ -245,6 +247,32 @@ public sealed class PointWriterTests : IAsyncDisposable
         Assert.Equal(0, _memory[10]);
 
         int Writes() => _requests.Count(request => request[1] == 6);
+    }
+
+    /// <summary>复位经真实连接写 1 再写回 0，没打开、被拒绝都说明原因。</summary>
+    [Fact]
+    public async Task Reset_PulsesOnTheRealConnection_AndExplainsFailures()
+    {
+        PlcPoint point = new(_plc.Id, "D", 336, "故障复位", PointType.Int16, true, "", 1, "0=OFF;1=ON", Function: PointFunction.Reset);
+        var reset = Reset.Open(Access, _plc, point, TimeSpan.FromMilliseconds(50));
+        Assert.Contains("总线没有打开", await reset.RunAsync());
+        await _service.ConnectAllAsync();
+        Assert.Null(await reset.RunAsync());
+        Assert.Equal([1, 0], Writes());
+
+        // PLC 收到后自己清零。
+        _requests.Clear();
+        _onWrite = request => request;
+        Assert.Null(await reset.RunAsync());
+        Assert.Equal([1, 0], Writes());
+
+        // 被拒绝时没有写进去，不用写回 0。
+        _requests.Clear();
+        _onWrite = request => ModbusRtu.Seal([request[0], 0x86, 3]);
+        Assert.StartsWith("没有执行。", await reset.RunAsync());
+        Assert.Equal([1], Writes());
+
+        int[] Writes() => [.. _requests.Where(request => request[1] == 6).Select(request => (int)request[5])];
     }
 
     private static async Task WaitUntilAsync(Func<bool> condition)

@@ -81,18 +81,9 @@ public sealed class ConsolePageViewModel : INotifyPropertyChanged
         ];
     }
 
-    private IEnumerable<ConsolePointItemViewModel> CreatePoints(TopologyProject project)
-    {
-        var devices = project.GetDevices().ToDictionary(device => device.Id);
-        var points = project.GetPoints().Where(point => point.Function == PointFunction.StartStop).ToArray();
-        var names = points.CountBy(point => point.Name).ToDictionary();
-        foreach (var point in points)
-        {
-            var device = devices[point.DeviceId];
-            yield return new(device, point, names[point.Name] > 1 ? $"{device.Name} / {point.Name}" : point.Name,
-                _run.IsSimulating ? null : StartStop.Open(_connections.PointsFor(device), device, point));
-        }
-    }
+    private IEnumerable<ConsolePointItemViewModel> CreatePoints(TopologyProject project) =>
+        FunctionPoints.Of(project, PointFunction.StartStop).Select(item => new ConsolePointItemViewModel(item.Device, item.Point, item.Name,
+            _run.IsSimulating ? null : StartStop.Open(_connections.PointsFor(item.Device), item.Device, item.Point)));
 
     public event PropertyChangedEventHandler? PropertyChanged;
 

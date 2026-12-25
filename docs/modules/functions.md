@@ -2,8 +2,8 @@
 
 | 项 | 内容 |
 |---|---|
-| 状态 | 启停已接到点位表和控制台；温区设定已完成，还没有使用，手动设温用参数设定页的下发；定时重复写的开关已完成，还没有使用 |
-| 日期 | 2026-12-24 |
+| 状态 | 启停已接到点位表和控制台；复位已接到顶部控制栏，只用虚拟 PLC 试过；温区设定已完成，还没有使用，手动设温用参数设定页的下发；定时重复写的开关已完成，还没有使用 |
+| 日期 | 2026-12-25 |
 | 涉及工程 | `Functions` |
 
 ---
@@ -65,7 +65,7 @@
 
 ### 3.3 不适合的点位
 
-写入后 PLC 会自己清零的点位、直接填数值的设定值。
+写入后 PLC 会自己清零的点位，用[复位](#6-复位reset)；直接填数值的设定值。
 
 ## 4. 启停（`StartStop`）
 
@@ -86,8 +86,30 @@
 - 倍数表示不了的温度直接拒绝，不取近似值。例如倍数 10 时不能设定 85。
 - 范围只检查数据类型能存的大小。允许的最高温度和超温保护由 PLC 程序负责。
 
-## 6. 验证
+## 6. 复位（`Reset`）
+
+用功能为“复位信号”的点位创建，每次 `RunAsync` 发出一次信号。怎么写由点表决定，不按点位区分：
+
+| 点表 | 动作 |
+|---|---|
+| 有参数 1 和 0，或没有点表的开关量 | 写 1，保持 0.5 秒，再写回 0 |
+| 只有参数 1 | 只写一次 1 |
+
+- 要写回 0 的，开始前先读一次。已经停在 1 时先写回 0，让 PLC 能看到从 0 到 1 的变化。读不到就不复位。
+- PLC 正常应答就算信号已发出，不要求读回来是 1，因为 PLC 可能已经自己清零。
+- 信号本身不自动重发。没有应答时说明“不确定有没有复位”，并照样写回 0；被 PLC 拒绝时没有写进去，不再写回。
+- 写回 0 最多试 3 次，都不成功时说明信号可能还停在 1。
+- 成功只表示信号已发出，不证明故障已经消除。复位后设备会不会自己启动由 PLC 程序决定。
+
+### 6.1 控制栏的“复位”
+
+- 按钮在“开机”左边，每个页面都能点。仿真时，或已保存的项目中没有复位点位时为灰色。
+- 点击后弹出小窗，每个复位点位一个按钮，显示点位名称，重名时加上模块名称。
+- 点按钮立即执行，不再确认，结果显示在按钮右边。执行完之前不能关闭小窗。
+- 所有账号都可以复位。每次操作记入黑匣子。
+
+## 7. 验证
 
 ```powershell
-dotnet test tests/SpiritualPivot.Kernel.Tests/SpiritualPivot.Kernel.Tests.csproj --filter "FullyQualifiedName~FunctionBoundaryTests|FullyQualifiedName~SwitchTests|FullyQualifiedName~StartStopTests|FullyQualifiedName~ZoneTemperatureTests|FullyQualifiedName~PointFunctionTests|FullyQualifiedName~PointWriterTests"
+dotnet test tests/SpiritualPivot.Kernel.Tests/SpiritualPivot.Kernel.Tests.csproj --filter "FullyQualifiedName~FunctionBoundaryTests|FullyQualifiedName~SwitchTests|FullyQualifiedName~StartStopTests|FullyQualifiedName~ResetTests|FullyQualifiedName~ZoneTemperatureTests|FullyQualifiedName~PointFunctionTests|FullyQualifiedName~PointWriterTests"
 ```
