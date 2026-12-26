@@ -5,21 +5,21 @@ using Xunit;
 
 namespace SpiritualPivot.Kernel.Tests.Steps;
 
-/// <summary>P 开机，L 拉载，C 充电，D 放电，R 复位；方括号为选中。</summary>
+/// <summary>P 上电/下电，L 拉载/卸载；方括号为选中。</summary>
 public sealed class StepEditorTests
 {
     private readonly List<BurnInRecipe> _saved = [];
 
     [Fact]
-    public void Palette_ShowsBuiltInKernelBlocks_AndFollowsInsertPositionAndExclusion()
+    public void Palette_GroupsBuiltInBlocksByCategory_AndFollowsSelection()
     {
         var editor = Open("+P -P");
-        Assert.Equal(FlowFunctions.All.Select(item => item.Code), editor.Blocks.Select(item => item.Code));
+        Assert.Equal(["电源", "电子负载"], editor.BlockGroups.Select(group => group.Category));
+        Assert.Equal(["power"], editor.BlockGroups[0].Blocks.Select(item => item.Code));
+        Assert.Equal(["load"], editor.BlockGroups[1].Blocks.Select(item => item.Code));
+
         var power = Block(editor, FlowFunctions.Power);
         var load = Block(editor, FlowFunctions.Load);
-        var charge = Block(editor, FlowFunctions.Charge);
-        var discharge = Block(editor, FlowFunctions.Discharge);
-
         Assert.Equal("[+P] -P", Shape(editor));
         Assert.Equal((false, true), (power.CanOpen, power.CanClose));
         Assert.Equal((true, false), (load.CanOpen, load.CanClose));
@@ -27,15 +27,13 @@ public sealed class StepEditorTests
         editor.Select(editor.Rows[1].Item);
         Assert.Equal((true, false), (power.CanOpen, power.CanClose));
 
-        // 开启充电后，放电按钮实时禁用，停止充电后恢复可用。
         editor.Select(editor.Rows[0].Item);
-        editor.Add(FlowFunctions.Charge, isEnd: false);
-        Assert.Equal("+P [+C] -P", Shape(editor));
-        Assert.Equal((false, true, false, false), (charge.CanOpen, charge.CanClose, discharge.CanOpen, discharge.CanClose));
+        editor.Add(FlowFunctions.Load, isEnd: false);
+        Assert.Equal("+P [+L] -P", Shape(editor));
+        Assert.Equal((false, true), (load.CanOpen, load.CanClose));
 
-        editor.Add(FlowFunctions.Charge, isEnd: true);
-        Assert.Equal("+P +C [-C] -P", Shape(editor));
-        Assert.Equal((true, false, true, false), (charge.CanOpen, charge.CanClose, discharge.CanOpen, discharge.CanClose));
+        editor.Add(FlowFunctions.Load, isEnd: true);
+        Assert.Equal("+P +L [-L] -P", Shape(editor));
         Assert.Empty(Problems(editor));
         Assert.True(editor.IsDirty);
     }
@@ -44,7 +42,7 @@ public sealed class StepEditorTests
     public void Lanes_ShowEachPair_AndHighlightTheSelectedOne()
     {
         var editor = Open("+P +L -P +P -L -P");
-        Assert.Equal(["开机", "拉载"], editor.Lanes.Select(item => item.Name));
+        Assert.Equal(["上电", "拉载"], editor.Lanes.Select(item => item.Name));
         Assert.Equal(["S.", "TS", "ET", "ST", "TE", "E."], Lanes(editor));
         editor.Select(editor.Rows[1].Item);
         Assert.Equal([4], editor.Rows.Index().Where(item => item.Item.IsPartner).Select(item => item.Index));
@@ -53,11 +51,11 @@ public sealed class StepEditorTests
         editor.Select(editor.Rows[2].Item);
         Assert.Equal(["x.", "x.", "x.", "..", "..", ".."], Linked(editor));
 
-        editor = Open("R +P (-P R +P)3 -P");
-        Assert.Equal(["开机"], editor.Lanes.Select(item => item.Name));
-        Assert.Equal([".", "S", "T", "E", ".", "S", "E"], Lanes(editor));
-        Assert.Equal(["1", "2", "", "3", "4", "5", "6"], editor.Rows.Select(row => row.Number));
-        Assert.Equal([0, 0, 1, 1, 1, 1, 0], editor.Rows.Select(row => row.Depth));
+        editor = Open("+P (-P +L -L +P)3 -P");
+        Assert.Equal(["上电", "拉载"], editor.Lanes.Select(item => item.Name));
+        Assert.Equal(["S.", "T.", "E.", ".S", ".E", "S.", "E."], Lanes(editor));
+        Assert.Equal(["1", "", "2", "3", "4", "5", "6"], editor.Rows.Select(row => row.Number));
+        Assert.Equal([0, 1, 1, 1, 1, 1, 0], editor.Rows.Select(row => row.Depth));
     }
 
     [Fact]
@@ -126,9 +124,9 @@ public sealed class StepEditorTests
         var editor = Open(new StepPlan([new PlanStep("legacy_fan"), new PlanStep("power"), new PlanStep("power", true)]));
         var steps = editor.Rows.Select(row => (StepEdit)row.Item).ToArray();
         Assert.Equal((true, "legacy_fan"), (steps[0].IsUnknown, steps[0].DisplayName));
-        Assert.Equal((false, "开机"), (steps[1].IsUnknown, steps[1].DisplayName));
+        Assert.Equal((false, "上电"), (steps[1].IsUnknown, steps[1].DisplayName));
         Assert.Equal(["不支持的功能“legacy_fan”"], Problems(editor));
-        Assert.Equal(["开机"], editor.Lanes.Select(item => item.Name));
+        Assert.Equal(["上电"], editor.Lanes.Select(item => item.Name));
         Assert.False(editor.Save());
 
         editor.Select(steps[0]);
@@ -139,7 +137,7 @@ public sealed class StepEditorTests
     [Fact]
     public void Save_WritesKernelCodes_AndChecksRecipeNames()
     {
-        var editor = Open("+P (R)2 -P");
+        var editor = Open("+P (+L -L)2 -P");
         editor.ProductName = " ";
         Assert.False(editor.Save());
         Assert.Equal("产品名称不能为空或纯空白。", editor.Message);
@@ -151,7 +149,7 @@ public sealed class StepEditorTests
         var (first, loop, last) = ((PlanStep)plan.Items[0], (PlanLoop)plan.Items[1], (PlanStep)plan.Items[2]);
         Assert.Equal(("power", false), (first.FunctionCode, first.IsEnd));
         Assert.Equal(("power", true), (last.FunctionCode, last.IsEnd));
-        Assert.Equal((2, "reset"), (loop.Count, ((PlanStep)loop.Items[0]).FunctionCode));
+        Assert.Equal((2, "load"), (loop.Count, ((PlanStep)loop.Items[0]).FunctionCode));
 
         editor = Open();
         editor.Name = "只有名称";
@@ -193,10 +191,9 @@ public sealed class StepEditorTests
                     items.Add(new PlanLoop(shape[position + 1] - '0', inner));
                     position += 2;
                 }
-                else if (ch == 'R') items.Add(new PlanStep("reset"));
                 else
                 {
-                    var code = shape[position++] switch { 'P' => "power", 'L' => "load", 'C' => "charge", _ => "discharge" };
+                    var code = shape[position++] == 'P' ? "power" : "load";
                     items.Add(new PlanStep(code, isEnd: ch == '-'));
                 }
             }
@@ -212,10 +209,7 @@ public sealed class StepEditorTests
         string Write(IItemContainer container) => string.Join(" ", container.Items.Select(item => (item == editor.Marked.FirstOrDefault() ? "[" : "") +
             (item is LoopEdit loop ? $"({Write(loop)}){loop.CountText}" : Token((StepEdit)item)) + (item == editor.Marked.LastOrDefault() ? "]" : "")));
 
-        static string Token(StepEdit step) => step.FunctionCode == "reset" ? "R" : (step.IsEnd ? "-" : "+") + step.FunctionCode switch
-        {
-            "power" => "P", "load" => "L", "charge" => "C", _ => "D"
-        };
+        static string Token(StepEdit step) => (step.IsEnd ? "-" : "+") + (step.FunctionCode == "power" ? "P" : "L");
     }
 
     private static string[] Problems(StepEditorViewModel editor) => [.. editor.Rows.Select(row => row.Problem).Where(text => text.Length > 0)];

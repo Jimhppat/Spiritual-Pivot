@@ -7,6 +7,7 @@ public sealed class FlowBlockOption(FlowFunction function) : EditNode
 {
     public FlowFunction Function { get; } = function;
     public string Code => Function.Code;
+    public string Category => Function.Category;
     public string Name => Function.Name;
     public string PairName => Function.PairName ?? "";
     public bool IsPair => Function.IsPair;
@@ -24,3 +25,6 @@ public sealed class FlowBlockOption(FlowFunction function) : EditNode
         Notify(nameof(CanOpen), nameof(CanClose));
     }
 }
+
+/// <summary>右侧积木栏按模块分类的只读分组。</summary>
+public sealed record FlowBlockGroup(string Category, IReadOnlyList<FlowBlockOption> Blocks);

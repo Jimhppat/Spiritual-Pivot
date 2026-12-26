@@ -2,9 +2,6 @@ using SpiritualPivot.Kernel.Steps;
 
 namespace SpiritualPivot.Desktop.ViewModels.Steps;
 
-/// <summary>点击功能库时的默认插入位置。</summary>
-public enum InsertPlacement { AfterSelected, BeforeSelected, AtStart, AtEnd }
-
 /// <summary>流程中一个精确的插入或移动槽位。</summary>
 public readonly record struct FlowSlot(IItemContainer Container, int Index);
 
@@ -29,15 +26,9 @@ public static class FlowPlanOps
         return false;
     }
 
-    /// <summary>按当前选中项和插入模式计算槽位。</summary>
-    public static FlowSlot ResolveInsertSlot(PlanEdit plan, IReadOnlyList<ItemEdit> marked, InsertPlacement placement) =>
-        placement switch
-        {
-            InsertPlacement.AtStart => new(plan, 0),
-            InsertPlacement.AtEnd => new(plan, plan.Items.Count),
-            InsertPlacement.BeforeSelected => marked is [var first, ..] ? new(first.Parent, IndexOf(first)) : new(plan, 0),
-            _ => marked is [.., var last] ? new(last.Parent, IndexOf(last) + 1) : new(plan, plan.Items.Count)
-        };
+    /// <summary>按当前选中项计算默认插入槽位（选中项之后，无选中时末尾）。</summary>
+    public static FlowSlot ResolveInsertSlot(PlanEdit plan, IReadOnlyList<ItemEdit> marked) =>
+        marked is [.., var last] ? new(last.Parent, IndexOf(last) + 1) : new(plan, plan.Items.Count);
 
     /// <summary>判断连续选中项能否移动到目标槽位。</summary>
     public static bool CanMoveTo(IReadOnlyList<ItemEdit> items, FlowSlot target)

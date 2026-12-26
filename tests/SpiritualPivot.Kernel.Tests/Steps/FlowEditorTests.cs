@@ -4,67 +4,49 @@ using Xunit;
 
 namespace SpiritualPivot.Kernel.Tests.Steps;
 
-/// <summary>流程编辑器位置插入、互斥槽位校验、跨循环移动与拖拽落点测试。</summary>
+/// <summary>流程编辑器精确槽位插入、跨循环移动与拖拽落点测试。</summary>
 public sealed class FlowEditorTests
 {
     [Fact]
     public void InsertAt_PlacesKernelBlocksAtExactContainerAndIndex()
     {
-        var editor = Open("+P (R)2 -P");
-        var loop = (LoopEdit)editor.Plan.Items[1];
+        var editor = Open("(+L -L)2");
+        var loop = (LoopEdit)editor.Plan.Items[0];
 
-        editor.InsertAt(FlowFunctions.Reset, isEnd: false, new(editor.Plan, 0));
-        editor.InsertAt(FlowFunctions.Load, isEnd: false, new(loop, 0));
-        editor.InsertAt(FlowFunctions.Load, isEnd: true, new(loop, loop.Items.Count));
-        editor.InsertAt(FlowFunctions.Reset, isEnd: false, new(editor.Plan, editor.Plan.Items.Count));
+        editor.InsertAt(FlowFunctions.Power, isEnd: false, new(editor.Plan, 0));
+        editor.InsertAt(FlowFunctions.Power, isEnd: true, new(editor.Plan, editor.Plan.Items.Count));
+        editor.InsertAt(FlowFunctions.Power, isEnd: true, new(loop, 0));
+        editor.InsertAt(FlowFunctions.Power, isEnd: false, new(loop, loop.Items.Count));
 
-        Assert.Equal("R +P (+L R -L)2 -P [R]", Shape(editor));
+        Assert.Equal("+P (-P +L -L +P)2 -P", Shape(editor).Replace("[", "").Replace("]", ""));
         Assert.True(editor.IsDirty);
         Assert.True(editor.Check());
     }
 
     [Fact]
-    public void Placement_AndCanInsertAt_RespectPairStateAndMutualExclusion()
+    public void DefaultAdd_AndCanInsertAt_RespectTargetSlotPairState()
     {
-        var editor = Open("+P +C (R)2 -C -P");
-        var power = editor.Blocks.Single(item => item.Code == "power");
-        var discharge = editor.Blocks.Single(item => item.Code == "discharge");
-        var loop = (LoopEdit)editor.Plan.Items[2];
+        var editor = Open("+P (+L -L)2 -P");
+        var loop = (LoopEdit)editor.Plan.Items[1];
 
-        Assert.Equal((InsertPlacement.AfterSelected, false, true), (editor.Placement, power.CanOpen, power.CanClose));
-        editor.PlacementIndex = (int)InsertPlacement.BeforeSelected;
-        Assert.Equal((InsertPlacement.BeforeSelected, true, false), (editor.Placement, power.CanOpen, power.CanClose));
-        editor.Add(FlowFunctions.Reset, isEnd: false);
-        Assert.Equal("[R] +P +C (R)2 -C -P", Shape(editor));
-
-        editor.PlacementIndex = (int)InsertPlacement.AtEnd;
-        Assert.Equal((true, false), (power.CanOpen, power.CanClose));
-        editor.Add(FlowFunctions.Reset, isEnd: false);
-        Assert.Equal("R +P +C (R)2 -C -P [R]", Shape(editor));
-
-        editor.PlacementIndex = (int)InsertPlacement.AtStart;
-        editor.Add(FlowFunctions.Load, isEnd: false);
-        Assert.Equal("[+L] R +P +C (R)2 -C -P R", Shape(editor));
-
-        // 循环入口处：外层已开机且正在充电，不能再开机也不能同时开始放电。
+        // 默认点击插在选中项之后；空流程时插在开头。
+        Assert.Equal(new(editor.Plan, 1), editor.ActiveInsertSlot());
         Assert.False(editor.CanInsertAt(FlowFunctions.Power, isEnd: false, new(loop, 0)));
         Assert.True(editor.CanInsertAt(FlowFunctions.Power, isEnd: true, new(loop, 0)));
-        Assert.False(editor.CanInsertAt(FlowFunctions.Discharge, isEnd: false, new(loop, 0)));
-        Assert.True(editor.CanInsertAt(FlowFunctions.Charge, isEnd: true, new(loop, 0)));
-        Assert.True(editor.CanInsertAt(FlowFunctions.Reset, isEnd: false, new(loop, 0)));
-        Assert.False(editor.CanInsertAt(FlowFunctions.Reset, isEnd: true, new(loop, 0)));
-        Assert.False(editor.CanInsertAt(FlowFunctions.Reset, isEnd: false, new(loop, -1)));
+        Assert.True(editor.CanInsertAt(FlowFunctions.Load, isEnd: false, new(loop, 0)));
+        Assert.False(editor.CanInsertAt(FlowFunctions.Load, isEnd: true, new(loop, 0)));
+        Assert.False(editor.CanInsertAt(FlowFunctions.Load, isEnd: false, new(loop, -1)));
 
-        // 选中循环内步骤后，右侧“开始放电”按钮按互斥规则禁用。
-        editor.PlacementIndex = (int)InsertPlacement.AfterSelected;
-        editor.Select(loop.Items[0]);
-        Assert.False(discharge.CanOpen);
+        var empty = Open(new StepPlan([]));
+        Assert.Equal(new(empty.Plan, 0), empty.ActiveInsertSlot());
+        empty.Add(FlowFunctions.Power, isEnd: false);
+        Assert.Equal("[+P]", Shape(empty));
     }
 
     [Fact]
     public void MoveTo_ReordersWithinSameContainer_AndRejectsNoOp()
     {
-        var editor = Open("+P R -P");
+        var editor = Open("+P +L -L -P");
         var items = editor.Plan.Items.ToArray();
 
         Assert.False(editor.CanMoveTo([items[1]], new(editor.Plan, 1)));
@@ -72,39 +54,39 @@ public sealed class FlowEditorTests
         Assert.False(editor.MoveTo([items[1]], new(editor.Plan, 1)));
 
         Assert.True(editor.MoveTo([items[1]], new(editor.Plan, 0)));
-        Assert.Equal("[R] +P -P", Shape(editor));
+        Assert.Equal("[+L] +P -L -P", Shape(editor));
 
-        Assert.True(editor.MoveTo([items[1]], new(editor.Plan, 3)));
-        Assert.Equal("+P -P [R]", Shape(editor));
+        Assert.True(editor.MoveTo([items[1]], new(editor.Plan, 4)));
+        Assert.Equal("+P -L -P [+L]", Shape(editor));
     }
 
     [Fact]
     public void MoveTo_SupportsCrossLoopMoves_CleansEmptyLoops_AndBlocksSelfNesting()
     {
-        var editor = Open("+P ((R)3)2 -P");
+        var editor = Open("+P ((+L)3)2 -P");
         var outer = (LoopEdit)editor.Plan.Items[1];
         var inner = (LoopEdit)outer.Items[0];
-        var reset = inner.Items[0];
+        var load = inner.Items[0];
 
         Assert.False(editor.CanMoveTo([outer], new(outer, 0)));
         Assert.False(editor.CanMoveTo([outer], new(inner, 0)));
         Assert.False(editor.MoveTo([outer], new(inner, 0)));
 
-        Assert.True(editor.MoveTo([reset], new(editor.Plan, 3)));
-        Assert.Equal("+P -P [R]", Shape(editor));
+        Assert.True(editor.MoveTo([load], new(editor.Plan, 3)));
+        Assert.Equal("+P -P [+L]", Shape(editor));
 
-        editor = Open("+P +L -L (R)2 -P");
+        editor = Open("+P +L -L (+P -P)2 -P");
         var targetLoop = (LoopEdit)editor.Plan.Items[3];
         editor.Select(editor.Plan.Items[1]);
         editor.Select(editor.Plan.Items[2], extend: true);
         Assert.True(editor.MoveTo(editor.Marked, new(targetLoop, 1)));
-        Assert.Equal("+P (R [+L -L])2 -P", Shape(editor));
+        Assert.Equal("+P (+P [+L -L] -P)2 -P", Shape(editor));
     }
 
     [Fact]
     public void ResolveRowDrop_AndClosingLoops_MapNestedTargetsAccurately()
     {
-        var editor = Open("+P (+L (R)3)2 -P");
+        var editor = Open("+P (+L (-L)3)2 -P");
         var outer = (LoopEdit)editor.Plan.Items[1];
         var inner = (LoopEdit)outer.Items[1];
 
@@ -155,10 +137,9 @@ public sealed class FlowEditorTests
                     items.Add(new PlanLoop(shape[position + 1] - '0', inner));
                     position += 2;
                 }
-                else if (ch == 'R') items.Add(new PlanStep("reset"));
                 else
                 {
-                    var code = shape[position++] switch { 'P' => "power", 'L' => "load", 'C' => "charge", _ => "discharge" };
+                    var code = shape[position++] == 'P' ? "power" : "load";
                     items.Add(new PlanStep(code, isEnd: ch == '-'));
                 }
             }
@@ -174,9 +155,6 @@ public sealed class FlowEditorTests
         string Write(IItemContainer container) => string.Join(" ", container.Items.Select(item => (item == editor.Marked.FirstOrDefault() ? "[" : "") +
             (item is LoopEdit loop ? $"({Write(loop)}){loop.CountText}" : Token((StepEdit)item)) + (item == editor.Marked.LastOrDefault() ? "]" : "")));
 
-        static string Token(StepEdit step) => step.FunctionCode == "reset" ? "R" : (step.IsEnd ? "-" : "+") + step.FunctionCode switch
-        {
-            "power" => "P", "load" => "L", "charge" => "C", _ => "D"
-        };
+        static string Token(StepEdit step) => (step.IsEnd ? "-" : "+") + (step.FunctionCode == "power" ? "P" : "L");
     }
 }

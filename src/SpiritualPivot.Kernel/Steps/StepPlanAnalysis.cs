@@ -6,7 +6,7 @@ public sealed record PlanProblem(PlanItem Item, string Message);
 /// <summary>执行到某一项前后，尚未闭合的成对功能码集合。</summary>
 public sealed record PlanMoment(PlanItem Item, int Depth, IReadOnlySet<string> Before, IReadOnlySet<string> After);
 
-/// <summary>对照内核内置功能目录检查编排的成对与互斥规则。</summary>
+/// <summary>对照内核内置功能目录检查编排的成对规则。</summary>
 public sealed class StepPlanAnalysis
 {
     /// <summary>循环最多嵌套层数。</summary>
@@ -74,11 +74,6 @@ public sealed class StepPlanAnalysis
         if (!step.IsEnd)
         {
             if (isOpen) Add(step, $"前一次“{function.Name}”还没有“{function.PairName}”。");
-            else if (function.ExclusiveWith is { } otherCode && _open.ContainsKey(otherCode))
-            {
-                var other = FlowFunctions.Find(otherCode)!;
-                Add(step, $"“{other.Name}”尚未“{other.PairName}”，不能同时“{function.Name}”。");
-            }
             else _open[function.Code] = step;
         }
         else if (!isOpen) Add(step, $"前面没有“{function.Name}”。");

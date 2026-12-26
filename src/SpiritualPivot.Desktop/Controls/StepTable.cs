@@ -16,11 +16,11 @@ namespace SpiritualPivot.Desktop.Controls;
 public sealed class StepTable : UserControl
 {
     private readonly Border _header = new() { Background = BrutalTheme.Ink };
-    private readonly Border _startTerminal, _startDropLine, _endTerminal, _endDropLine;
+    private readonly Border _tailDropLine = StepFlowRowFactory.CreateDropLine(new(12, 4, 12, 4));
     private readonly TextBlock _emptyLabel = new()
     {
         Text = "暂无步骤", FontSize = 16, FontWeight = FontWeight.ExtraBold,
-        HorizontalAlignment = HorizontalAlignment.Center, Margin = new(0, 20)
+        HorizontalAlignment = HorizontalAlignment.Center, Margin = new(0, 28)
     };
     private readonly ListBox _list = new()
     {
@@ -34,18 +34,20 @@ public sealed class StepTable : UserControl
 
     public StepTable()
     {
-        (_startTerminal, _startDropLine) = StepFlowRowFactory.CreateTerminal(isStart: true);
-        (_endTerminal, _endDropLine) = StepFlowRowFactory.CreateTerminal(isStart: false);
         ScrollViewer.SetHorizontalScrollBarVisibility(_list, ScrollBarVisibility.Disabled);
         ScrollViewer.SetVerticalScrollBarVisibility(_list, ScrollBarVisibility.Disabled);
 
-        var flowSurface = new StackPanel { Background = Brushes.Transparent, Children = { _startTerminal, _emptyLabel, _list, _endTerminal } };
-        DragDrop.SetAllowDrop(flowSurface, true);
-        flowSurface.AddHandler(DragDrop.DragOverEvent, OnFlowDragOver);
-        flowSurface.AddHandler(DragDrop.DragLeaveEvent, OnFlowDragLeave);
-        flowSurface.AddHandler(DragDrop.DropEvent, OnFlowDrop);
+        var flowSurface = new StackPanel { Background = Brushes.Transparent, Margin = new(0, 6, 0, 12), Children = { _emptyLabel, _list, _tailDropLine } };
+        var vertical = new ScrollViewer
+        {
+            Background = Brushes.Transparent, Content = flowSurface,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto
+        };
+        DragDrop.SetAllowDrop(vertical, true);
+        vertical.AddHandler(DragDrop.DragOverEvent, OnFlowDragOver);
+        vertical.AddHandler(DragDrop.DragLeaveEvent, OnFlowDragLeave);
+        vertical.AddHandler(DragDrop.DropEvent, OnFlowDrop);
 
-        var vertical = new ScrollViewer { Content = flowSurface, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
         var body = new Grid { RowDefinitions = new("Auto,*") };
         Grid.SetIsSharedSizeScope(body, true);
         Grid.SetRow(vertical, 1);
@@ -178,9 +180,7 @@ public sealed class StepTable : UserControl
         var visual = e.Source as Visual;
         if (visual?.FindAncestorOfType<ListBoxItem>(includeSelf: true) is { DataContext: StepRow row } item)
             return ResolveRowIndicator(e, item, row, visual);
-        if (visual is not null && (ReferenceEquals(visual, _startTerminal) || _startTerminal.IsVisualAncestorOf(visual)))
-            return (new(new(_editor!.Plan, 0), null, DropZone.Before), _startDropLine);
-        return (new(new(_editor!.Plan, _editor.Plan.Items.Count), null, DropZone.After), _endDropLine);
+        return (new(new(_editor!.Plan, _editor.Plan.Items.Count), null, DropZone.After), _tailDropLine);
     }
 
     private static (FlowDropTarget Target, Border Indicator)? ResolveRowIndicator(DragEventArgs e, ListBoxItem item, StepRow row, Visual source)

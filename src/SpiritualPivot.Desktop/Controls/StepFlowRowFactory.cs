@@ -51,33 +51,6 @@ internal static class StepFlowRowFactory
         return grid;
     }
 
-    /// <summary>创建流程起点或终点硬框块及配套落点线。</summary>
-    public static (Border Root, Border DropLine) CreateTerminal(bool isStart)
-    {
-        var icon = new MaterialIcon
-        {
-            Kind = isStart ? MaterialIconKind.Play : MaterialIconKind.Stop,
-            Width = 14, Height = 14, VerticalAlignment = VerticalAlignment.Center,
-            Foreground = isStart ? BrutalTheme.Acid : BrutalTheme.Ink
-        };
-        var label = new TextBlock
-        {
-            Text = isStart ? "开始" : "结束", FontWeight = FontWeight.ExtraBold, FontSize = 13,
-            VerticalAlignment = VerticalAlignment.Center, Foreground = isStart ? BrutalTheme.White : BrutalTheme.Ink
-        };
-        var badge = new Border
-        {
-            BorderBrush = BrutalTheme.Ink, BorderThickness = new(2), Padding = new(12, 4), HorizontalAlignment = HorizontalAlignment.Left,
-            Background = isStart ? BrutalTheme.Ink : BrutalTheme.Deck, BoxShadow = BoxShadows.Parse("2 2 0 0 #0D0D0D"),
-            Child = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { icon, label } }
-        };
-        var drop = CreateDropLine(new(12, isStart ? 6 : 0, 12, isStart ? 0 : 6));
-        var stack = new StackPanel { Margin = new(12, isStart ? 10 : 4, 12, isStart ? 4 : 10) };
-        if (isStart) stack.Children.AddRange([badge, CreateStub(), drop]);
-        else stack.Children.AddRange([drop, CreateStub(), badge]);
-        return (new Border { Background = Brushes.Transparent, Child = stack }, drop);
-    }
-
     public static Border CreateRow(StepRow row)
     {
         var grid = CreateGrid(row.Cells.Count);
@@ -217,11 +190,8 @@ internal static class StepFlowRowFactory
     private static MaterialIcon CreateHandle() =>
         new() { Kind = MaterialIconKind.DragVertical, Width = 16, Height = 16, Foreground = BrutalTheme.Ink, VerticalAlignment = VerticalAlignment.Center };
 
-    private static Border CreateDropLine(Thickness margin) =>
+    internal static Border CreateDropLine(Thickness margin) =>
         new() { Height = 3, Background = BrutalTheme.Signal, Margin = margin, IsVisible = false, IsHitTestVisible = false };
-
-    private static Rectangle CreateStub() =>
-        new() { Width = 2, Height = 10, Fill = BrutalTheme.Ink, HorizontalAlignment = HorizontalAlignment.Left, Margin = new(12, 0, 0, 0) };
 
     private static TextBlock CreateTitle(string text) =>
         new() { Text = text, Foreground = BrutalTheme.White, FontWeight = FontWeight.Bold, FontSize = 13, Margin = new(12, 7) };

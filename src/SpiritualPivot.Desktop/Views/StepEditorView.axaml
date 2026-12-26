@@ -50,6 +50,11 @@
                      c|StepTable ListBoxItem:pointerover /template/ ContentPresenter#PART_ContentPresenter">
       <Setter Property="Background" Value="Transparent" />
     </Style>
+    <Style Selector="Border.categoryHeader">
+      <Setter Property="Background" Value="{StaticResource InkBrush}" />
+      <Setter Property="Padding" Value="10,4" />
+      <Setter Property="HorizontalAlignment" Value="Left" />
+    </Style>
     <Style Selector="Button.half">
       <Setter Property="Height" Value="34" />
       <Setter Property="Padding" Value="12,0" />
@@ -100,12 +105,6 @@
       <Setter Property="FontWeight" Value="Bold" />
       <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
-    <Style Selector="ComboBox">
-      <Setter Property="HorizontalAlignment" Value="Stretch" />
-      <Setter Property="CornerRadius" Value="0" />
-      <Setter Property="BorderBrush" Value="{StaticResource InkBrush}" />
-      <Setter Property="BorderThickness" Value="2" />
-    </Style>
     <Style Selector="TextBox.number">
       <Setter Property="MinWidth" Value="0" />
       <Setter Property="FontFamily" Value="Consolas" />
@@ -144,35 +143,42 @@
       </Grid>
     </Border>
 
-    <Grid Grid.Row="1" ColumnDefinitions="*,360">
+    <Grid Grid.Row="1" ColumnDefinitions="*,340">
       <Panel Background="{StaticResource WorkspaceBrush}">
         <c:StepTable />
       </Panel>
       <Border Grid.Column="1" Background="{StaticResource DeckBrush}" BorderBrush="{StaticResource InkBrush}" BorderThickness="2.5,0,0,0">
         <ScrollViewer HorizontalScrollBarVisibility="Disabled">
-          <StackPanel Margin="16,12" Spacing="12">
-            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
-              <TextBlock Classes="field" Text="插入位置" />
-              <ComboBox Grid.Column="1" ItemsSource="{Binding PlacementOptions}" SelectedIndex="{Binding PlacementIndex, Mode=TwoWay}"
-                        AutomationProperties.Name="插入位置" />
-            </Grid>
-            <ItemsControl x:Name="BlockPalette" ItemsSource="{Binding Blocks}" AutomationProperties.Name="内置功能积木">
-              <ItemsControl.ItemsPanel>
-                <ItemsPanelTemplate><StackPanel Spacing="10" /></ItemsPanelTemplate>
-              </ItemsControl.ItemsPanel>
-              <ItemsControl.ItemTemplate>
-                <DataTemplate DataType="vm:FlowBlockOption">
-                  <StackPanel Orientation="Horizontal">
-                    <Button Classes="half" Classes.first="{Binding IsPair}" Classes.single="{Binding !IsPair}"
-                            Content="{Binding Name}" IsEnabled="{Binding CanOpen}" Click="OnAddFirstClick" />
-                    <Rectangle Classes="bond" IsVisible="{Binding IsPair}" />
-                    <Button Classes="half second" Content="{Binding PairName}" IsVisible="{Binding IsPair}"
-                            IsEnabled="{Binding CanClose}" Click="OnAddSecondClick" />
-                  </StackPanel>
-                </DataTemplate>
-              </ItemsControl.ItemTemplate>
-            </ItemsControl>
-          </StackPanel>
+          <ItemsControl x:Name="BlockPalette" Margin="16,14" ItemsSource="{Binding BlockGroups}" AutomationProperties.Name="内置功能积木">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate><StackPanel Spacing="16" /></ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate DataType="vm:FlowBlockGroup">
+                <StackPanel Spacing="10">
+                  <Border Classes="categoryHeader">
+                    <TextBlock Text="{Binding Category}" Foreground="{StaticResource SurfaceBrush}" FontWeight="ExtraBold" FontSize="13" />
+                  </Border>
+                  <ItemsControl ItemsSource="{Binding Blocks}">
+                    <ItemsControl.ItemsPanel>
+                      <ItemsPanelTemplate><StackPanel Spacing="10" /></ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate DataType="vm:FlowBlockOption">
+                        <StackPanel Orientation="Horizontal">
+                          <Button Classes="half" Classes.first="{Binding IsPair}" Classes.single="{Binding !IsPair}"
+                                  Content="{Binding Name}" IsEnabled="{Binding CanOpen}" Click="OnAddFirstClick" />
+                          <Rectangle Classes="bond" IsVisible="{Binding IsPair}" />
+                          <Button Classes="half second" Content="{Binding PairName}" IsVisible="{Binding IsPair}"
+                                  IsEnabled="{Binding CanClose}" Click="OnAddSecondClick" />
+                        </StackPanel>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </StackPanel>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
         </ScrollViewer>
       </Border>
     </Grid>

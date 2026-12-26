@@ -19,6 +19,7 @@ public sealed class StepEditorViewModel : EditNode
         (Document, _save) = (document, save);
         (Name, ProductName) = (document.Recipe.Name, document.Recipe.ProductName);
         Blocks = [.. FlowFunctions.All.Select(function => new FlowBlockOption(function))];
+        BlockGroups = [.. Blocks.GroupBy(item => item.Category).Select(group => new FlowBlockGroup(group.Key, [.. group]))];
         Plan = PlanEdit.Read(document.Recipe.Plan);
         Plan.StructureChanged += () => { RebuildRows(); MarkDirty(); };
         Plan.Edited += () => { Analyse(); MarkDirty(); };
@@ -30,6 +31,7 @@ public sealed class StepEditorViewModel : EditNode
     public RecipeDocument Document { get; private set; }
     public PlanEdit Plan { get; }
     public IReadOnlyList<FlowBlockOption> Blocks { get; }
+    public IReadOnlyList<FlowBlockGroup> BlockGroups { get; }
     public bool IsDirty { get; private set; }
     public IReadOnlyList<StepRow> Rows { get; private set; } = [];
     public bool HasRows => Rows.Count > 0;
@@ -47,20 +49,6 @@ public sealed class StepEditorViewModel : EditNode
     public bool CanMoveUp => HasMarked && FlowPlanOps.IndexOf(Marked[0]) > 0;
     public bool CanMoveDown => HasMarked && FlowPlanOps.IndexOf(Marked[^1]) < Marked[^1].Parent.Items.Count - 1;
     public bool CanFillPairs => _analysis.Unfinished.Count > 0;
-    public IReadOnlyList<string> PlacementOptions { get; } = ["选中后", "选中前", "开头", "末尾"];
-    public InsertPlacement Placement { get; private set; } = InsertPlacement.AfterSelected;
-
-    public int PlacementIndex
-    {
-        get => (int)Placement;
-        set
-        {
-            if (value < 0 || value >= PlacementOptions.Count || value == (int)Placement) return;
-            Placement = (InsertPlacement)value;
-            Notify(nameof(Placement), nameof(PlacementIndex));
-            ShowInsertable();
-        }
-    }
 
     public string? Name
     {
@@ -97,8 +85,8 @@ public sealed class StepEditorViewModel : EditNode
         ShowSelection();
     }
 
-    /// <summary>当前点击积木栏时的目标槽位。</summary>
-    public FlowSlot ActiveInsertSlot() => FlowPlanOps.ResolveInsertSlot(Plan, Marked, Placement);
+    /// <summary>当前点击积木栏时的默认插入槽位。</summary>
+    public FlowSlot ActiveInsertSlot() => FlowPlanOps.ResolveInsertSlot(Plan, Marked);
 
     /// <summary>判断指定功能能否放到目标槽位。</summary>
     public bool CanInsertAt(FlowFunction function, bool isEnd, FlowSlot slot) =>

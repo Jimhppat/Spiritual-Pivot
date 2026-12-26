@@ -35,7 +35,7 @@ flowchart LR
 
 - **`BurnInRecipe`（`SpiritualPivot.Kernel.Recipes`）**：
   - 包含 `Name`（配方名称）、`ProductName`（产品名称）和 `Plan`（步骤编排，没有编辑时为空）。
-  - `Plan` 的顺序、成对与互斥规则对照内核内置功能目录检查，见 [steps.md](steps.md#3-内核校验规则)；内核模型本身不拦。
+  - `Plan` 的顺序与成对规则对照内核内置功能目录检查，见 [steps.md](steps.md#3-内核校验规则)；内核模型本身不拦。
   - 自动去除首尾空白；禁止空串、纯空白、换行或控制字符，单字段最长 `128` 个字符。
   - 允许包含 `/`、`:` 等业务常用符号（如 `12V/2.5A 常温老化`），不与磁盘文件名限制耦合。
   - 零 IO、零序列化依赖，文件路径等存储元数据仅保存在 `Application` 层的 `RecipeDocument(FilePath, Recipe, UpdatedAt)` 中。
@@ -57,7 +57,6 @@ flowchart LR
       "repeat": 5,
       "items": [
         { "function": "load" },
-        { "function": "reset" },
         { "function": "load", "end": true }
       ]
     },
@@ -67,7 +66,7 @@ flowchart LR
 ```
 
 - 有 `repeat` 的是循环，其余是步骤。
-- `function` 是[内核内置功能目录](steps.md#2-内核内置功能目录)中的稳定功能码（如 `power`、`load`、`charge`）。成对功能的后一半加 `"end": true`，不写表示前一半或单步功能。
+- `function` 是[内核内置功能目录](steps.md#2-内核内置功能目录)中的稳定功能码（`power`、`load`）。成对功能的后一半加 `"end": true`，不写表示前一半。
 - 步骤字段严格限定为 `function` 与可选 `end`，拒绝未知字段与空/控制字符功能码。
 
 ### 读写与兼容规则

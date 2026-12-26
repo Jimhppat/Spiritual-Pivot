@@ -1,7 +1,7 @@
 namespace SpiritualPivot.Kernel.Steps;
 
-/// <summary>内核内置流程功能定义，成对功能含前后两个名称。</summary>
-public sealed record FlowFunction(string Code, string Name, string? PairName = null, string? ExclusiveWith = null)
+/// <summary>内核内置流程功能定义，按模块分类管理。</summary>
+public sealed record FlowFunction(string Code, string Category, string Name, string? PairName = null)
 {
     public bool IsPair => PairName is not null;
 
@@ -12,16 +12,10 @@ public sealed record FlowFunction(string Code, string Name, string? PairName = n
 /// <summary>内核持有的只读内置功能目录。</summary>
 public static class FlowFunctions
 {
-    public static FlowFunction Power { get; } = new("power", "开机", "关机");
-    public static FlowFunction DcSupply { get; } = new("dc_supply", "直流供电", "断开供电");
-    public static FlowFunction Load { get; } = new("load", "拉载", "卸载");
-    public static FlowFunction Charge { get; } = new("charge", "开始充电", "停止充电", ExclusiveWith: "discharge");
-    public static FlowFunction Discharge { get; } = new("discharge", "开始放电", "停止放电", ExclusiveWith: "charge");
-    public static FlowFunction Reset { get; } = new("reset", "复位");
-    public static FlowFunction ZoneTemperature { get; } = new("zone_temperature", "温区设定");
+    public static FlowFunction Power { get; } = new("power", "电源", "上电", "下电");
+    public static FlowFunction Load { get; } = new("load", "电子负载", "拉载", "卸载");
 
-    public static IReadOnlyList<FlowFunction> All { get; } =
-        [Power, DcSupply, Load, Charge, Discharge, Reset, ZoneTemperature];
+    public static IReadOnlyList<FlowFunction> All { get; } = [Power, Load];
 
     private static readonly Dictionary<string, FlowFunction> ByCode =
         All.ToDictionary(item => item.Code, StringComparer.Ordinal);
@@ -35,7 +29,6 @@ public static class FlowFunctions
     {
         if (!function.IsPair) return !isEnd;
         var isOpen = openCodes.Contains(function.Code);
-        if (isEnd) return isOpen;
-        return !isOpen && (function.ExclusiveWith is null || !openCodes.Contains(function.ExclusiveWith));
+        return isEnd ? isOpen : !isOpen;
     }
 }

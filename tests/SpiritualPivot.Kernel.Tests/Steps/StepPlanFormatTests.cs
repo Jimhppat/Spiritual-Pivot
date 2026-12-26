@@ -14,7 +14,7 @@ public sealed class StepPlanFormatTests : IDisposable
           "productName": "B",
           "steps": [
             {"function":"power"},
-            {"repeat":3,"items":[{"function":"load"},{"function":"reset"},{"function":"load","end":true}]},
+            {"repeat":3,"items":[{"function":"load"},{"function":"load","end":true}]},
             {"function":"power","end":true}
           ]
         }
@@ -52,10 +52,10 @@ public sealed class StepPlanFormatTests : IDisposable
     [Fact]
     public void UnknownCodeAndWrongOrder_StillOpen_AndAreReportedByKernel()
     {
-        var edited = Good.Replace(",\"end\":true", "").Replace("\"repeat\":3", "\"repeat\":0").Replace("\"reset\"", "\"legacy_fan\"");
+        var edited = Good.Replace(",\"end\":true", "").Replace("\"repeat\":3", "\"repeat\":0").Replace("{\"function\":\"load\"}", "{\"function\":\"legacy_fan\"}");
         var plan = Load(edited).Plan!;
         Assert.Equal(
-            ["循环次数应为正整数。", "不支持的功能“legacy_fan”。", "前一次“拉载”还没有“卸载”。", "前一次“开机”还没有“关机”。", "缺少“关机”。", "缺少“卸载”。"],
+            ["循环次数应为正整数。", "不支持的功能“legacy_fan”。", "不支持的功能“legacy_fan”。", "前一次“上电”还没有“下电”。", "缺少“下电”。"],
             StepPlanAnalysis.Run(plan).Problems.Select(item => item.Message));
     }
 
@@ -64,7 +64,7 @@ public sealed class StepPlanFormatTests : IDisposable
     [InlineData("\"function\":\"power\"", "\"function\":\"   \"", "不能为空或包含控制字符")]
     [InlineData("\"function\":\"power\"", "\"function\":\"bad\\ncode\"", "不能为空或包含控制字符")]
     [InlineData("\"function\":\"power\"", "\"function\":123", "必须为字符串")]
-    [InlineData("\"function\":\"power\"", "\"function\":\"power\",\"name\":\"开机\"", "步骤包含未知字段“name”")]
+    [InlineData("\"function\":\"power\"", "\"function\":\"power\",\"name\":\"上电\"", "步骤包含未知字段“name”")]
     [InlineData("\"end\":true", "\"end\":1", "必须为 true 或 false")]
     [InlineData("\"end\":true", "\"end\":true,\"seconds\":5", "步骤包含未知字段“seconds”")]
     [InlineData("\"repeat\":3", "\"repeat\":1.5", "必须为整数")]
