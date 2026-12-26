@@ -13,10 +13,13 @@ public sealed class BusCommunicationService : IBusCommunicationService
     private readonly BusLatencyMonitor? _latency;
     private readonly Lock _gate = new();
     private readonly Dictionary<Guid, BusSnapshot> _notified = [];
+    private readonly Queue<CommunicationSnapshot> _notifications = [];
     private BusDefinition[] _buses;
     private CancellationTokenSource? _connectCts;
     private Task<CommunicationBatchResult>? _connectingTask;
     private Task<CommunicationBatchResult>? _disconnectingTask;
+    private Task _publisher = Task.CompletedTask;
+    private bool _publishing;
     private bool _disposed;
 
     /// <summary>传入 ping 时，对已打开的总线持续测延迟。</summary>
@@ -53,24 +56,23 @@ public sealed class BusCommunicationService : IBusCommunicationService
 
     public CommunicationSnapshot GetSnapshot()
     {
-        BusDefinition[] buses;
-        lock (_gate) buses = _buses;
-
-        var statuses = new BusStatus[buses.Length];
-        for (var i = 0; i < buses.Length; i++)
+        lock (_gate)
         {
-            var bus = buses[i];
-            statuses[i] = ToStatus(bus, _manager.GetSnapshot(bus.Id));
-        }
+            var statuses = new BusStatus[_buses.Length];
+            for (var i = 0; i < _buses.Length; i++)
+            {
+                var bus = _buses[i];
+                statuses[i] = ToStatus(bus, _manager.GetSnapshot(bus.Id));
+            }
 
-        return new CommunicationSnapshot(ComputeOverallState(statuses), Array.AsReadOnly(statuses));
+            return new CommunicationSnapshot(ComputeOverallState(statuses), Array.AsReadOnly(statuses));
+        }
     }
 
     public void ReloadBuses(IEnumerable<BusDefinition> definitions, IEnumerable<DeviceDefinition>? devices = null)
     {
         ArgumentNullException.ThrowIfNull(definitions);
         var next = definitions.ToArray();
-        CommunicationSnapshot snapshot;
         lock (_gate)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
@@ -81,10 +83,8 @@ public sealed class BusCommunicationService : IBusCommunicationService
                 _notified.Remove(removed);
             foreach (var bus in next) _notified[bus.Id] = _manager.GetSnapshot(bus.Id);
             if (devices is not null) _latency?.SetDevices(devices);
-            snapshot = BuildSnapshotFromNotifiedLocked();
+            EnqueuePublishLocked(BuildSnapshotFromNotifiedLocked());
         }
-
-        Publish(snapshot);
     }
 
     public Task<T> RunExclusiveAsync<T>(
@@ -143,12 +143,14 @@ public sealed class BusCommunicationService : IBusCommunicationService
     public async ValueTask DisposeAsync()
     {
         Task? pendingConnect;
+        Task? pendingDisconnect;
         lock (_gate)
         {
             if (_disposed) return;
             _disposed = true;
             _connectCts?.Cancel();
             pendingConnect = _connectingTask;
+            pendingDisconnect = _disconnectingTask;
         }
 
         try { await _manager.DisposeAsync().ConfigureAwait(false); }
@@ -162,7 +164,12 @@ public sealed class BusCommunicationService : IBusCommunicationService
         _manager.StateChanged -= OnBusStateChanged;
         if (pendingConnect is not null)
             await pendingConnect.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        if (pendingDisconnect is not null)
+            await pendingDisconnect.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         if (_latency is not null) await _latency.WaitForExitAsync().ConfigureAwait(false);
+        Task publisher;
+        lock (_gate) publisher = _publisher;
+        await publisher.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
     }
 
     private async Task<CommunicationBatchResult> StartConnectAllAsync(
@@ -254,23 +261,47 @@ public sealed class BusCommunicationService : IBusCommunicationService
 
     private void OnBusStateChanged(BusSnapshot changed)
     {
-        CommunicationSnapshot snapshot;
         lock (_gate)
         {
             if (!_notified.ContainsKey(changed.BusId)) return;
             _notified[changed.BusId] = changed;
             if (changed.State == BusState.Connected) _latency?.TryStart(changed.BusId);
-            snapshot = BuildSnapshotFromNotifiedLocked();
+            EnqueuePublishLocked(BuildSnapshotFromNotifiedLocked());
         }
-
-        Publish(snapshot);
     }
 
     private void PublishLatest()
     {
-        CommunicationSnapshot snapshot;
-        lock (_gate) snapshot = BuildSnapshotFromNotifiedLocked();
-        Publish(snapshot);
+        lock (_gate) EnqueuePublishLocked(BuildSnapshotFromNotifiedLocked());
+    }
+
+    private void EnqueuePublishLocked(CommunicationSnapshot snapshot)
+    {
+        if (StateChanged is null) return;
+        _notifications.Enqueue(snapshot);
+        if (_publishing) return;
+        _publishing = true;
+        _publisher = Task.Run(PublishLoop);
+    }
+
+    private void PublishLoop()
+    {
+        while (true)
+        {
+            CommunicationSnapshot next;
+            lock (_gate)
+            {
+                if (_notifications.Count == 0) { _publishing = false; return; }
+                next = _notifications.Dequeue();
+            }
+
+            if (StateChanged is not { } handlers) continue;
+            foreach (var handler in Delegate.EnumerateInvocationList(handlers))
+            {
+                try { handler(next); }
+                catch (Exception ex) { Trace.TraceError("[SpiritualPivot] 通讯聚合状态通知失败：{0}", ex); }
+            }
+        }
     }
 
     private CommunicationSnapshot BuildSnapshotFromNotifiedLocked()
@@ -283,16 +314,6 @@ public sealed class BusCommunicationService : IBusCommunicationService
         }
 
         return new CommunicationSnapshot(ComputeOverallState(statuses), Array.AsReadOnly(statuses));
-    }
-
-    private void Publish(CommunicationSnapshot snapshot)
-    {
-        if (StateChanged is not { } handlers) return;
-        foreach (var handler in Delegate.EnumerateInvocationList(handlers))
-        {
-            try { handler(snapshot); }
-            catch (Exception ex) { Trace.TraceError("[SpiritualPivot] 通讯聚合状态通知失败：{0}", ex); }
-        }
     }
 
     private BusStatus ToStatus(BusDefinition bus, BusSnapshot snap) => new(

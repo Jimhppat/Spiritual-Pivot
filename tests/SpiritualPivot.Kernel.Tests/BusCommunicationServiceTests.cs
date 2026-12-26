@@ -37,9 +37,17 @@ public sealed class BusCommunicationServiceTests
         var bus1 = Serial("串口总线1", "COM3");
         var bus2 = Serial("串口总线2", "COM4");
         var observed = new ConcurrentQueue<CommunicationState>();
+        var reachedConnected = false;
+        var disconnectedNotified = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
         await using var service = new BusCommunicationService(factory, [bus1, bus2]);
-        service.StateChanged += snap => observed.Enqueue(snap.State);
+        service.StateChanged += snap =>
+        {
+            observed.Enqueue(snap.State);
+            if (snap.State == CommunicationState.Connected) Volatile.Write(ref reachedConnected, true);
+            else if (Volatile.Read(ref reachedConnected) && snap.State == CommunicationState.Disconnected)
+                disconnectedNotified.TrySetResult();
+        };
 
         Assert.Equal(CommunicationState.Disconnected, service.GetSnapshot().State);
         Assert.True(service.GetSnapshot().CanConnect);
@@ -62,6 +70,7 @@ public sealed class BusCommunicationServiceTests
         Assert.True(disconnected.AllSucceeded);
         Assert.Equal(CommunicationState.Disconnected, service.GetSnapshot().State);
         Assert.Equal(0, service.GetSnapshot().ConnectedCount);
+        await disconnectedNotified.Task.WaitAsync(TimeSpan.FromSeconds(2));
         Assert.Contains(CommunicationState.Connecting, observed);
         Assert.Contains(CommunicationState.Connected, observed);
         Assert.Contains(CommunicationState.Disconnected, observed);
@@ -243,6 +252,91 @@ public sealed class BusCommunicationServiceTests
         var closed = await service.DisconnectAllAsync();
         Assert.True(closed.AllSucceeded);
         Assert.Equal(CommunicationState.Disconnected, service.GetSnapshot().State);
+    }
+
+    [Fact]
+    public async Task GetSnapshot_ConcurrentWithReloadBusesRemoval_NeverThrowsKeyNotFound()
+    {
+        var factory = new FakeFactory();
+        var bus1 = Serial("串口总线1", "COM3");
+        var bus2 = Serial("串口总线2", "COM4");
+        await using var service = new BusCommunicationService(factory, [bus1, bus2]);
+
+        using var done = new CancellationTokenSource();
+        var reader = Task.Run(() =>
+        {
+            while (!done.IsCancellationRequested)
+            {
+                var snap = service.GetSnapshot();
+                Assert.InRange(snap.TotalCount, 1, 2);
+            }
+        });
+
+        for (var i = 0; i < 200; i++)
+        {
+            service.ReloadBuses([bus1]);
+            service.ReloadBuses([bus1, bus2]);
+        }
+
+        done.Cancel();
+        await reader.WaitAsync(TimeSpan.FromSeconds(2));
+    }
+
+    [Fact]
+    public async Task DisposeAsync_AwaitsInFlightDisconnectAll()
+    {
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var factory = new FakeFactory { OnOpen = (_, _) => ValueTask.FromResult(new TransportOpenResult(new FakePipe { Release = release.Task })) };
+        var bus = Serial("慢释放总线", "COM3");
+        var service = new BusCommunicationService(factory, [bus]);
+
+        Assert.True((await service.ConnectAllAsync()).AllSucceeded);
+        var disconnecting = service.DisconnectAllAsync();
+        await Task.Delay(30);
+        var disposing = service.DisposeAsync().AsTask();
+        await Task.Delay(30);
+        Assert.False(disposing.IsCompleted);
+
+        release.SetResult();
+        var result = await disconnecting.WaitAsync(TimeSpan.FromSeconds(2));
+        await disposing.WaitAsync(TimeSpan.FromSeconds(2));
+        Assert.True(result.AllSucceeded);
+        Assert.Equal(CommunicationState.Disconnected, service.GetSnapshot().State);
+    }
+
+    [Fact]
+    public async Task StateChanged_SerializesConcurrentPublications_WithoutReentrancy()
+    {
+        var factory = new FakeFactory();
+        var bus1 = Serial("串口总线1", "COM3");
+        var bus2 = Serial("串口总线2", "COM4");
+        var service = new BusCommunicationService(factory, [bus1, bus2]);
+
+        var active = 0;
+        var maxConcurrent = 0;
+        var lastState = CommunicationState.NoBuses;
+        service.StateChanged += snap =>
+        {
+            var now = Interlocked.Increment(ref active);
+            int prev;
+            while (now > (prev = Volatile.Read(ref maxConcurrent)))
+                Interlocked.CompareExchange(ref maxConcurrent, now, prev);
+            Thread.SpinWait(5000);
+            lastState = snap.State;
+            Interlocked.Decrement(ref active);
+        };
+
+        var reloader = Task.Run(() =>
+        {
+            for (var i = 0; i < 30; i++) service.ReloadBuses([bus1, bus2]);
+        });
+        await service.ConnectAllAsync();
+        await reloader;
+        await service.DisconnectAllAsync();
+        await service.DisposeAsync();
+
+        Assert.Equal(1, maxConcurrent);
+        Assert.Equal(CommunicationState.Disconnected, lastState);
     }
 
     private sealed class FakeFactory : ITransportFactory

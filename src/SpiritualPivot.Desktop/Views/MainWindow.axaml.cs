@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
@@ -58,53 +59,67 @@ public partial class MainWindow : Window
         var flowDir = FlowDirectoryOf(_settings.RecipeDirectory);
         _recipes = new RecipePageViewModel(new BurnInRecipeStore(), flowStore, _settings.RecipeDirectory, flowDir);
         _flows = new FlowsPageViewModel(flowStore, flowDir, _recipes.RecipesReferencingFlow);
-        _connections.ServiceChanged += _power.Attach;
-        PowerPanel.DataContext = _power;
         _run = new RunModeSwitch(_topology, _connections);
         _console = new ConsolePageViewModel(_run, _connections);
-        ResetButton.DataContext = _reset = new ResetViewModel(_run, _connections);
-        _reset.Failed += ProjectError.ShowLogged;
-        _connections.BeforeDisconnectAsync = _reset.WhenIdleAsync;
+        _reset = new ResetViewModel(_run, _connections);
         _pages = new MainPages(
             _monitor, _partitions, _parameters, _channelMap,
             _connections, _points, _flows, _recipes, _scan, _console, _log,
             ShowTopology, ShowPartitions, ShowConnections, ShowPoints, () => Topology.TrySaveAsync(this));
+
+        WireControls();
+        WireTopologyEvents();
+    }
+
+    private void WireControls()
+    {
+        _connections.ServiceChanged += _power.Attach;
+        PowerPanel.DataContext = _power;
+        ResetButton.DataContext = _reset;
+        _reset.Failed += ProjectError.ShowLogged;
+        _connections.BeforeDisconnectAsync = _reset.WhenIdleAsync;
 
         ModeSlider.Items = ["实机", "仿真"];
         ModeSlider.SelectedIndex = 0;
         ModeSlider.PropertyChanged += OnModeSliderChanged;
         Topology.DataContext = _topology;
         DataContext = _topology;
-
         if (_auth is not null) _auth.CurrentUserChanged += OnCurrentUserChanged;
 
         ShowTopology();
         Opened += OnOpened;
+    }
 
-        _topology.ProjectSaved += () =>
-        {
-            if (_topology.Project is { } saved)
-            {
-                var tree = saved.SnapshotTree();
-                AppBlackBox.Recorder.Record(BlackBoxCategory.Project, BlackBoxSeverity.Info, "Project.Saved",
-                    $"保存项目“{tree.Root.Name}”（节点 {tree.NodeCount}，通道 {saved.GetChannels().Count}，总线 {saved.GetBuses().Count}）",
-                    tree.Root.Id, tree.Root.Name);
-            }
+    private void WireTopologyEvents()
+    {
+        _topology.ProjectSaved += OnProjectSaved;
+        _topology.PropertyChanged += OnTopologyPropertyChanged;
+    }
 
-            SyncRuntime();
-        };
-        _topology.PropertyChanged += (_, e) =>
+    private void OnProjectSaved()
+    {
+        if (_topology.Project is { } saved)
         {
-            if (e.PropertyName != nameof(TopologyPageViewModel.Roots)) return;
-            var project = _topology.Project as TopologyProject;
-            AppBlackBox.SetContext(project?.Root.Id, _run.IsSimulating);
-            if (project is not null)
-                AppBlackBox.Recorder.Record(BlackBoxCategory.Project, BlackBoxSeverity.Info, "Project.Opened",
-                    $"打开项目“{project.Root.Name}”", project.Root.Id, project.Root.Name);
-            _scan.Attach(project, null);
-            _monitor.Attach(_topology.Project);
-            SyncRuntime();
-        };
+            var tree = saved.SnapshotTree();
+            AppBlackBox.Recorder.Record(BlackBoxCategory.Project, BlackBoxSeverity.Info, "Project.Saved",
+                $"保存项目“{tree.Root.Name}”（节点 {tree.NodeCount}，通道 {saved.GetChannels().Count}，总线 {saved.GetBuses().Count}）",
+                tree.Root.Id, tree.Root.Name);
+        }
+
+        SyncRuntime();
+    }
+
+    private void OnTopologyPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName != nameof(TopologyPageViewModel.Roots)) return;
+        var project = _topology.Project as TopologyProject;
+        AppBlackBox.SetContext(project?.Root.Id, _run.IsSimulating);
+        if (project is not null)
+            AppBlackBox.Recorder.Record(BlackBoxCategory.Project, BlackBoxSeverity.Info, "Project.Opened",
+                $"打开项目“{project.Root.Name}”", project.Root.Id, project.Root.Name);
+        _scan.Attach(project, null);
+        _monitor.Attach(_topology.Project);
+        SyncRuntime();
     }
 
     private void OnCurrentUserChanged(UserAccount? user)

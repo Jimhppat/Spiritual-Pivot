@@ -43,21 +43,6 @@ public partial class RecipeParamEditorView : UserControl
     private void OnClearOrphansClick(object? sender, RoutedEventArgs e) => Editor?.ClearOrphanParams();
     private void OnParametersTabClick(object? sender, RoutedEventArgs e) => Editor?.SelectTab(RecipeEditorTab.Parameters);
     private void OnScheduleTabClick(object? sender, RoutedEventArgs e) => Editor?.SelectTab(RecipeEditorTab.Schedule);
-    private void OnAddPackClick(object? sender, RoutedEventArgs e) => Editor?.AddPack();
-    private void OnDuplicatePackClick(object? sender, RoutedEventArgs e) => Editor?.DuplicatePack();
-    private void OnDeletePackClick(object? sender, RoutedEventArgs e) => Editor?.DeletePack();
-    private void OnAddGroupClick(object? sender, RoutedEventArgs e) => Editor?.AddGroup();
-    private void OnDuplicateGroupClick(object? sender, RoutedEventArgs e) => Editor?.DuplicateGroup();
-    private void OnMoveGroupUpClick(object? sender, RoutedEventArgs e) => Editor?.MoveGroupUp();
-    private void OnMoveGroupDownClick(object? sender, RoutedEventArgs e) => Editor?.MoveGroupDown();
-    private void OnDeleteGroupClick(object? sender, RoutedEventArgs e) => Editor?.DeleteGroup();
-    private void OnAddStageClick(object? sender, RoutedEventArgs e) => Editor?.AddStage();
-    private void OnGroupScheduleClick(object? sender, RoutedEventArgs e) => Editor?.GroupSchedule();
-    private void OnUngroupScheduleClick(object? sender, RoutedEventArgs e) => Editor?.UngroupSchedule();
-    private void OnDuplicateScheduleClick(object? sender, RoutedEventArgs e) => Editor?.DuplicateSchedule();
-    private void OnMoveScheduleUpClick(object? sender, RoutedEventArgs e) => Editor?.MoveScheduleUp();
-    private void OnMoveScheduleDownClick(object? sender, RoutedEventArgs e) => Editor?.MoveScheduleDown();
-    private void OnDeleteScheduleClick(object? sender, RoutedEventArgs e) => Editor?.DeleteSchedule();
 
     private void OnTimelinePressed(object? sender, PointerPressedEventArgs e)
     {
@@ -107,21 +92,5 @@ public partial class RecipeParamEditorView : UserControl
         var window = _detailWindow;
         OnDetailWindowClosed(this, EventArgs.Empty);
         window?.Close();
-    }
-
-    private void OnPackCardPressed(object? sender, PointerPressedEventArgs e)
-    {
-        if (sender is Control { DataContext: ParameterPackItem pack }) Editor?.SelectPack(pack);
-    }
-
-    private void OnGroupCardPressed(object? sender, PointerPressedEventArgs e)
-    {
-        if (sender is Control { DataContext: ScheduleGroupItem group }) Editor?.SelectGroup(group);
-    }
-
-    private void OnScheduleCardPressed(object? sender, PointerPressedEventArgs e)
-    {
-        if (sender is Control { DataContext: ScheduleNodeEdit node })
-            Editor?.SelectSchedule(node, extend: e.KeyModifiers.HasFlag(KeyModifiers.Shift));
     }
 }
