@@ -12,7 +12,7 @@ namespace SpiritualPivot.Kernel.Tests;
 
 public sealed class ChannelBindingTests : IDisposable
 {
-    private static readonly DeviceModel Source = new("source", "源载", "双向源载", 127, LineCount: 4);
+    private static readonly DeviceModel Source = new("source", "源载", "双向源载", 127, LineCount: 4) { Modes = [FunctionMode.LoadConstantCurrent] };
     private readonly string _directory = Directory.CreateTempSubdirectory("SpiritualPivot.Bindings.").FullName;
     private readonly TopologyProject _project;
     private readonly BusDefinition _bus;
@@ -25,7 +25,9 @@ public sealed class ChannelBindingTests : IDisposable
         _project = TopologyProject.Create(_directory, "映射", new RegularTopologyPlan(new TopologyProfile(false, false, false), [1, 6]));
         var editor = new TopologyEditor(_project);
         var positions = editor.EnumerateNodes(editor.Root.Id).Where(node => node.Type == NodeType.ProductPosition).ToArray();
-        _channels = [.. positions.Select(node => editor.CreateChannel(node.Id))];
+        foreach (var node in positions) editor.CreateChannel(node.Id);
+        editor.SetChannelFunctions(positions.ToDictionary(node => editor.GetChannels(node.Id)[0].Id, _ => ChannelFunction.Load), _ => Source);
+        _channels = [.. positions.Select(node => editor.GetChannels(node.Id)[0])];
         _bus = editor.CreateBus("总线", new SerialEndpoint("COM3"));
         _devices = [.. editor.CreateDevices(_bus.Id, Source, "源载", station: 1, count: 2)];
         editor.Save();
@@ -112,9 +114,10 @@ public sealed class ChannelBindingTests : IDisposable
         SaveMappings();
         var editor = new TopologyEditor(_project);
         var smaller = _devices[0] with { Model = "small" };
-        Assert.Contains("新型号没有第 4 路", Assert.Throws<InvalidOperationException>(() => editor.UpdateDevice(smaller, lineCount: 2)).Message);
+        var small = Source with { Id = "small", LineCount = 2 };
+        Assert.Contains("新型号没有第 4 路", Assert.Throws<InvalidOperationException>(() => editor.UpdateDevice(smaller, small)).Message);
         Assert.False(editor.HasChanges);
-        editor.UpdateDevice(_devices[1] with { Model = "small" }, lineCount: 2);
+        editor.UpdateDevice(_devices[1] with { Model = "small" }, small);
         // 改名和缺少驱动时不检查路数。
         editor.UpdateDevice(_devices[0] with { Name = "改名" });
         Assert.Equal(6, editor.GetChannelBindings().Count);
@@ -160,7 +163,7 @@ public sealed class ChannelBindingTests : IDisposable
     [Fact]
     public void Plan_OneChannelPerPosition_FillsLinesInOrder()
     {
-        LineModule[] modules = [new(_devices[0], 4), new(_devices[1], 4)];
+        LineModule[] modules = [new(_devices[0], Source), new(_devices[1], Source)];
         var plan = Plan(_channels, 0, 3);
         Assert.True(plan.CanApply);
         Assert.Equal([Bind(0, 0, 3), Bind(1, 0, 4), Bind(2, 1, 1), Bind(3, 1, 2), Bind(4, 1, 3), Bind(5, 1, 4)], plan.Bindings);
@@ -184,8 +187,8 @@ public sealed class ChannelBindingTests : IDisposable
     public void Plan_SeveralChannels_CanUseDifferentModules_OrShareAQueue()
     {
         var other = _devices[1] with { Id = Guid.CreateVersion7(), Name = "八路" };
-        LineModule[] modules = [new(_devices[0], 4), new(_devices[1], 4), new(other, 8)];
-        ChannelTwin New(int position, string name) => new(Guid.CreateVersion7(), _channels[position].NodeId, name);
+        LineModule[] modules = [new(_devices[0], Source), new(_devices[1], Source), new(other, Source with { LineCount = 8 })];
+        ChannelTwin New(int position, string name) => new(Guid.CreateVersion7(), _channels[position].NodeId, name, ChannelFunction.Load);
         // 第 2 个产品位没有“负载”，新增的先后也不同。
         ChannelTwin[] input = [New(0, "输入"), New(1, "输入"), New(2, "输入")], load = [New(0, "负载"), New(2, "负载")], sense = [New(0, "采样"), New(2, "采样")];
         ChannelTwin[] scope = [input[0], load[0], sense[0], input[1], sense[1], load[1], input[2]];

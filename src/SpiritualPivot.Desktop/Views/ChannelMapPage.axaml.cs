@@ -1,6 +1,7 @@
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using SpiritualPivot.Desktop.ViewModels;
+using SpiritualPivot.Kernel.Channels;
 
 namespace SpiritualPivot.Desktop.Views;
 
@@ -46,9 +47,30 @@ public partial class ChannelMapPage : ContentPage
             Run("删除通道失败", vm => vm.DeleteChannel(channel.Channel));
     }
 
+    private async void OnFunctionClick(object? sender, RoutedEventArgs e)
+    {
+        if (ViewModel is not { SelectedNode: { } node, HasScopeChannels: true } vm || Owner is not { } owner) return;
+        var dialog = new ChannelFunctionDialog(node.Path, vm.GetScopeChannels(), vm.CountReleased);
+        if (await dialog.ShowDialog<IReadOnlyDictionary<Guid, ChannelFunction>?>(owner) is { } functions)
+            Run("选择功能失败", model => model.SetFunctions(functions));
+    }
+
     private async void OnMapClick(object? sender, RoutedEventArgs e)
     {
-        if (ViewModel is not { SelectedChannel: { } channel } vm || Owner is not { } owner || !TryGetModules(out var modules)) return;
+        if (ViewModel is not { SelectedChannel: { } channel } vm || Owner is not { } owner) return;
+        var function = channel.Channel.Function;
+        if (function == ChannelFunction.None)
+        {
+            owner.ProjectError.Show("还没有选择功能", $"请先为通道“{channel.Name}”选择功能，再映射模块。");
+            return;
+        }
+
+        var modules = vm.GetModules().Where(module => module.Module.Model.Supports(function)).ToArray();
+        if (modules.Length == 0)
+        {
+            owner.ProjectError.Show("没有可以映射的模块", $"请先在“连接管理”中新增能做“{channel.Function}”的模块。");
+            return;
+        }
         await new ChannelMapDialog(channel, modules, binding => vm.Map([binding])).ShowDialog(owner);
     }
 
@@ -59,16 +81,17 @@ public partial class ChannelMapPage : ContentPage
 
     private async void OnMapAllClick(object? sender, RoutedEventArgs e)
     {
-        if (ViewModel is not { SelectedNode: { } node } vm || Owner is not { } owner || !TryGetModules(out var modules)) return;
-        await new BatchMapDialog(node.Path, vm.GetScopeChannels(), modules, vm.Preview, vm.Map).ShowDialog(owner);
-    }
-
-    private bool TryGetModules(out IReadOnlyList<ModuleOption> modules)
-    {
-        modules = ViewModel?.GetModules() ?? [];
-        if (modules.Count > 0) return true;
-        Owner?.ProjectError.Show("没有可以映射的模块", "请先在“连接管理”中新增有多路输出的模块，如双向源载。");
-        return false;
+        if (ViewModel is not { SelectedNode: { } node } vm || Owner is not { } owner) return;
+        var (channels, modules) = (vm.GetScopeChannels(), vm.GetModules());
+        var columns = MapColumnChoice.Create(channels, modules);
+        if (!columns.Any(column => column.CanMap))
+        {
+            var reason = channels.All(channel => channel.Function == ChannelFunction.None)
+                ? "请先为通道选择功能，再映射模块。" : "请先在“连接管理”中新增能做所选功能的模块。";
+            owner.ProjectError.Show("没有可以映射的通道", reason);
+            return;
+        }
+        await new BatchMapDialog(node.Path, channels, modules, columns, vm.Preview, vm.Map).ShowDialog(owner);
     }
 
     private void Run(string title, Action<ChannelMapPageViewModel> action)

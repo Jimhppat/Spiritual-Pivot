@@ -3,8 +3,11 @@ using SpiritualPivot.Kernel.Topology;
 
 namespace SpiritualPivot.Application.Devices;
 
-/// <summary>可以映射的模块和它的路数。</summary>
-public sealed record LineModule(DeviceDefinition Device, int LineCount);
+/// <summary>有路数的模块和它的型号。</summary>
+public sealed record LineModule(DeviceDefinition Device, DeviceModel Model)
+{
+    public int LineCount => Model.LineCount;
+}
 
 /// <summary>同名通道为一列，从指定的路开始往下排。</summary>
 /// <param name="StartDevice">为 null 时与上一列共用队伍，挨着接。</param>
@@ -26,12 +29,13 @@ public sealed record ChannelBindingPlan(IReadOnlyList<ChannelBinding> Bindings, 
     {
         var nodes = scope.GroupBy(channel => channel.NodeId)
             .Select(group => group.ToDictionary(channel => channel.Name, channel => channel.Id, TopologyTree.NameComparer)).ToArray();
+        var functions = scope.ToLookup(channel => channel.Name, channel => channel.Function, TopologyTree.NameComparer);
         var bindings = new List<ChannelBinding>();
         var unplaced = new List<Guid>();
         foreach (var queue in Queues(columns))
         {
             var channels = nodes.SelectMany(node => queue.Where(column => node.ContainsKey(column.Name)).Select(column => node[column.Name])).ToArray();
-            var lines = LinesFrom(modules, queue[0].StartDevice!.Value, queue[0].StartLine).Take(channels.Length).ToArray();
+            var lines = LinesFrom(Suitable(queue, functions, modules), queue[0].StartDevice!.Value, queue[0].StartLine).Take(channels.Length).ToArray();
             bindings.AddRange(lines.Select((line, index) => new ChannelBinding(channels[index], line.DeviceId, line.Line)));
             unplaced.AddRange(channels.Skip(lines.Length));
         }
@@ -54,6 +58,24 @@ public sealed record ChannelBindingPlan(IReadOnlyList<ChannelBinding> Bindings, 
             else throw new InvalidOperationException($"通道“{column.Name}”前面没有可以接的通道，请选择起始模块。");
         }
         return queues;
+    }
+
+    /// <summary>队伍里的功能都能做的模块，起始模块做不了时说明原因。</summary>
+    private static IReadOnlyList<LineModule> Suitable(
+        List<ChannelColumn> queue, ILookup<string, ChannelFunction> functions, IReadOnlyList<LineModule> modules)
+    {
+        var start = modules.FirstOrDefault(module => module.Device.Id == queue[0].StartDevice);
+        foreach (var column in queue)
+            foreach (var function in functions[column.Name].Distinct())
+            {
+                if (function == ChannelFunction.None) throw new InvalidOperationException($"通道“{column.Name}”还没有选择功能。");
+                if (start?.Model.Supports(function) == false)
+                    throw new InvalidOperationException(
+                        $"模块“{start.Device.Name}”不能做“{ChannelFunctions.TextOf(function)}”，请为通道“{column.Name}”另选起始模块。");
+            }
+
+        var needed = queue.SelectMany(column => functions[column.Name]).ToHashSet();
+        return [.. modules.Where(module => needed.All(module.Model.Supports))];
     }
 
     // 一个模块排满接下一个，各模块路数可以不同。

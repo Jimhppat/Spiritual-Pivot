@@ -14,12 +14,13 @@ public partial class ChannelMapDialog : Window
 
     public ChannelMapDialog() => InitializeComponent();
 
-    /// <param name="modules">可选模块，不能为空。</param>
+    /// <param name="modules">能做该功能的模块，不能为空。</param>
     /// <param name="apply">确定时调用，不能映射时抛出异常。</param>
     internal ChannelMapDialog(ChannelItem channel, IReadOnlyList<ModuleOption> modules, Action<ChannelBinding> apply) : this()
     {
         (_channel, _modules, _apply) = (channel, modules, apply);
         ChannelName.Text = channel.Name;
+        Function.Text = channel.Function;
         Module.ItemsSource = modules.Select(module => module.Name).ToArray();
         // 已映射的选中原模块，否则选第一个有空闲路的。
         var index = modules.ToList().FindIndex(module => module.DeviceId == channel.Binding?.DeviceId);
@@ -32,6 +33,7 @@ public partial class ChannelMapDialog : Window
     private void ShowLines()
     {
         var module = _modules[Module.SelectedIndex];
+        Modes.Text = module.ModesOf(_channel.Channel.Function);
         var own = module.DeviceId == _channel.Binding?.DeviceId ? _channel.Binding.Line : (int?)null;
         Line.ItemsSource = Enumerable.Range(1, module.Module.LineCount).Select(line => new ComboBoxItem
         {

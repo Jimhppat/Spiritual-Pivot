@@ -14,7 +14,7 @@ public sealed class TopologyEditor
     private readonly NodeGroupDraft _temperatureZones;
     private readonly ChannelDraft _channels;
     private readonly BusDeviceDraft _busDevices;
-    private IReadOnlyList<ChannelBinding> _bindings;
+    private readonly ChannelBindingDraft _bindings;
     private BarcodeDefaultProfile _barcodeDefaults;
     private bool _hasChanges;
     private bool _hasTopologyChanges;
@@ -34,8 +34,7 @@ public sealed class TopologyEditor
         _temperatureZones = new NodeGroupDraft(NodeGroupKind.TemperatureZone, _snapshot, project.GetTemperatureZones());
         _channels = new ChannelDraft(_snapshot, project.GetChannels());
         _busDevices = new BusDeviceDraft(project.GetBuses(), project.GetDevices(), project.GetPoints());
-        _bindings = ChannelBinding.Sort(project.GetChannelBindings());
-        ChannelBinding.Validate(_bindings, _channels.GetAll(), _busDevices.Devices);
+        _bindings = new ChannelBindingDraft(_channels, _busDevices, project.GetChannelBindings());
     }
 
     public TopologyNode Root => _snapshot.Root;
@@ -192,33 +191,31 @@ public sealed class TopologyEditor
     public void DeleteChannel(Guid nodeId, Guid channelId) => Edit(() =>
     {
         _channels.Delete(nodeId, channelId);
-        PruneBindings();
+        _bindings.Prune();
     });
+
+    /// <summary>修改通道的功能，模块做不了的映射一起解除。</summary>
+    public void SetChannelFunctions(IReadOnlyDictionary<Guid, ChannelFunction> functions, Func<DeviceDefinition, DeviceModel> modelOf) =>
+        EditIfChanged(() =>
+        {
+            var unsuitable = _bindings.FindUnsuitable(functions, modelOf);
+            if (!_channels.SetFunctions(functions)) return false;
+            _bindings.Remove(unsuitable.Select(item => item.ChannelId));
+            return true;
+        });
+
+    /// <summary>修改功能前，预览会解除的映射。</summary>
+    public IReadOnlyList<ChannelBinding> PreviewFunctionChange(
+        IReadOnlyDictionary<Guid, ChannelFunction> functions, Func<DeviceDefinition, DeviceModel> modelOf) =>
+        _bindings.FindUnsuitable(functions, modelOf);
 
     /// <summary>全部通道映射，按模块和路号排列。</summary>
-    public IReadOnlyList<ChannelBinding> GetChannelBindings() => _bindings;
+    public IReadOnlyList<ChannelBinding> GetChannelBindings() => _bindings.Items;
 
     /// <summary>一次映射一个或多个通道，有冲突时全部不改。</summary>
-    public void SetChannelBindings(IReadOnlyCollection<ChannelBinding> bindings) => EditIfChanged(() =>
-    {
-        var moving = bindings.Select(item => item.ChannelId).ToHashSet();
-        var next = ChannelBinding.Sort(_bindings.Where(item => !moving.Contains(item.ChannelId)).Concat(bindings));
-        ChannelBinding.Validate(next, _channels.GetAll(), _busDevices.Devices);
-        if (next.SequenceEqual(_bindings)) return false;
-        _bindings = next;
-        return true;
-    });
+    public void SetChannelBindings(IReadOnlyCollection<ChannelBinding> bindings) => EditIfChanged(() => _bindings.Set(bindings));
 
-    public void ClearChannelBinding(Guid channelId) => EditIfChanged(() =>
-    {
-        var next = ChannelBinding.Sort(_bindings.Where(item => item.ChannelId != channelId));
-        if (next.Count == _bindings.Count) return false;
-        _bindings = next;
-        return true;
-    });
-
-    private void PruneBindings() =>
-        _bindings = ChannelBinding.Retain(_bindings, _channels.GetAll(), _busDevices.Devices);
+    public void ClearChannelBinding(Guid channelId) => EditIfChanged(() => _bindings.Remove([channelId]));
 
     public IReadOnlyList<BusDefinition> GetBuses() => _busDevices.Buses;
     public BusDefinition CreateBus(string name, BusEndpoint endpoint, BusTimeouts? timeouts = null) =>
@@ -228,24 +225,23 @@ public sealed class TopologyEditor
     public void DeleteBus(Guid id) => Edit(() =>
     {
         _busDevices.DeleteBus(id);
-        PruneBindings();
+        _bindings.Prune();
     });
 
     public IReadOnlyList<DeviceDefinition> GetDevices() => _busDevices.Devices;
     public IReadOnlyList<DeviceDefinition> CreateDevices(
         Guid busId, DeviceModel model, string name, int station = 1, int count = 1) =>
         Edit(() => _busDevices.CreateDevices(busId, model, name, station, count));
-    /// <param name="lineCount">换型号时填新型号的路数，已映射的路超出时拒绝。</param>
-    public void UpdateDevice(DeviceDefinition device, int? lineCount = null) => EditIfChanged(() =>
+    /// <param name="next">换型号时填新型号，满足不了已有映射时拒绝。</param>
+    public void UpdateDevice(DeviceDefinition device, DeviceModel? next = null) => EditIfChanged(() =>
     {
-        if (_bindings.LastOrDefault(item => item.DeviceId == device.Id && item.Line > lineCount) is { } binding)
-            throw new InvalidOperationException($"新型号没有第 {binding.Line} 路，但它已映射给通道。请先在“通道映射”页解除。");
+        if (next is not null) _bindings.EnsureFits(device.Id, next);
         return _busDevices.UpdateDevice(device);
     });
     public void DeleteDevice(Guid id) => Edit(() =>
     {
         _busDevices.DeleteDevice(id);
-        PruneBindings();
+        _bindings.Prune();
     });
 
     public IReadOnlyList<PlcPoint> GetPoints(Guid deviceId) => _busDevices.GetPoints(deviceId);
@@ -297,7 +293,7 @@ public sealed class TopologyEditor
         if (_hasChanges)
         {
             _project.Save(_snapshot, _barcodeDefaults, _controlGroups.Groups, _temperatureZones.Groups,
-                _channels.GetAll(), _busDevices.Buses, _busDevices.Devices, _busDevices.Points, _bindings);
+                _channels.GetAll(), _busDevices.Buses, _busDevices.Devices, _busDevices.Points, _bindings.Items);
         }
 
         _isCommitted = true;
@@ -372,7 +368,7 @@ public sealed class TopologyEditor
         {
             foreach (var target in targets) removedNodes.AddRange(_snapshot.RemoveNode(target.Id));
             _channels.RemoveByNodes(removedNodes);
-            PruneBindings();
+            _bindings.Prune();
             _busDevices.ReleaseOwners(PointOwnerKind.Physical, removedNodes.Select(node => node.Id));
             _controlGroups.PruneMissing();
             _temperatureZones.PruneMissing();

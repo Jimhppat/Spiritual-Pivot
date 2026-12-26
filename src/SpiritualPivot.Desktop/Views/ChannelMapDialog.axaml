@@ -23,9 +23,17 @@
           <TextBlock Classes="field" Text="通道" />
           <TextBlock Grid.Column="1" x:Name="ChannelName" VerticalAlignment="Center" TextWrapping="Wrap" />
         </Grid>
+        <Grid ColumnDefinitions="84,*" MinHeight="32">
+          <TextBlock Classes="field" Text="功能" />
+          <TextBlock Grid.Column="1" x:Name="Function" VerticalAlignment="Center" />
+        </Grid>
         <Grid ColumnDefinitions="84,*">
           <TextBlock Classes="field" Text="模块" />
           <ComboBox Grid.Column="1" x:Name="Module" AutomationProperties.Name="模块" />
+        </Grid>
+        <Grid ColumnDefinitions="84,*" MinHeight="32">
+          <TextBlock Classes="field" Text="模式" />
+          <TextBlock Grid.Column="1" x:Name="Modes" VerticalAlignment="Center" TextWrapping="Wrap" />
         </Grid>
         <Grid ColumnDefinitions="84,*">
           <TextBlock Classes="field" Text="第几路" />

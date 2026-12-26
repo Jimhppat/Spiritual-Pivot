@@ -33,7 +33,9 @@ public sealed class ChannelMapPageViewModel : INotifyPropertyChanged
     public bool HasChannels => Channels.Count != 0;
     public bool CanEditChannel => SelectedChannel is not null;
     public bool CanUnmap => SelectedChannel?.Binding is not null;
-    public bool CanMapAll { get; private set; }
+
+    /// <summary>选中节点范围内有通道，可以选功能和批量映射。</summary>
+    public bool HasScopeChannels { get; private set; }
     public IReadOnlyList<ChannelItem> Channels { get; private set; } = [];
 
     /// <summary>选中节点范围内有产品位，可以批量新增。</summary>
@@ -123,6 +125,17 @@ public sealed class ChannelMapPageViewModel : INotifyPropertyChanged
         ChannelEdited(null);
     }
 
+    /// <summary>修改功能后，会解除几个通道的映射。</summary>
+    internal int CountReleased(IReadOnlyDictionary<Guid, ChannelFunction> functions) =>
+        _topology.Editor?.PreviewFunctionChange(functions, _connections.Drivers.ModelOf).Count ?? 0;
+
+    internal void SetFunctions(IReadOnlyDictionary<Guid, ChannelFunction> functions)
+    {
+        if (_topology.Editor is not { } editor) return;
+        editor.SetChannelFunctions(functions, _connections.Drivers.ModelOf);
+        ChannelEdited(SelectedChannel?.Channel.Id);
+    }
+
     /// <summary>有路数的模块，按总线和从站号排列。</summary>
     internal IReadOnlyList<ModuleOption> GetModules()
     {
@@ -131,7 +144,7 @@ public sealed class ChannelMapPageViewModel : INotifyPropertyChanged
         var occupied = editor.GetChannelBindings().ToLookup(item => item.DeviceId);
         var devices = editor.GetDevices().ToLookup(device => device.BusId);
         return [.. editor.GetBuses().SelectMany(bus => devices[bus.Id].OrderBy(device => device.IsExclusive ? 0 : int.Parse(device.Address)))
-            .Select(device => new LineModule(device, _connections.Drivers.ModelOf(device).LineCount)).Where(module => module.LineCount > 0)
+            .Select(device => new LineModule(device, _connections.Drivers.ModelOf(device))).Where(module => module.LineCount > 0)
             .Select(module => new ModuleOption(module, ModuleName(editor, module.Device),
                 occupied[module.Device.Id].ToDictionary(item => item.Line, item => channels[item.ChannelId])))];
     }
@@ -169,7 +182,7 @@ public sealed class ChannelMapPageViewModel : INotifyPropertyChanged
         // 按产品位显示，不按队伍显示，便于逐个产品核对。
         var rows = scope.Where(channel => planned.ContainsKey(channel.Id)).Select(channel => new MapPreviewRow(
             ChannelName(editor, channel), Target(planned[channel.Id]),
-            before.TryGetValue(channel.Id, out var old) && old != planned[channel.Id] ? $"原为 {Describe(editor, old)}" : "")).ToArray();
+            before.TryGetValue(channel.Id, out var old) && old != planned[channel.Id] ? $"原为 {Describe(editor, channel, old)}" : "")).ToArray();
         return new(rows, plan.Bindings, ProblemOf(plan, AllChannels(editor), Target));
 
         string Target(ChannelBinding binding) => $"{names[binding.DeviceId]} / 第 {binding.Line} 路";
@@ -188,12 +201,13 @@ public sealed class ChannelMapPageViewModel : INotifyPropertyChanged
         static string More(int count) => count > 1 ? $"，共 {count} 路冲突。" : "。";
     }
 
-    /// <summary>映射结果，模块缺少驱动或没有这一路时注明。</summary>
-    private string Describe(TopologyEditor editor, ChannelBinding binding)
+    /// <summary>映射结果，模块满足不了时注明。</summary>
+    private string Describe(TopologyEditor editor, ChannelTwin channel, ChannelBinding binding)
     {
         var device = editor.GetDevices().Single(item => item.Id == binding.DeviceId);
         var model = _connections.Drivers.ModelOf(device);
-        var note = model.IsMissing ? "  ·  缺少驱动" : binding.Line > model.LineCount ? "  ·  型号没有这一路" : "";
+        var note = model.IsMissing ? "  ·  缺少驱动" : binding.Line > model.LineCount ? "  ·  型号没有这一路"
+            : channel.Function != ChannelFunction.None && !model.Supports(channel.Function) ? "  ·  型号不能做该功能" : "";
         return $"{ModuleName(editor, device)} / 第 {binding.Line} 路{note}";
     }
 
@@ -220,16 +234,16 @@ public sealed class ChannelMapPageViewModel : INotifyPropertyChanged
 
     private void RefreshChannels(Guid? channelId)
     {
-        (Channels, CanCreateMissing, CanMapAll) = ([], false, false);
+        (Channels, CanCreateMissing, HasScopeChannels) = ([], false, false);
         if (SelectedNode is { } node && _topology.Editor is { } editor)
         {
             var bindings = editor.GetChannelBindings().ToDictionary(item => item.ChannelId);
             Channels = [.. editor.GetChannels(node.Id).Select(channel => bindings.TryGetValue(channel.Id, out var binding)
-                ? new ChannelItem(channel, binding, Describe(editor, binding)) : new ChannelItem(channel, null, "未映射"))];
+                ? new ChannelItem(channel, binding, Describe(editor, channel, binding)) : new ChannelItem(channel, null, "未映射"))];
             CanCreateMissing = editor.EnumerateNodes(node.Id).Any(item => item.Type == NodeType.ProductPosition);
-            CanMapAll = editor.EnumerateNodes(node.Id).Any(item => editor.GetChannelCount(item.Id) > 0);
+            HasScopeChannels = editor.EnumerateNodes(node.Id).Any(item => editor.GetChannelCount(item.Id) > 0);
         }
-        Notify(nameof(Channels), nameof(HasChannels), nameof(CanCreateMissing), nameof(CanMapAll));
+        Notify(nameof(Channels), nameof(HasChannels), nameof(CanCreateMissing), nameof(HasScopeChannels));
         SelectedChannel = Channels.FirstOrDefault(item => item.Channel.Id == channelId) ?? Channels.FirstOrDefault();
     }
 

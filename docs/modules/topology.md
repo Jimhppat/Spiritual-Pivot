@@ -92,24 +92,30 @@ flowchart LR
 - 可读写的点位，有权限的账号点击数值就能下发，规则与[点位表的下发](connectivity.md)相同。
 
 ### 3.3 逻辑通道（`ChannelTwin`）
-- 挂在非根物理节点（柜体至产品位）上的独立逻辑通道，由 `(Id, NodeId, Name)` 组成。
+- 挂在非根物理节点（柜体至产品位）上的独立逻辑通道，由 `(Id, NodeId, Name, Function)` 组成。
 - 名称在同一物理节点下唯一，可改名；`Id` 不随显示顺序或改名变化。
 - 桌面端“通道映射”页复用拓扑页的惰性节点树，节点旁的数字是通道数。支持单节点新增/改名/删除通道，以及批量新增：填写每个产品位几个通道，范围内不足的补齐，已有的不动。这个数量只在新增时使用，不保存，也不作为上限。
+- 每个通道选一个[功能](functions.md#7-通道的功能)，如“直流供电”“拉载”。新增的通道为“未选功能”，选好后才能映射，选过后只能换成别的功能。
+- “选择功能”作用于选中节点范围内的全部通道，同名通道一起选。同名通道的功能不同时显示“不一致”，不选就不改。
+- 换功能后，原来的模块做不了新功能的，映射一起解除，确定前显示会解除几个。
 
 ### 3.4 通道映射（`ChannelBinding`）
 记录通道接在哪个模块的第几路，由 `(ChannelId, DeviceId, Line)` 组成，在“通道映射”页配置。它是静态配置，不读取设备，也不下发。
 
 - 一个通道对一路，一路只能给一个通道。模块和路号只存在映射里，不写进内核的通道，换硬件不用改通道。
-- 只能选有路数的模块，路数由驱动决定，PLC 没有路数。已被占用的路显示使用它的通道，不能选。
+- 只列出能做该通道功能的模块，并显示这个模块支持的模式。能做什么和有几路都由驱动决定，PLC 没有路数，不会列出。已被占用的路显示使用它的通道，不能选。
 - 批量映射按通道名称分列，每种名称各选起始模块和起始路，同一产品位的通道可以接在不同模块上：
+  - 往下排时跳过做不了该功能的模块。共用队伍的几列，只用这些功能都能做的模块。
+  - 没有选功能，或没有模块能做的列，只能选“不映射”。
   - 各列按产品位的物理顺序往下取路，一个模块排满接下一个，顺序是总线、从站号。产品位没有该名称的通道时不占路。
   - 选“接在上一个后面”时与上一列共用队伍，同一产品位的通道挨着接，先后按列的顺序。
   - 选“不映射”的列不改动，原有的映射仍然占路。
   - 参与的通道原有的映射会被替换，预览中列出原来的位置。
   - 路数不够、两列排到同一路，或者要用的路被不参与的通道占用时，整批不改。
 - 删除通道时映射一起删除。删除模块、总线或缩减拓扑时，相关映射解除，操作前提示。
-- 换型号时，如果已映射的路在新型号中不存在，拒绝更换。
-- 缺少驱动时不知道路数，映射照常保留和保存，列表中注明“缺少驱动”。
+- 换型号时，如果已映射的路在新型号中不存在，或新型号做不了那一路通道的功能，拒绝更换。
+- 缺少驱动时不知道路数和功能，映射照常保留和保存，列表中注明“缺少驱动”。
+- 旧项目中没有选功能就映射好的通道，映射照常保留。
 
 ---
 
@@ -159,7 +165,7 @@ public interface ITopologyProject
 - `ProjectSettings`：可选表，保存五类非根节点的默认条码数量
 - `ControlGroups` / `ControlGroupMembers`：可选表，保存控制组与成员
 - `TemperatureZones` / `TemperatureZoneMembers`：可选表，保存温区与成员，结构同控制组；旧项目第一次保存温区时创建
-- `ChannelTwins`：可选表，保存物理节点上的逻辑通道
+- `ChannelTwins`：可选表，保存物理节点上的逻辑通道。旧表没有 `Function` 列，按“未选功能”读取，第一次修改通道并保存时补上。旧程序修改通道后保存，会清空功能
 - `ChannelBindings`：可选表，保存通道映射。旧项目第一次保存映射时创建。旧程序不认识这张表，删除已映射的通道或模块时会保存失败，不会留下无效映射
 - `ConnectionBuses` / `ConnectionDevices` / `ConnectionPoints`：可选表，保存总线、模块与 PLC 点位表（详见 [connectivity.md](connectivity.md)）
 
@@ -175,5 +181,5 @@ public interface ITopologyProject
 ## 6. 验证
 
 ```powershell
-dotnet test tests/SpiritualPivot.Kernel.Tests/SpiritualPivot.Kernel.Tests.csproj --filter "FullyQualifiedName~TopologyTreeTests|FullyQualifiedName~TopologyProfileTests|FullyQualifiedName~TopologyEditorTests|FullyQualifiedName~TopologyProjectPersistenceTests|FullyQualifiedName~ControlGroupTests|FullyQualifiedName~TemperatureZoneTests|FullyQualifiedName~ZonePointTests|FullyQualifiedName~ChannelTwinTests|FullyQualifiedName~ChannelBindingTests|FullyQualifiedName~PointFunctionTests|FullyQualifiedName~T001"
+dotnet test tests/SpiritualPivot.Kernel.Tests/SpiritualPivot.Kernel.Tests.csproj --filter "FullyQualifiedName~TopologyTreeTests|FullyQualifiedName~TopologyProfileTests|FullyQualifiedName~TopologyEditorTests|FullyQualifiedName~TopologyProjectPersistenceTests|FullyQualifiedName~ControlGroupTests|FullyQualifiedName~TemperatureZoneTests|FullyQualifiedName~ZonePointTests|FullyQualifiedName~ChannelTwinTests|FullyQualifiedName~ChannelBindingTests|FullyQualifiedName~ChannelFunctionTests|FullyQualifiedName~PointFunctionTests|FullyQualifiedName~T001"
 ```

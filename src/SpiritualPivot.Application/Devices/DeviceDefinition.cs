@@ -1,5 +1,6 @@
 using System.Globalization;
 using SpiritualPivot.Application.Connections;
+using SpiritualPivot.Kernel.Channels;
 using SpiritualPivot.Kernel.Topology;
 
 namespace SpiritualPivot.Application.Devices;
@@ -14,6 +15,11 @@ namespace SpiritualPivot.Application.Devices;
 public sealed record DeviceModel(string Id, string Name, string Category, int? MaxStation, bool IsMissing = false, bool CanConfirm = false,
     int LineCount = 0)
 {
+    /// <summary>各路能做的模式，由驱动决定。</summary>
+    public IReadOnlyList<FunctionMode> Modes { get; init; } = [];
+
+    public bool Supports(ChannelFunction function) => Modes.Any(mode => ChannelFunctions.FunctionOf(mode) == function);
+
     /// <summary>校验从站号并转成写入项目的地址。</summary>
     public string AddressOf(int station) => MaxStation is not int max ? ""
         : station >= 1 && station <= max ? station.ToString(CultureInfo.InvariantCulture)

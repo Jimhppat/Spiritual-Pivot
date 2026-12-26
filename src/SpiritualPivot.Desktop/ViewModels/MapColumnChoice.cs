@@ -1,5 +1,7 @@
 using System.ComponentModel;
 using SpiritualPivot.Application.Devices;
+using SpiritualPivot.Kernel.Channels;
+using SpiritualPivot.Kernel.Topology;
 
 namespace SpiritualPivot.Desktop.ViewModels;
 
@@ -11,16 +13,38 @@ public sealed class MapColumnChoice : INotifyPropertyChanged
     private readonly IReadOnlyList<ModuleOption> _modules;
     private readonly int _firstModule;
 
-    /// <param name="isFirst">第一种前面没有可以接的，不提供该选项。</param>
-    internal MapColumnChoice(string name, bool isFirst, IReadOnlyList<ModuleOption> modules)
+    /// <param name="previous">前面最近一种能映射的通道，没有时不能接。</param>
+    private MapColumnChoice(string name, IReadOnlyCollection<ChannelFunction> functions, MapColumnChoice? previous, IReadOnlyList<ModuleOption> modules)
     {
-        (Name, _modules, _firstModule) = (name, modules, isFirst ? 1 : 2);
-        Starts = [Skip, .. isFirst ? (string[])[] : [Follow], .. modules.Select(module => module.Name)];
-        // 默认第一种从有空闲路的模块开始，其余接着排。
-        StartIndex = isFirst ? 1 + Math.Max(0, modules.ToList().FindIndex(module => module.FreeLine is not null)) : 1;
+        (Name, Function) = (name, FunctionChoice.SummaryOf(functions));
+        _modules = [.. modules.Where(module => functions.All(module.Module.Model.Supports))];
+        _firstModule = previous is null ? 1 : 2;
+        if (!CanMap)
+        {
+            Starts = [Skip];
+            return;
+        }
+
+        Starts = [Skip, .. previous is null ? (string[])[] : [Follow], .. _modules.Select(module => module.Name)];
+        // 可选模块与上一种相同时接着排，否则从有空闲路的模块开始。
+        StartIndex = previous is not null && previous._modules.SequenceEqual(_modules) ? 1
+            : _firstModule + Math.Max(0, _modules.ToList().FindIndex(module => module.FreeLine is not null));
+    }
+
+    /// <summary>同名通道一列，只列出能做该功能的模块。</summary>
+    internal static MapColumnChoice[] Create(IEnumerable<ChannelTwin> channels, IReadOnlyList<ModuleOption> modules)
+    {
+        var columns = new List<MapColumnChoice>();
+        foreach (var group in channels.GroupBy(channel => channel.Name, TopologyTree.NameComparer))
+            columns.Add(new(group.Key, group.Select(channel => channel.Function).ToHashSet(), columns.LastOrDefault(column => column.CanMap), modules));
+        return [.. columns];
     }
 
     public string Name { get; }
+    public string Function { get; }
+
+    /// <summary>已选功能，并且有模块能做。</summary>
+    public bool CanMap => _modules.Count > 0;
     public IReadOnlyList<string> Starts { get; }
     public IReadOnlyList<string> Lines { get; private set; } = [];
     public bool HasLines => Lines.Count > 0;

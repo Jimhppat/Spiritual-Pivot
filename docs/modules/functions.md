@@ -2,9 +2,9 @@
 
 | 项 | 内容 |
 |---|---|
-| 状态 | 启停已接到点位表和控制台；复位已接到顶部控制栏，只用虚拟 PLC 试过；温区设定已完成，还没有使用，手动设温用参数设定页的下发；定时重复写的开关已完成，还没有使用 |
-| 日期 | 2026-12-25 |
-| 涉及工程 | `Functions` |
+| 状态 | 启停已接到点位表和控制台；复位已接到顶部控制栏，只用虚拟 PLC 试过；温区设定已完成，还没有使用，手动设温用参数设定页的下发；定时重复写的开关已完成，还没有使用；通道的功能已定义，用于通道映射，还不能运行 |
+| 日期 | 2026-12-26 |
+| 涉及工程 | `Functions`；通道的功能在 `Kernel` 和 `Drivers` |
 
 ---
 
@@ -113,8 +113,25 @@
 - 收起列表不影响正在进行的复位。关机、断开总线、切到仿真、换项目和退出程序都先等 OFF 写完。
 - 所有账号都可以复位。每次操作记入黑匣子。
 
-## 7. 验证
+## 7. 通道的功能
+
+通道只说明要做什么，由[通道映射](topology.md#34-通道映射channelbinding)决定用哪个模块。换模块时通道不用改。
+
+| 功能 | 模式 | 能做的模块类型 |
+|---|---|---|
+| 直流供电 | 恒压输出 | 电源、双向源载 |
+| 拉载 | 恒流、恒压、恒功率、恒阻、LED | 负载（没有 LED）、双向源载 |
+| 电池充电 | 恒流、先恒流后恒压 | 双向源载 |
+| 电池放电 | 恒流 | 双向源载 |
+
+- 定义在 [ChannelFunctions](../../src/SpiritualPivot.Kernel/Channels/ChannelFunctions.cs)，不出现型号、地址和报文。
+- 模块能做哪些模式，由 [FunctionModes](../../src/SpiritualPivot.Drivers/FunctionModes.cs) 按模块类型从驱动的类型表单换算。增加同类型的型号只写驱动，不改这里。具体某个型号只有驱动声明了的模式才算支持。
+- 双向源载的快速和慢速恒流只是上升速度不同，算同一种模式。
+- 控温和开关由 PLC 点位完成，仍在[点位表](connectivity.md)中选功能。
+- 目前没有定义各模式的设定参数，也不下发。
+
+## 8. 验证
 
 ```powershell
-dotnet test tests/SpiritualPivot.Kernel.Tests/SpiritualPivot.Kernel.Tests.csproj --filter "FullyQualifiedName~FunctionBoundaryTests|FullyQualifiedName~SwitchTests|FullyQualifiedName~StartStopTests|FullyQualifiedName~ResetTests|FullyQualifiedName~ZoneTemperatureTests|FullyQualifiedName~PointFunctionTests|FullyQualifiedName~PointWriterTests"
+dotnet test tests/SpiritualPivot.Kernel.Tests/SpiritualPivot.Kernel.Tests.csproj --filter "FullyQualifiedName~FunctionBoundaryTests|FullyQualifiedName~SwitchTests|FullyQualifiedName~StartStopTests|FullyQualifiedName~ResetTests|FullyQualifiedName~ZoneTemperatureTests|FullyQualifiedName~PointFunctionTests|FullyQualifiedName~PointWriterTests|FullyQualifiedName~ChannelFunctionTests"
 ```

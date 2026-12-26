@@ -7,6 +7,7 @@ namespace SpiritualPivot.Desktop.ViewModels;
 public sealed record ChannelItem(ChannelTwin Channel, ChannelBinding? Binding, string Target)
 {
     public string Name => Channel.Name;
+    public string Function => ChannelFunctions.TextOf(Channel.Function);
     public string Id => $"{Channel.Id:D}";
 }
 
@@ -14,6 +15,10 @@ public sealed record ChannelItem(ChannelTwin Channel, ChannelBinding? Binding, s
 internal sealed record ModuleOption(LineModule Module, string Name, IReadOnlyDictionary<int, string> Occupied)
 {
     public Guid DeviceId => Module.Device.Id;
+
+    /// <summary>模块做该功能时的模式，用顿号隔开。</summary>
+    public string ModesOf(ChannelFunction function) => string.Join("、", Module.Model.Modes
+        .Where(mode => ChannelFunctions.FunctionOf(mode) == function).Select(ChannelFunctions.TextOf));
 
     /// <summary>第一个空闲的路，全部占用时为空。</summary>
     public int? FreeLine => Enumerable.Range(1, Module.LineCount).Where(line => !Occupied.ContainsKey(line)).Cast<int?>().FirstOrDefault();

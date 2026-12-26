@@ -222,7 +222,7 @@ public sealed class ConnectionPageViewModel : INotifyPropertyChanged, IAsyncDisp
             if (editor.GetPoints(device.Id).Select(point => PointTable.Misfit(point, areas)).FirstOrDefault(text => text is not null) is { } reason)
                 throw new InvalidOperationException($"点位表不适用于新型号：{reason}请先在“点位表”页删除或替换。");
         }
-        editor.UpdateDevice(device, changed && !Drivers.ModelOf(device).IsMissing ? Drivers.ModelOf(device).LineCount : null);
+        editor.UpdateDevice(device, changed && Drivers.ModelOf(device) is { IsMissing: false } next ? next : null);
         _topology.NotifyEdited();
         Reload(device.BusId, device.Id);
     }

@@ -25,20 +25,22 @@
             <TextBlock Classes="field" Text="范围" />
             <TextBlock Grid.Column="1" x:Name="Scope" TextTrimming="CharacterEllipsis" />
           </Grid>
-          <Grid ColumnDefinitions="140,3*,2*" ColumnSpacing="10">
+          <Grid ColumnDefinitions="140,80,3*,2*" ColumnSpacing="10">
             <TextBlock Classes="field" Text="通道" />
-            <TextBlock Grid.Column="1" Classes="field" Text="起始模块" />
-            <TextBlock Grid.Column="2" Classes="field" Text="起始路" />
+            <TextBlock Grid.Column="1" Classes="field" Text="功能" />
+            <TextBlock Grid.Column="2" Classes="field" Text="起始模块" />
+            <TextBlock Grid.Column="3" Classes="field" Text="起始路" />
           </Grid>
           <ScrollViewer MaxHeight="200" HorizontalScrollBarVisibility="Disabled">
             <ItemsControl x:Name="ColumnList" AutomationProperties.Name="各通道的起始位置">
               <ItemsControl.ItemTemplate>
                 <DataTemplate DataType="vm:MapColumnChoice">
-                  <Grid ColumnDefinitions="140,3*,2*" ColumnSpacing="10" Margin="0,0,0,8">
+                  <Grid ColumnDefinitions="140,80,3*,2*" ColumnSpacing="10" Margin="0,0,0,8">
                     <TextBlock Text="{Binding Name}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                    <ComboBox Grid.Column="1" ItemsSource="{Binding Starts}" SelectedIndex="{Binding StartIndex, Mode=TwoWay}"
+                    <TextBlock Grid.Column="1" Text="{Binding Function}" VerticalAlignment="Center" />
+                    <ComboBox Grid.Column="2" ItemsSource="{Binding Starts}" SelectedIndex="{Binding StartIndex, Mode=TwoWay}"
                               AutomationProperties.Name="起始模块" />
-                    <ComboBox Grid.Column="2" ItemsSource="{Binding Lines}" SelectedIndex="{Binding LineIndex, Mode=TwoWay}"
+                    <ComboBox Grid.Column="3" ItemsSource="{Binding Lines}" SelectedIndex="{Binding LineIndex, Mode=TwoWay}"
                               IsVisible="{Binding HasLines}" AutomationProperties.Name="起始路" />
                   </Grid>
                 </DataTemplate>

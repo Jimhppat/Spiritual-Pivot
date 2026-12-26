@@ -17,6 +17,7 @@ internal static class SqliteGroupChannelStore
             NodeId TEXT NOT NULL,
             Name TEXT NOT NULL CHECK (length(trim(Name)) > 0),
             Position INTEGER NOT NULL UNIQUE CHECK (Position >= 0),
+            Function TEXT NOT NULL DEFAULT 'None',
             UNIQUE (NodeId, Name),
             FOREIGN KEY (NodeId) REFERENCES TopologyNodes(Id) DEFERRABLE INITIALLY DEFERRED
         );
@@ -81,8 +82,11 @@ internal static class SqliteGroupChannelStore
     }
 
     private static bool HasParent(SqliteConnection connection, SqliteTransaction? transaction, string table) =>
-        connection.ExecuteScalar<long>("SELECT COUNT(*) FROM pragma_table_info(@table) WHERE name = 'ParentId';",
-            new { table }, transaction) == 1;
+        HasColumn(connection, transaction, table, "ParentId");
+
+    private static bool HasColumn(SqliteConnection connection, SqliteTransaction? transaction, string table, string column) =>
+        connection.ExecuteScalar<long>("SELECT COUNT(*) FROM pragma_table_info(@table) WHERE name = @column;",
+            new { table, column }, transaction) == 1;
 
     private static (string Groups, string Members) TablesOf(NodeGroupKind kind) => kind switch
     {
@@ -119,9 +123,11 @@ internal static class SqliteGroupChannelStore
         if (!SqliteDatabase.TableExists(connection, transaction, ChannelsTableName)) return [];
         try
         {
+            // 早期的通道没有功能，再次保存时补上这一列。
+            var function = HasColumn(connection, transaction, ChannelsTableName, "Function") ? "Function" : "'None' AS Function";
             var rows = connection.Query<ChannelRow>(
-                "SELECT Id, NodeId, Name FROM ChannelTwins ORDER BY Position;", transaction: transaction);
-            return Array.AsReadOnly(rows.Select(row => new ChannelTwin(row.Id, row.NodeId, row.Name)).ToArray());
+                $"SELECT Id, NodeId, Name, {function} FROM ChannelTwins ORDER BY Position;", transaction: transaction);
+            return Array.AsReadOnly(rows.Select(row => new ChannelTwin(row.Id, row.NodeId, row.Name, ParseFunction(row))).ToArray());
         }
         catch (Exception ex) when (ex is ArgumentException or DataException)
         {
@@ -133,18 +139,28 @@ internal static class SqliteGroupChannelStore
         SqliteConnection connection, SqliteTransaction transaction, IReadOnlyList<ChannelTwin> channels)
     {
         connection.Execute(CreateChannelSchemaSql, transaction: transaction);
+        if (!HasColumn(connection, transaction, ChannelsTableName, "Function"))
+            connection.Execute("ALTER TABLE ChannelTwins ADD COLUMN Function TEXT NOT NULL DEFAULT 'None';", transaction: transaction);
         connection.Execute("DELETE FROM ChannelTwins;", transaction: transaction);
         connection.Execute(
-            "INSERT INTO ChannelTwins (Id, NodeId, Name, Position) VALUES (@Id, @NodeId, @Name, @Position);",
-            channels.Select((channel, position) => new { channel.Id, channel.NodeId, channel.Name, Position = position }),
-            transaction);
+            "INSERT INTO ChannelTwins (Id, NodeId, Name, Position, Function) VALUES (@Id, @NodeId, @Name, @Position, @Function);",
+            channels.Select((channel, position) => new
+            {
+                channel.Id, channel.NodeId, channel.Name, Position = position, Function = channel.Function.ToString()
+            }), transaction);
     }
+
+    // 只认名称，数字写法不算。
+    private static ChannelFunction ParseFunction(ChannelRow row) =>
+        Enum.GetValues<ChannelFunction>().Where(value => value.ToString() == row.Function).Cast<ChannelFunction?>().FirstOrDefault()
+        ?? throw new InvalidDataException($"项目的通道“{row.Name}”功能“{row.Function}”无法识别，可能由更新的版本保存。");
 
     private sealed class ChannelRow
     {
         public Guid Id { get; init; }
         public Guid NodeId { get; init; }
         public string Name { get; init; } = string.Empty;
+        public string Function { get; init; } = string.Empty;
     }
 
     private sealed class GroupRow

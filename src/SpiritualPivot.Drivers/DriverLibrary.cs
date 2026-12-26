@@ -18,7 +18,8 @@ public sealed class DriverLibrary
         _drivers = drivers.ToDictionary(driver => driver.Info.Id);
         Models = [.. _drivers.Values.OrderBy(driver => driver.Profile.Category).Select(driver => new DeviceModel(
             driver.Info.Id, driver.Info.Name, driver.Profile.CategoryName, driver.MaxAddress,
-            CanConfirm: driver.CanConfirm, LineCount: LinesOf(driver.Profile)))];
+            CanConfirm: driver.CanConfirm, LineCount: LinesOf(driver.Profile))
+            { Modes = FunctionModes.Of(driver.Profile) })];
     }
 
     private static int LinesOf(DeviceLibrary.DeviceProfile profile) => profile switch

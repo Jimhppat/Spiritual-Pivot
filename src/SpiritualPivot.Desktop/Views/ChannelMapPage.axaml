@@ -97,12 +97,14 @@
                     IsEnabled="{Binding CanEditChannel}" Click="OnRenameClick" />
             <Button x:Name="DeleteChannelButton" Classes="projectAction" Content="删除通道"
                     IsEnabled="{Binding CanEditChannel}" Click="OnDeleteClick" />
+            <Button x:Name="FunctionButton" Classes="projectAction" Content="选择功能"
+                    IsEnabled="{Binding HasScopeChannels}" Click="OnFunctionClick" />
             <Button x:Name="MapButton" Classes="projectAction" Content="映射"
                     IsEnabled="{Binding CanEditChannel}" Click="OnMapClick" />
             <Button x:Name="UnmapButton" Classes="projectAction" Content="解除映射"
                     IsEnabled="{Binding CanUnmap}" Click="OnUnmapClick" />
             <Button x:Name="MapAllButton" Classes="projectAction" Content="批量映射"
-                    IsEnabled="{Binding CanMapAll}" Click="OnMapAllClick" />
+                    IsEnabled="{Binding HasScopeChannels}" Click="OnMapAllClick" />
           </WrapPanel>
         </Border>
         <Panel Grid.Row="2">
@@ -114,14 +116,15 @@
                    SizeChanged="OnChannelListSizeChanged">
             <ListBox.Styles>
               <Style Selector="TextBlock.channelTarget">
-                <Setter Property="Grid.Column" Value="1" />
+                <Setter Property="Grid.Column" Value="2" />
                 <Setter Property="TextAlignment" Value="Right" />
               </Style>
-              <Style Selector="ListBox.compact TextBlock.channelName, ListBox.compact TextBlock.channelTarget">
+              <Style Selector="ListBox.compact TextBlock.channelFunction">
                 <Setter Property="Grid.ColumnSpan" Value="2" />
               </Style>
               <Style Selector="ListBox.compact TextBlock.channelTarget">
                 <Setter Property="Grid.Column" Value="0" />
+                <Setter Property="Grid.ColumnSpan" Value="3" />
                 <Setter Property="Grid.Row" Value="1" />
                 <Setter Property="Margin" Value="0,4,0,0" />
                 <Setter Property="TextAlignment" Value="Left" />
@@ -145,8 +148,10 @@
             </ListBox.Styles>
             <ListBox.ItemTemplate>
               <DataTemplate DataType="vm:ChannelItem">
-                <Grid ColumnDefinitions="2*,3*" RowDefinitions="Auto,Auto" ColumnSpacing="14" ToolTip.Tip="{Binding Id}">
+                <Grid ColumnDefinitions="2*,80,3*" RowDefinitions="Auto,Auto" ColumnSpacing="14" ToolTip.Tip="{Binding Id}">
                   <TextBlock Classes="channelName" Text="{Binding Name}" FontWeight="Bold" TextWrapping="Wrap"
+                             VerticalAlignment="Center" Foreground="{StaticResource InkBrush}" />
+                  <TextBlock Classes="channelFunction" Grid.Column="1" Text="{Binding Function}"
                              VerticalAlignment="Center" Foreground="{StaticResource InkBrush}" />
                   <TextBlock Classes="channelTarget" Text="{Binding Target}" TextWrapping="Wrap"
                              VerticalAlignment="Center" Foreground="{StaticResource InkBrush}" />

@@ -3,7 +3,6 @@ using Avalonia.Interactivity;
 using SpiritualPivot.Application.Devices;
 using SpiritualPivot.Desktop.ViewModels;
 using SpiritualPivot.Kernel.Channels;
-using SpiritualPivot.Kernel.Topology;
 
 namespace SpiritualPivot.Desktop.Views;
 
@@ -20,16 +19,16 @@ public partial class BatchMapDialog : Window
     public BatchMapDialog() => InitializeComponent();
 
     /// <param name="channels">范围内的通道，按物理顺序，不能为空。</param>
-    /// <param name="modules">可选模块，不能为空。</param>
+    /// <param name="modules">全部有路数的模块。</param>
+    /// <param name="columns">各通道的选项，至少一种能映射。</param>
     internal BatchMapDialog(string scope, IReadOnlyList<ChannelTwin> channels, IReadOnlyList<ModuleOption> modules,
+        MapColumnChoice[] columns,
         Func<IReadOnlyList<ChannelTwin>, IReadOnlyList<ModuleOption>, IReadOnlyList<ChannelColumn>, MapPreview> preview,
         Action<IReadOnlyCollection<ChannelBinding>> apply) : this()
     {
-        (_channels, _modules, _preview, _apply) = (channels, modules, preview, apply);
+        (_channels, _modules, _columns, _preview, _apply) = (channels, modules, columns, preview, apply);
         Scope.Text = scope;
         ToolTip.SetTip(Scope, scope);
-        _columns = [.. channels.Select(channel => channel.Name).Distinct(TopologyTree.NameComparer)
-            .Select((name, index) => new MapColumnChoice(name, isFirst: index == 0, modules))];
         ColumnList.ItemsSource = _columns;
         foreach (var column in _columns) column.Changed += ShowPreview;
         ShowPreview();
