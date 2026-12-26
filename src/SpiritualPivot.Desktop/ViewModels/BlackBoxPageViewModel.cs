@@ -199,12 +199,17 @@ public sealed class BlackBoxPageViewModel : INotifyPropertyChanged, IDisposable
         _ => null
     };
 
-    private bool Matches(BlackBoxEvent item) =>
-        (Category is not { } category || item.Category == category) &&
-        (MinSeverity is not { } severity || item.Severity >= severity) &&
-        (Simulated is not { } simulated || item.IsSimulated == simulated) &&
-        (string.IsNullOrWhiteSpace(Keyword) || new[] { item.Summary, item.Action, item.TargetName }
-            .Any(text => text?.Contains(Keyword.Trim(), StringComparison.OrdinalIgnoreCase) == true));
+    private bool Matches(BlackBoxEvent item)
+    {
+        if (Category is { } category && item.Category != category) return false;
+        if (MinSeverity is { } severity && item.Severity < severity) return false;
+        if (Simulated is { } simulated && item.IsSimulated != simulated) return false;
+        if (string.IsNullOrWhiteSpace(Keyword)) return true;
+        var keyword = Keyword.Trim();
+        return item.Summary.Contains(keyword, StringComparison.OrdinalIgnoreCase)
+            || item.Action.Contains(keyword, StringComparison.OrdinalIgnoreCase)
+            || (item.TargetName?.Contains(keyword, StringComparison.OrdinalIgnoreCase) == true);
+    }
 
     private void NotifyRows() => Notify(nameof(HasRows), nameof(ShowsEmpty), nameof(IsSearching), nameof(Status));
 

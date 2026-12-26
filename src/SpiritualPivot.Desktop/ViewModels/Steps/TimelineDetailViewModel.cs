@@ -3,7 +3,7 @@ using SpiritualPivot.Kernel.Steps;
 
 namespace SpiritualPivot.Desktop.ViewModels.Steps;
 
-/// <summary>独立运行时间轴详情窗体 ViewModel：同步节点选择、完整参数与缩放控制。</summary>
+/// <summary>独立时间轴详情窗体 ViewModel，同步节点参数与缩放。</summary>
 public sealed class TimelineDetailViewModel : EditNode
 {
     public string RecipeName { get; private set; } = "";

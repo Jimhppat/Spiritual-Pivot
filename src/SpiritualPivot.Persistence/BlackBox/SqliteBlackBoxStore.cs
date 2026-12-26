@@ -105,7 +105,7 @@ public sealed class SqliteBlackBoxStore : IBlackBoxSink, IBlackBoxQuery
     private void WriteDayBatchLocked(string dateKey, IEnumerable<BlackBoxEvent> batch)
     {
         var connection = EnsureWriterLocked(dateKey);
-        using var transaction = connection.BeginTransaction();
+        using var transaction = SqliteDatabase.BeginImmediateTransaction(connection);
         connection.Execute(InsertEventSql, batch.Select(static e => new
         {
             RunId = e.RunId.ToString("D"),
@@ -135,12 +135,15 @@ public sealed class SqliteBlackBoxStore : IBlackBoxSink, IBlackBoxQuery
         _activeDate = null;
 
         var path = Path.Combine(_directory, dateKey + FileSuffix);
-        var connection = OpenConnection(path, SqliteOpenMode.ReadWriteCreate);
+        var connection = SqliteDatabase.OpenConnection(path, SqliteOpenMode.ReadWriteCreate, defaultTimeout: 3, foreignKeys: false);
         try
         {
+            var version = connection.ExecuteScalar<long>("PRAGMA user_version;");
+            if (version > FormatVersion)
+                throw new InvalidDataException($"不支持的黑匣子库格式版本：{version}（支持最高 {FormatVersion}）。");
             connection.Execute("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;");
             connection.Execute(CreateSchemaSql);
-            connection.Execute($"PRAGMA user_version = {FormatVersion};");
+            if (version < FormatVersion) connection.Execute($"PRAGMA user_version = {FormatVersion};");
             _writer = connection;
             _activeDate = dateKey;
             return connection;
@@ -170,7 +173,7 @@ public sealed class SqliteBlackBoxStore : IBlackBoxSink, IBlackBoxQuery
             parameters.Add("Limit", remaining);
             try
             {
-                using var connection = OpenConnection(file, SqliteOpenMode.ReadOnly);
+                using var connection = SqliteDatabase.OpenConnection(file, SqliteOpenMode.ReadOnly, defaultTimeout: 3, foreignKeys: false);
                 if (!SqliteDatabase.TableExists(connection, null, "BlackBoxEvents")) continue;
                 var rows = connection.Query<EventRow>(sql, parameters);
                 foreach (var row in rows) results.Add(ToEvent(row));
@@ -243,16 +246,6 @@ public sealed class SqliteBlackBoxStore : IBlackBoxSink, IBlackBoxQuery
         row.TargetId is null ? null : Guid.ParseExact(row.TargetId, "D"),
         row.TargetName,
         row.DetailJson);
-
-    private static SqliteConnection OpenConnection(string filePath, SqliteOpenMode mode)
-    {
-        var connection = new SqliteConnection(new SqliteConnectionStringBuilder
-        {
-            DataSource = filePath, Mode = mode, Pooling = false, DefaultTimeout = 3
-        }.ConnectionString);
-        connection.Open();
-        return connection;
-    }
 
     private static string FormatDate(DateTimeOffset utcAt) =>
         utcAt.ToUniversalTime().ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);

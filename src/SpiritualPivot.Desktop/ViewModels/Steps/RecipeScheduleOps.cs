@@ -7,6 +7,9 @@ namespace SpiritualPivot.Desktop.ViewModels.Steps;
 /// <summary>参数包与时序组命名、步骤同步、错误映射与摘要辅助方法。</summary>
 internal static class RecipeScheduleOps
 {
+    internal static IReadOnlyList<string> DurationUnitLabels { get; } =
+        [.. StepParameters.DurationUnitChoices.Select(choice => choice.Label)];
+
     public static IReadOnlyDictionary<Guid, IReadOnlyDictionary<string, StepParamValue>> CopyNonEmpty(
         Dictionary<Guid, Dictionary<string, StepParamValue>> store) =>
         store.Where(e => e.Value.Count > 0)

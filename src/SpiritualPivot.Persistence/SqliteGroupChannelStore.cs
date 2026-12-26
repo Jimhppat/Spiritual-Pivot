@@ -82,11 +82,7 @@ internal static class SqliteGroupChannelStore
     }
 
     private static bool HasParent(SqliteConnection connection, SqliteTransaction? transaction, string table) =>
-        HasColumn(connection, transaction, table, "ParentId");
-
-    private static bool HasColumn(SqliteConnection connection, SqliteTransaction? transaction, string table, string column) =>
-        connection.ExecuteScalar<long>("SELECT COUNT(*) FROM pragma_table_info(@table) WHERE name = @column;",
-            new { table, column }, transaction) == 1;
+        SqliteDatabase.ColumnExists(connection, transaction, table, "ParentId");
 
     private static (string Groups, string Members) TablesOf(NodeGroupKind kind) => kind switch
     {
@@ -124,7 +120,7 @@ internal static class SqliteGroupChannelStore
         try
         {
             // 早期的通道没有功能，再次保存时补上这一列。
-            var function = HasColumn(connection, transaction, ChannelsTableName, "Function") ? "Function" : "'None' AS Function";
+            var function = SqliteDatabase.ColumnExists(connection, transaction, ChannelsTableName, "Function") ? "Function" : "'None' AS Function";
             var rows = connection.Query<ChannelRow>(
                 $"SELECT Id, NodeId, Name, {function} FROM ChannelTwins ORDER BY Position;", transaction: transaction);
             return Array.AsReadOnly(rows.Select(row => new ChannelTwin(row.Id, row.NodeId, row.Name, ParseFunction(row))).ToArray());
@@ -139,7 +135,7 @@ internal static class SqliteGroupChannelStore
         SqliteConnection connection, SqliteTransaction transaction, IReadOnlyList<ChannelTwin> channels)
     {
         connection.Execute(CreateChannelSchemaSql, transaction: transaction);
-        if (!HasColumn(connection, transaction, ChannelsTableName, "Function"))
+        if (!SqliteDatabase.ColumnExists(connection, transaction, ChannelsTableName, "Function"))
             connection.Execute("ALTER TABLE ChannelTwins ADD COLUMN Function TEXT NOT NULL DEFAULT 'None';", transaction: transaction);
         connection.Execute("DELETE FROM ChannelTwins;", transaction: transaction);
         connection.Execute(

@@ -33,17 +33,6 @@ public partial class ProjectDialog : Window
         return file.TryGetLocalPath() ?? throw new IOException("请选择本地项目数据库文件。");
     }
 
-    internal static async Task<string?> GetProjectNameAsync(Window owner, string projectDirectory)
-    {
-        var dialog = new ProjectDialog("新建项目", projectDirectory, "创建");
-        AutomationProperties.SetName(dialog.Message, $"项目存储路径 {projectDirectory}");
-        dialog.ProjectName.IsVisible = true;
-        dialog.Accept.IsEnabled = false;
-        dialog.Accept.IsDefault = true;
-        dialog.Opened += (_, _) => dialog.ProjectName.Focus();
-        return await dialog.ShowDialog<Choice>(owner) == Choice.Accept ? dialog.ProjectName.Text!.Trim() : null;
-    }
-
     internal static async Task<string?> RenameChannelAsync(Window owner, string path, string name)
     {
         var dialog = new ProjectDialog("通道改名", path, "确定");

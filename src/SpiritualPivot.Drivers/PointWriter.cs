@@ -6,9 +6,6 @@ namespace SpiritualPivot.Drivers;
 /// <summary>按点位表写入 PLC 并读回核对，不自动重发。</summary>
 internal static class PointWriter
 {
-    private static readonly TimeSpan Quiet = TimeSpan.FromMilliseconds(100);
-    private static readonly TimeSpan RecoveryLimit = TimeSpan.FromSeconds(2);
-
     // 排队太久的命令不再执行，避免设备过一会儿突然动作。
     private static readonly TimeSpan TurnLimit = TimeSpan.FromSeconds(5);
 
@@ -94,5 +91,5 @@ internal static class PointWriter
     }
 
     private static Task SilenceAsync(IBytePipe pipe) =>
-        BusSilence.WaitAsync(pipe, Quiet, RecoveryLimit, TimeProvider.System, CancellationToken.None);
+        BusSilence.WaitAsync(pipe, CancellationToken.None);
 }

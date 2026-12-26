@@ -32,7 +32,7 @@ public sealed record RecipeTimelineStage(
     public double DurationSeconds => EndSeconds - StartSeconds;
 }
 
-/// <summary>支持串行时序组、组内循环与双层总时长回绕截断的多轨时间轴投影。</summary>
+/// <summary>支持串行时序组、循环与双层总时长截断的多轨时间轴。</summary>
 public sealed class RecipeTimeline
 {
     public const int DefaultMaxExpandedSegments = 500;

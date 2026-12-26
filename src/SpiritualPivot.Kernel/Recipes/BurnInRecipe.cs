@@ -2,7 +2,7 @@ using SpiritualPivot.Kernel.Steps;
 
 namespace SpiritualPivot.Kernel.Recipes;
 
-/// <summary>配方内可复用的命名模块参数包，按流程步骤标识保存源/载设定值。</summary>
+/// <summary>配方内可复用的模块参数包，按步骤保存源/载设定值。</summary>
 public sealed record RecipeParameterPack
 {
     public const int MaxNameLength = 64;
@@ -31,7 +31,7 @@ public sealed record RecipeDuration(StepParamValue Duration, string Unit);
 /// <summary>配方时序树中的一项：单个运行阶段或循环容器。</summary>
 public abstract record RecipeScheduleItem;
 
-/// <summary>配方时序中的单个运行阶段：引用指定参数包、运行时长与单段重复次数。</summary>
+/// <summary>配方时序中的单个运行阶段，关联参数包、时长与次数。</summary>
 public sealed record RecipeStage(
     Guid PackId,
     StepParamValue Duration,
@@ -43,7 +43,7 @@ public sealed record RecipeStageLoop(
     int Count,
     IReadOnlyList<RecipeScheduleItem> Items) : RecipeScheduleItem;
 
-/// <summary>串行执行的时序组：本组全部完成（或跑满组总时长）后才进入下一组。</summary>
+/// <summary>串行时序组：本组完成或跑满组总时长后进入下一组。</summary>
 public sealed record RecipeScheduleGroup(
     Guid Id,
     string Name,
@@ -53,7 +53,7 @@ public sealed record RecipeScheduleGroup(
     public const int MaxNameLength = 64;
 }
 
-/// <summary>老化测试配方：适用产品、绑定测试流程、模块参数包与串行时序组。</summary>
+/// <summary>老化测试配方：含适用产品、绑定流程、参数包与时序组。</summary>
 public sealed record BurnInRecipe
 {
     public const int MaxNameLength = 128;

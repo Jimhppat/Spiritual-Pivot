@@ -1,5 +1,6 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:mi="using:Material.Icons.Avalonia"
              x:Class="SpiritualPivot.Desktop.Controls.ProjectErrorToast"
              HorizontalAlignment="Center" VerticalAlignment="Top" Margin="16,8,16,0"
              MaxWidth="640" IsHitTestVisible="False" Focusable="False" ClipToBounds="False">
@@ -8,8 +9,8 @@
     <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
       <Border Width="32" Height="32" CornerRadius="16" Background="{StaticResource SignalBrush}"
               VerticalAlignment="Center">
-        <Path Width="4" Height="18" Stroke="{StaticResource InkBrush}" StrokeThickness="3.5"
-              Data="M2,0 V11 M2,14 V18" HorizontalAlignment="Center" VerticalAlignment="Center" />
+        <mi:MaterialIcon Kind="ExclamationThick" Width="18" Height="18" Foreground="{StaticResource InkBrush}"
+                         HorizontalAlignment="Center" VerticalAlignment="Center" />
       </Border>
       <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
         <TextBlock x:Name="Heading" Foreground="{StaticResource AcidBrush}" FontSize="14"

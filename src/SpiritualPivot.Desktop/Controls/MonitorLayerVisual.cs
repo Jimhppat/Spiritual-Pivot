@@ -160,7 +160,7 @@ internal sealed class MonitorLayerVisual(
         var cellBorder = new Border
         {
             Classes = { "brutal-cell" },
-            Cursor = new Cursor(StandardCursorType.Hand),
+            Cursor = BrutalTheme.HandCursor,
             Child = innerGrid
         };
         cellBorder.Classes.Set("selected", isSelected);

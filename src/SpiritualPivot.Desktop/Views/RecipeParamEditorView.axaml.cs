@@ -7,7 +7,7 @@ using SpiritualPivot.Desktop.ViewModels.Steps;
 
 namespace SpiritualPivot.Desktop.Views;
 
-/// <summary>测试配方参数与时序编辑页，保存、返回和独立时间轴窗体由本页管理。</summary>
+/// <summary>测试配方编辑页，管理保存、返回与独立时间轴窗体。</summary>
 public partial class RecipeParamEditorView : UserControl
 {
     private TimelineDetailWindow? _detailWindow;

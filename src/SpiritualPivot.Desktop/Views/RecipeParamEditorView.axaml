@@ -46,6 +46,12 @@
     <Style Selector="Border.loopCard.selected">
       <Setter Property="Background" Value="{StaticResource SignalBrush}" />
     </Style>
+    <Style Selector="TextBlock.cardError">
+      <Setter Property="Foreground" Value="{StaticResource LinkBadBrush}" />
+    </Style>
+    <Style Selector="Border.selectableCard.selected TextBlock.cardError, Border.loopCard.selected TextBlock.cardError">
+      <Setter Property="Foreground" Value="{StaticResource InkBrush}" />
+    </Style>
     <Style Selector="Button.modeTab">
       <Setter Property="Height" Value="34" />
       <Setter Property="Padding" Value="16,0" />
@@ -182,8 +188,8 @@
                               <TextBlock Text="{Binding StageRefBadge}" Foreground="{StaticResource SurfaceBrush}" FontSize="11" FontWeight="Bold" />
                             </Border>
                           </Grid>
-                          <TextBlock Text="{Binding Error}" IsVisible="{Binding HasError}" FontSize="11" FontWeight="Bold"
-                                     TextWrapping="Wrap" Foreground="{StaticResource LinkBadBrush}" />
+                          <TextBlock Classes="cardError" Text="{Binding Error}" IsVisible="{Binding HasError}" FontSize="11" FontWeight="Bold"
+                                     TextWrapping="Wrap" />
                         </StackPanel>
                       </Border>
                     </DataTemplate>
@@ -368,8 +374,8 @@
                                 <TextBlock Text="{Binding DurationBadge}" Foreground="{StaticResource SurfaceBrush}" FontFamily="Consolas" FontSize="11" FontWeight="Bold" />
                               </Border>
                             </Grid>
-                            <TextBlock Text="{Binding Error}" IsVisible="{Binding HasError}" FontSize="11" FontWeight="Bold"
-                                       TextWrapping="Wrap" Foreground="{StaticResource LinkBadBrush}" />
+                            <TextBlock Classes="cardError" Text="{Binding Error}" IsVisible="{Binding HasError}" FontSize="11" FontWeight="Bold"
+                                       TextWrapping="Wrap" />
                           </StackPanel>
                         </Border>
                       </DataTemplate>
@@ -444,8 +450,7 @@
                                 <TextBox Width="60" Classes="number" Classes.invalid="{Binding IsCountInvalid}"
                                          Text="{Binding CountText, Mode=TwoWay}" AutomationProperties.Name="循环次数" />
                                 <TextBlock Classes="field" Text="次" />
-                                <TextBlock Classes="field" Margin="8,0,0,0" Text="{Binding Error}" IsVisible="{Binding HasError}"
-                                           Foreground="{StaticResource LinkBadBrush}" />
+                                <TextBlock Classes="field cardError" Margin="8,0,0,0" Text="{Binding Error}" IsVisible="{Binding HasError}" />
                               </StackPanel>
                             </StackPanel>
                           </Grid>
@@ -485,8 +490,7 @@
                               <TextBlock Grid.Column="8" Classes="field" Text="次" />
                               <TextBlock Grid.Column="9" Classes="field" FontFamily="Consolas" Text="{Binding Summary}" TextTrimming="CharacterEllipsis" />
                             </Grid>
-                            <TextBlock Text="{Binding Error}" IsVisible="{Binding HasError}" FontWeight="Bold" TextWrapping="Wrap"
-                                       Foreground="{StaticResource LinkBadBrush}" />
+                            <TextBlock Classes="cardError" Text="{Binding Error}" IsVisible="{Binding HasError}" FontWeight="Bold" TextWrapping="Wrap" />
                           </StackPanel>
                         </Border>
                       </Grid>

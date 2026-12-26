@@ -7,9 +7,6 @@ namespace SpiritualPivot.Desktop.ViewModels.Steps;
 /// <summary>测试配方编辑页：解耦模块参数包、串行时序组与实时时间轴。</summary>
 public sealed class RecipeEditorViewModel : EditNode
 {
-    private static readonly IReadOnlyList<string> DefaultDurationUnits =
-        [.. StepParameters.DurationUnitChoices.Select(choice => choice.Label)];
-
     private readonly Func<BurnInRecipe, RecipeDocument> _save;
     private readonly List<ParameterPackItem> _packs = [];
     private readonly List<ScheduleGroupItem> _groups = [];
@@ -66,7 +63,7 @@ public sealed class RecipeEditorViewModel : EditNode
     public bool CanUngroupSchedule => SelectedGroup?.Tree.CanUngroup == true;
     public bool CanMoveScheduleUp => SelectedGroup?.Tree.CanMoveUp == true;
     public bool CanMoveScheduleDown => SelectedGroup?.Tree.CanMoveDown == true;
-    public IReadOnlyList<string> TotalDurationUnitLabels => DefaultDurationUnits;
+    public IReadOnlyList<string> TotalDurationUnitLabels => RecipeScheduleOps.DurationUnitLabels;
     public string TotalDurationUnitCode => StepParameters.DurationUnitChoices[_totalDurationUnitIndex].Code;
     public string TotalDurationError { get; private set; } = "";
     public bool HasTotalDurationError => TotalDurationError.Length > 0;

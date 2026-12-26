@@ -3,7 +3,7 @@ using SpiritualPivot.Kernel.Steps;
 
 namespace SpiritualPivot.Persistence;
 
-/// <summary>流程步骤结构（含流程级延时）与步骤参数映射表的 JSON 读写。</summary>
+/// <summary>流程步骤（含延时）与参数映射表的 JSON 读写。</summary>
 internal static class StepPlanFormat
 {
     public const string StepsField = "steps";

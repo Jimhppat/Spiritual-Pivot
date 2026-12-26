@@ -55,7 +55,7 @@ internal static class SqlitePointStore
         try
         {
             var added = string.Join(", ", AddedColumns.Select(column =>
-                HasColumn(connection, transaction, column.Name) ? column.Name : $"{column.Default} AS {column.Name}"));
+                SqliteDatabase.ColumnExists(connection, transaction, TableName, column.Name) ? column.Name : $"{column.Default} AS {column.Name}"));
             var rows = connection.Query<PointRecord>(
                 $"SELECT DeviceId, Area, Number, Name, Type, CanWrite, Note, {added} FROM ConnectionPoints ORDER BY Position;",
                 transaction: transaction);
@@ -79,7 +79,7 @@ internal static class SqlitePointStore
     {
         if (points.All(point => point.PointId.HasValue)) return points;
         if (!points.Any(point => point.PointId.HasValue) &&
-            (!SqliteDatabase.TableExists(connection, transaction, TableName) || HasColumn(connection, transaction, "PointId")))
+            (!SqliteDatabase.TableExists(connection, transaction, TableName) || SqliteDatabase.ColumnExists(connection, transaction, TableName, "PointId")))
             return points;
         return Array.AsReadOnly(points.Select(point => point.PointId.HasValue
             ? point : point with { PointId = Guid.CreateVersion7() }).ToArray());
@@ -91,7 +91,7 @@ internal static class SqlitePointStore
         // 点位引用温区，温区表要先存在。
         SqliteGroupChannelStore.CreateGroupTables(connection, transaction);
         connection.Execute(CreateSql, transaction: transaction);
-        foreach (var (name, definition, _) in AddedColumns.Where(column => !HasColumn(connection, transaction, column.Name)))
+        foreach (var (name, definition, _) in AddedColumns.Where(column => !SqliteDatabase.ColumnExists(connection, transaction, TableName, column.Name)))
             connection.Execute($"ALTER TABLE ConnectionPoints ADD COLUMN {name} {definition};", transaction: transaction);
         connection.Execute("DELETE FROM ConnectionPoints;", transaction: transaction);
         connection.Execute("""
@@ -111,9 +111,6 @@ internal static class SqlitePointStore
             Role = point.Role.ToString()
         }), transaction);
     }
-
-    private static bool HasColumn(SqliteConnection connection, SqliteTransaction? transaction, string name) => connection.ExecuteScalar<long>(
-        "SELECT COUNT(*) FROM pragma_table_info('ConnectionPoints') WHERE name = @name;", new { name }, transaction) == 1;
 
     private static decimal ParseScale(PointRecord row) =>
         decimal.TryParse(row.Scale, NumberStyles.Float, CultureInfo.InvariantCulture, out var scale) ? scale

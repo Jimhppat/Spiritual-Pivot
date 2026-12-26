@@ -48,7 +48,7 @@ public static class FlowPlanOps
     }
 
     /// <summary>把连续项移至目标槽位，并清理移空的原循环。</summary>
-    public static void MoveTo(PlanEdit plan, IReadOnlyList<ItemEdit> items, FlowSlot target)
+    public static void MoveTo(IReadOnlyList<ItemEdit> items, FlowSlot target)
     {
         var source = items[0].Parent;
         var sourceIndex = IndexOf(items[0]);
@@ -58,7 +58,6 @@ public static class FlowPlanOps
         PlanEdit.Take(items);
         PlanEdit.Insert(target.Container, adjusted, items);
         RemoveEmptyLoops(source);
-        _ = plan;
     }
 
     /// <summary>查询目标槽位处尚未闭合的成对功能码集合。</summary>

@@ -25,7 +25,6 @@ public sealed class TopologyNodeViewModel(
 
     public string Name => node.Name;
     public NodeType Type => node.Type;
-    public string? ParentPath => parent?.Path;
     public string Path => parent is null ? Name : $"{parent.Path} / {Name}";
     public string TypeName => Label(node.Type);
     public string? ChildTypeName => Profile.GetAllowedChildType(node.Type) is { } type ? Label(type) : null;

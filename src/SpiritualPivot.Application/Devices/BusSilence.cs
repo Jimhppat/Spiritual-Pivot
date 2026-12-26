@@ -5,6 +5,12 @@ namespace SpiritualPivot.Application.Devices;
 /// <summary>收发失败后丢弃迟到数据，等总线静默。</summary>
 public static class BusSilence
 {
+    public static readonly TimeSpan DefaultQuiet = TimeSpan.FromMilliseconds(100);
+    public static readonly TimeSpan DefaultRecoveryLimit = TimeSpan.FromSeconds(2);
+
+    public static Task WaitAsync(IBytePipe pipe, CancellationToken token) =>
+        WaitAsync(pipe, DefaultQuiet, DefaultRecoveryLimit, TimeProvider.System, token);
+
     public static async Task WaitAsync(IBytePipe pipe, TimeSpan quiet, TimeSpan limit, TimeProvider time, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();

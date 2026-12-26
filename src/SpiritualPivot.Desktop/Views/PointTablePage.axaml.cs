@@ -85,7 +85,7 @@ public partial class PointTablePage : ContentPage
         box.SetCurrentValue(TextBox.TextProperty, item.TextOf(field));
     }
 
-    // 回车跳到下一行的同一列，内容不对时留在原处；Esc 放弃修改。
+    // 回车跳到下行列，有误留原处；Esc 放弃修改。
     private void OnCellKeyDown(object? sender, KeyEventArgs e)
     {
         if (e.Key is not (Key.Enter or Key.Escape) || sender is not TextBox { DataContext: PointItem item, Tag: PointField field } box) return;

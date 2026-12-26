@@ -31,7 +31,7 @@ public sealed class PlanLoop(int count, IReadOnlyList<PlanItem> items) : PlanIte
 /// <summary>流程暴露给测试配方填写硬件模块参数的一个步骤。</summary>
 public sealed record FlowParameterStep(Guid StepId, string StepNumber, string FunctionCode, string DisplayName);
 
-/// <summary>按顶层保持运行锚点拆分的三段流程结构：启动段、驻留锚点、收尾段。</summary>
+/// <summary>按保持运行锚点拆分的三段流程：启动、驻留、收尾。</summary>
 public sealed record FlowPhases(IReadOnlyList<PlanItem> Startup, PlanStep? Hold, IReadOnlyList<PlanItem> Teardown);
 
 /// <summary>纯流程结构编排：含功能先后、循环、稳定步骤标识与流程级延时。</summary>
@@ -53,7 +53,7 @@ public sealed class StepPlan(IReadOnlyList<PlanItem> items)
         return new(Items, null, []);
     }
 
-    /// <summary>按显示顺序返回暴露给测试配方的硬件模块参数步骤（不含时间步骤）。</summary>
+    /// <summary>按显示顺序返回暴露给配方的硬件模块参数步骤。</summary>
     public IReadOnlyList<FlowParameterStep> ParameterSteps()
     {
         var result = new List<FlowParameterStep>();

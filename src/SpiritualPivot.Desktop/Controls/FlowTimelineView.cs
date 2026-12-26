@@ -8,7 +8,7 @@ using SpiritualPivot.Kernel.Steps;
 
 namespace SpiritualPivot.Desktop.Controls;
 
-/// <summary>配方多阶段运行时间轴控件，工业新野兽派硬框渲染，支持交互选中高亮。</summary>
+/// <summary>配方多阶段运行时间轴控件，支持硬框渲染与交互选中。</summary>
 public sealed class FlowTimelineView : Control
 {
     public static readonly StyledProperty<RecipeTimeline?> TimelineProperty =
@@ -25,8 +25,7 @@ public sealed class FlowTimelineView : Control
     private static readonly Pen GridPen = new(BrutalTheme.Separator, 1);
     private static readonly Pen SelectPen = new(BrutalTheme.Signal, 2.5);
     private static readonly Typeface LabelFace = new(BrutalTheme.DisplayFont, FontStyle.Normal, FontWeight.ExtraBold);
-    private static readonly Typeface MonoFace = new("Consolas", FontStyle.Normal, FontWeight.Bold);
-    private static readonly Cursor HandCursor = new(StandardCursorType.Hand);
+    private static readonly Typeface MonoFace = new(BrutalTheme.MonoFont, FontStyle.Normal, FontWeight.Bold);
     private readonly Dictionary<(string Text, double Size, bool Mono, IBrush Brush), FormattedText> _textCache = [];
 
     static FlowTimelineView()
@@ -58,7 +57,7 @@ public sealed class FlowTimelineView : Control
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
-        if (change.Property == IsInteractiveProperty) Cursor = IsInteractive ? HandCursor : Cursor.Default;
+        if (change.Property == IsInteractiveProperty) Cursor = IsInteractive ? BrutalTheme.HandCursor : Cursor.Default;
         else if (change.Property == TimelineProperty) _textCache.Clear();
     }
 

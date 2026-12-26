@@ -115,9 +115,11 @@ public static class PointTable
         return areas.FirstOrDefault(area => area.Name == name);
     }
 
+    private static readonly char[] Digits = "0123456789".ToCharArray();
+
     /// <summary>点位中编号之前的部分，如 D100 为 D。</summary>
     public static string AreaNameOf(string? address) =>
-        (address ?? "").Trim().ToUpperInvariant().TrimEnd("0123456789".ToCharArray());
+        (address ?? "").Trim().ToUpperInvariant().TrimEnd(Digits);
 
     /// <summary>点位不适用于这些点位区时返回原因。</summary>
     public static string? Misfit(PlcPoint point, IReadOnlyList<PointArea> areas)

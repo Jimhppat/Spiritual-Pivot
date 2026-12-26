@@ -3,12 +3,9 @@ using SpiritualPivot.Kernel.Steps;
 
 namespace SpiritualPivot.Desktop.ViewModels.Steps;
 
-/// <summary>时序编辑器中的单个串行时序组：持有名称、可选组总时长与组内时序树。</summary>
+/// <summary>时序编辑器中的单个串行时序组。</summary>
 public sealed class ScheduleGroupItem : EditNode
 {
-    private static readonly IReadOnlyList<string> DefaultDurationUnits =
-        [.. StepParameters.DurationUnitChoices.Select(choice => choice.Label)];
-
     private readonly Action _onEdited;
     private string _name;
     private string? _totalDurationText;
@@ -21,7 +18,7 @@ public sealed class ScheduleGroupItem : EditNode
 
     public Guid Id { get; }
     public ScheduleTreeEdit Tree { get; } = new();
-    public IReadOnlyList<string> DurationUnitLabels => DefaultDurationUnits;
+    public IReadOnlyList<string> DurationUnitLabels => RecipeScheduleOps.DurationUnitLabels;
     public string TotalDurationUnitCode => StepParameters.DurationUnitChoices[_totalDurationUnitIndex].Code;
     public string Error { get; private set; } = "";
     public bool HasError => Error.Length > 0;

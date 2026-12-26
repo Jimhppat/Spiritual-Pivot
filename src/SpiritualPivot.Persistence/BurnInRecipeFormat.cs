@@ -4,7 +4,7 @@ using SpiritualPivot.Kernel.Steps;
 
 namespace SpiritualPivot.Persistence;
 
-/// <summary>.burnin 配方 JSON 序列化与严格结构校验（支持 v1/v2 兼容读取，写出 v1/v3）。</summary>
+/// <summary>.burnin 配方 JSON 读写与结构校验。</summary>
 internal static class BurnInRecipeFormat
 {
     private const string Label = "配方文件";

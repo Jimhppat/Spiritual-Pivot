@@ -6,9 +6,6 @@ namespace SpiritualPivot.Drivers;
 /// <summary>按点位表读 PLC，只读不写。</summary>
 internal static class PointReader
 {
-    private static readonly TimeSpan Quiet = TimeSpan.FromMilliseconds(100);
-    private static readonly TimeSpan RecoveryLimit = TimeSpan.FromSeconds(2);
-
     public static async Task<string?> ReadAsync(IBusCommunicationService service, DriverLibrary drivers, DeviceDefinition device,
         IReadOnlyList<PlcPoint> points, Func<IReadOnlyList<PointSample>, bool> report, CancellationToken cancellationToken)
     {
@@ -38,13 +35,13 @@ internal static class PointReader
         return error;
     }
 
-    // 应答不带编号，上一轮或识别请求的迟到应答可能被当成这次的，先清空。
+    // 应答不带编号，先清空迟到帧防串包。
     private static async Task<ProbeResult> ReadBlockAsync(DriverLibrary drivers, IBytePipe pipe, DeviceDefinition device,
         PointBlock block, bool isolate, CancellationToken cancellationToken)
     {
         if (isolate)
         {
-            try { await BusSilence.WaitAsync(pipe, Quiet, RecoveryLimit, TimeProvider.System, cancellationToken).ConfigureAwait(false); }
+            try { await BusSilence.WaitAsync(pipe, cancellationToken).ConfigureAwait(false); }
             catch (IOException ex) { return new ProbeResult([], ex.Message, [], [], TimeSpan.Zero); }
         }
 

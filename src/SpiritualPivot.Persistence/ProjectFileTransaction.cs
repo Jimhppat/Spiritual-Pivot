@@ -80,7 +80,7 @@ internal static class ProjectFileTransaction
         var candidatePoints = overrides?.Points ?? current.Points;
         PlcPoint.Validate(candidatePoints, candidateDevices);
 
-        var ctx = new WriteContext(databaseFilePath, positionsFilePath, updateJson);
+        var ctx = new WriteContext(positionsFilePath, updateJson);
         TResult result;
         try
         {
@@ -334,9 +334,8 @@ internal static class ProjectFileTransaction
         catch (Exception ex) { (errors ??= []).Add(ex); }
     }
 
-    private sealed class WriteContext(string databaseFilePath, string positionsFilePath, bool updateJson)
+    private sealed class WriteContext(string positionsFilePath, bool updateJson)
     {
-        public string DatabaseFilePath { get; } = databaseFilePath;
         public string PositionsFilePath { get; } = positionsFilePath;
         public bool UpdateJson { get; } = updateJson;
         public SqliteConnection? Connection;

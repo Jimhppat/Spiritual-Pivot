@@ -86,7 +86,7 @@ public sealed class SqliteScanSessionStore : IScanSessionStore
         {
             try
             {
-                using var connection = OpenConnection(path, SqliteOpenMode.ReadOnly);
+                using var connection = SqliteDatabase.OpenConnection(path, SqliteOpenMode.ReadOnly, defaultTimeout: 1, foreignKeys: true);
                 if (connection.ExecuteScalar<long>("PRAGMA user_version;") < ControlGroupFormatVersion) continue;
                 var groupId = connection.ExecuteScalar<string?>("SELECT ControlGroupId FROM ScanSession;");
                 if (string.Equals(groupId, expected, StringComparison.Ordinal)) return path;
@@ -160,7 +160,7 @@ public sealed class SqliteScanSessionStore : IScanSessionStore
 
     private static void WriteTempSession(string tempPath, ScanSession session)
     {
-        using var connection = OpenConnection(tempPath, SqliteOpenMode.ReadWriteCreate);
+        using var connection = SqliteDatabase.OpenConnection(tempPath, SqliteOpenMode.ReadWriteCreate, defaultTimeout: 1, foreignKeys: true);
         using var transaction = connection.BeginTransaction();
         connection.Execute(CreateSchemaSql, transaction: transaction);
         connection.Execute(
@@ -199,7 +199,7 @@ public sealed class SqliteScanSessionStore : IScanSessionStore
 
     private static SqliteScanSessionStore OpenStore(string filePath)
     {
-        var connection = OpenConnection(filePath, SqliteOpenMode.ReadWrite);
+        var connection = SqliteDatabase.OpenConnection(filePath, SqliteOpenMode.ReadWrite, defaultTimeout: 1, foreignKeys: true);
         try
         {
             connection.Execute("PRAGMA locking_mode = EXCLUSIVE; PRAGMA synchronous = FULL;");
@@ -216,16 +216,6 @@ public sealed class SqliteScanSessionStore : IScanSessionStore
             throw new IOException($"扫描会话正被其他程序使用：{filePath}。", ex);
         }
         catch { connection.Dispose(); throw; }
-    }
-
-    private static SqliteConnection OpenConnection(string filePath, SqliteOpenMode mode)
-    {
-        var connection = new SqliteConnection(new SqliteConnectionStringBuilder
-        {
-            DataSource = filePath, Mode = mode, ForeignKeys = true, Pooling = false, DefaultTimeout = 1
-        }.ConnectionString);
-        connection.Open();
-        return connection;
     }
 
     private ScanSession Load()

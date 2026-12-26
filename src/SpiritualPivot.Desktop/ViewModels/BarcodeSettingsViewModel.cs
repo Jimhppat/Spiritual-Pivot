@@ -7,7 +7,6 @@ namespace SpiritualPivot.Desktop.ViewModels;
 internal sealed class BarcodeSettingsViewModel : INotifyPropertyChanged
 {
     private readonly TopologyPageViewModel _topology;
-    private readonly Guid _selectedNodeId;
     private string? _batchCountText;
     private ScopeItem _selectedScope;
     private TypeItem _selectedType;
@@ -16,7 +15,6 @@ internal sealed class BarcodeSettingsViewModel : INotifyPropertyChanged
     public BarcodeSettingsViewModel(TopologyPageViewModel topology)
     {
         _topology = topology;
-        _selectedNodeId = topology.SelectedNode?.Id ?? topology.RootId;
 
         var defaults = topology.BarcodeDefaults;
         Defaults = topology.Profile.EnabledLevels

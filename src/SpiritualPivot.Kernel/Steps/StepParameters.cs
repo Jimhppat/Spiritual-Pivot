@@ -89,7 +89,7 @@ public static class StepParameters
         .. LimitSpecs
     ];
 
-    /// <summary>返回指定硬件模块步骤允许的参数定义，闭合步骤与延时步骤无模块参数。</summary>
+    /// <summary>返回模块步骤允许的参数定义，闭合与延时步骤无参数。</summary>
     public static IReadOnlyList<StepParamSpec> Of(string functionCode, bool isEnd) => isEnd ? []
         : functionCode == FlowFunctions.Power.Code ? PowerSpecs
         : functionCode == FlowFunctions.Load.Code ? LoadSpecs
@@ -104,18 +104,18 @@ public static class StepParameters
     /// <summary>判断配方阶段时间单位码是否为 s / min / h。</summary>
     public static bool IsValidDurationUnit(string? unit) => TryDurationMultiplier(unit, out _);
 
-    /// <summary>判断流程延时单位码是否为 ms / s（兼容旧版 min / h）。</summary>
+    /// <summary>判断延时单位码是否有效（ms/s 及旧版 min/h）。</summary>
     public static bool IsValidDelayUnit(string? unit) => TryDelayMultiplier(unit, out _);
 
     /// <summary>将配方时长数值与单位码换算为有限正秒数。</summary>
     public static bool TryConvertDurationSeconds(StepParamValue? duration, string? unit, out double seconds) =>
         TryConvertSeconds(duration, unit, TryDurationMultiplier, out seconds);
 
-    /// <summary>将流程延时数值与单位码（支持 ms/s 及旧版 min/h）换算为有限正秒数。</summary>
+    /// <summary>将延时数值与单位码换算为有限正秒数。</summary>
     public static bool TryConvertDelaySeconds(StepParamValue? duration, string? unit, out double seconds) =>
         TryConvertSeconds(duration, unit, TryDelayMultiplier, out seconds);
 
-    /// <summary>将秒数格式化为紧凑可读时长（如 500ms、30s、1m 30s、1h 30m）。</summary>
+    /// <summary>将秒数格式化为紧凑可读时长。</summary>
     public static string FormatDuration(double seconds)
     {
         if (!double.IsFinite(seconds) || seconds <= 0) return "0s";
@@ -156,7 +156,7 @@ public static class StepParameters
         return string.Join(" · ", parts);
     }
 
-    /// <summary>校验步骤的参数值、上下限范围与时长换算溢出。</summary>
+    /// <summary>校验硬件模块步骤的参数值与上下限范围。</summary>
     public static void Validate(
         FlowFunction function,
         bool isEnd,

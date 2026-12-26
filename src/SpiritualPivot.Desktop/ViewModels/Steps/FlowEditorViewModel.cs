@@ -107,7 +107,7 @@ public sealed class FlowEditorViewModel : EditNode
         ItemEdit[] moving = [.. items];
         var anchor = moving.Contains(_anchor) ? _anchor : moving[0];
         var lead = moving.Contains(_lead) ? _lead : moving[^1];
-        Apply(moving, () => FlowPlanOps.MoveTo(Plan, moving, target));
+        Apply(moving, () => FlowPlanOps.MoveTo(moving, target));
         (_anchor, _lead) = (anchor, lead);
         return true;
     }

@@ -129,7 +129,7 @@ public sealed class FlowPreviewRow(Guid? stepId, string number, int depth, bool 
     internal void SetSummary(string text) { if (Summary == text) return; Summary = text; Notify(nameof(Summary)); }
 }
 
-/// <summary>构建模块参数卡片、动态单位联动、只读流程预览与时序总时长摘要。</summary>
+/// <summary>构建参数卡片、单位联动、只读预览与时序摘要。</summary>
 internal static class FlowPreviewBuilder
 {
     public static IReadOnlyList<StepParamCard> BuildModuleCards(

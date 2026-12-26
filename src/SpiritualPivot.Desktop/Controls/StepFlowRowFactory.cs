@@ -95,7 +95,7 @@ internal static class StepFlowRowFactory
         {
             Background = BrutalTheme.Bone, BorderBrush = BrutalTheme.Ink, BorderThickness = new(1.5),
             Padding = new(6, 1), VerticalAlignment = VerticalAlignment.Center,
-            Child = new TextBlock { Text = row.Number, FontFamily = new("Consolas"), FontWeight = FontWeight.Bold, FontSize = 12 }
+            Child = new TextBlock { Text = row.Number, FontFamily = BrutalTheme.MonoFont, FontWeight = FontWeight.Bold, FontSize = 12 }
         };
         var grid = new Grid { ColumnDefinitions = new(step.IsTiming ? "Auto,Auto,Auto,Auto,*" : "Auto,Auto,Auto,*"), ColumnSpacing = 8 };
         Place(grid, CreateHandle(), 0);

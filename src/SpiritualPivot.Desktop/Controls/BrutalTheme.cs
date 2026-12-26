@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Input;
 using Avalonia.Media;
 
 namespace SpiritualPivot.Desktop.Controls;
@@ -14,6 +15,8 @@ internal static class BrutalTheme
     public static readonly IBrush Signal = new SolidColorBrush(Color.Parse("#FF4D00"));
     public static readonly IBrush Separator = new SolidColorBrush(Color.Parse("#CFCBC0"));
     public static readonly FontFamily DisplayFont = new("Bahnschrift, Microsoft YaHei UI");
+    public static FontFamily MonoFont { get; } = new("Consolas");
+    public static Cursor HandCursor { get; } = new(StandardCursorType.Hand);
 
     public static readonly IBrush IdleHazard = CreateHazardStripeBrush(Color.Parse("#D9FF00"), Color.Parse("#0D0D0D"));
     public static readonly IBrush ActiveHazard = CreateHazardStripeBrush(Color.Parse("#FF4D00"), Color.Parse("#0D0D0D"));

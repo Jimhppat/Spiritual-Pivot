@@ -1,4 +1,6 @@
 using System.Collections.Concurrent;
+using Dapper;
+using Microsoft.Data.Sqlite;
 using SpiritualPivot.Application.BlackBox;
 using SpiritualPivot.Application.Devices;
 using SpiritualPivot.Kernel.BlackBox;
@@ -239,6 +241,23 @@ public sealed class BlackBoxTests : IDisposable
 
         var window = ring.CaptureWindow(3, before: int.MaxValue, after: int.MaxValue);
         Assert.Equal([1L, 2, 3, 4, 5], window.Select(e => e.Sequence));
+    }
+
+    [Fact]
+    public async Task Store_NewerSchemaUserVersion_ThrowsInvalidDataExceptionOnWrite()
+    {
+        Directory.CreateDirectory(_tempDir);
+        var dbPath = Path.Combine(_tempDir, "2026-12-25.bb.db");
+        using (var conn = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = dbPath, Pooling = false }.ConnectionString))
+        {
+            conn.Open();
+            conn.Execute("PRAGMA user_version = 99;");
+        }
+
+        await using var store = new SqliteBlackBoxStore(_tempDir);
+        var ev = new BlackBoxEvent(1, Guid.CreateVersion7(), new DateTimeOffset(2026, 12, 25, 10, 0, 0, TimeSpan.Zero),
+            10, false, null, BlackBoxCategory.System, BlackBoxSeverity.Info, "Act", "新版本拦截");
+        await Assert.ThrowsAsync<InvalidDataException>(() => store.AppendBatchAsync([ev]).AsTask());
     }
 
     private sealed class ControlledSink : IBlackBoxSink

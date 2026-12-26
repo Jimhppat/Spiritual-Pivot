@@ -12,9 +12,6 @@ public delegate Task DevicePing(IBytePipe pipe, DeviceDefinition device, Cancell
 internal sealed class BusLatencyMonitor(
     IConnectionManager manager, DevicePing ping, TimeSpan interval, Action changed, IBlackBoxRecorder? blackBox = null)
 {
-    private static readonly TimeSpan Quiet = TimeSpan.FromMilliseconds(100);
-    private static readonly TimeSpan RecoveryLimit = TimeSpan.FromSeconds(2);
-
     private sealed class Session(IBytePipe pipe)
     {
         public readonly IBytePipe Pipe = pipe;
@@ -102,7 +99,7 @@ internal sealed class BusLatencyMonitor(
             ObjectDisposedException.ThrowIf(session.Pipe.Closed.IsCancellationRequested, session.Pipe);
             if (session.Dirty)
             {
-                await BusSilence.WaitAsync(session.Pipe, Quiet, RecoveryLimit, TimeProvider.System, cancellationToken).ConfigureAwait(false);
+                await BusSilence.WaitAsync(session.Pipe, cancellationToken).ConfigureAwait(false);
                 session.Dirty = false;
             }
             return await action(session.Pipe).ConfigureAwait(false);
@@ -189,7 +186,7 @@ internal sealed class BusLatencyMonitor(
         try
         {
             if (session.Dirty || device is null)
-                await BusSilence.WaitAsync(session.Pipe, Quiet, RecoveryLimit, TimeProvider.System, closed).ConfigureAwait(false);
+                await BusSilence.WaitAsync(session.Pipe, closed).ConfigureAwait(false);
             session.Dirty = false;
             if (device is null) return null;
             var started = Stopwatch.GetTimestamp();

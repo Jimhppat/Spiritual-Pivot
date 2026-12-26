@@ -73,12 +73,9 @@ public sealed class ParameterPackItem : EditNode
     }
 }
 
-/// <summary>时序编辑器中的单个运行阶段：绑定参数包、时长与单段循环次数。</summary>
+/// <summary>时序编辑器中的单个运行阶段。</summary>
 public sealed class TimingStageEdit : ScheduleNodeEdit
 {
-    private static readonly IReadOnlyList<string> DefaultUnitLabels =
-        [.. StepParameters.DurationUnitChoices.Select(choice => choice.Label)];
-
     private readonly Action _onEdited;
     private IReadOnlyList<ParameterPackItem> _packs = [];
     private int _selectedPackIndex = -1;
@@ -99,7 +96,7 @@ public sealed class TimingStageEdit : ScheduleNodeEdit
     public string StageBadge => $"#{Index}";
     public Guid? PackId { get; private set; }
     public IReadOnlyList<string> PackNames { get; private set; } = [];
-    public IReadOnlyList<string> UnitLabels => DefaultUnitLabels;
+    public IReadOnlyList<string> UnitLabels => RecipeScheduleOps.DurationUnitLabels;
     public string UnitCode => StepParameters.DurationUnitChoices[_unitIndex].Code;
     public string Summary { get; private set; } = "";
 

@@ -7,7 +7,7 @@ using SpiritualPivot.Desktop.ViewModels.Steps;
 
 namespace SpiritualPivot.Desktop.Views;
 
-/// <summary>独立运行时间轴详情窗体：展示完整时间轴、同步节点参数与绑定流程动作。</summary>
+/// <summary>独立运行时间轴详情窗体，展示完整时间轴与节点动作。</summary>
 public partial class TimelineDetailWindow : Window
 {
     private readonly TimelineDetailViewModel _vm;

@@ -29,7 +29,7 @@ public sealed record TimelineWaitSegment(
     public double DurationSeconds => EndSeconds - StartSeconds;
 }
 
-/// <summary>纯内核多轨流程时间轴投影：读取流程步骤自身固定延时计算精确总时长。</summary>
+/// <summary>内核多轨流程时间轴：按步骤固定延时计算总时长。</summary>
 public sealed class FlowTimeline
 {
     public const int DefaultMaxExpandedSegments = 500;

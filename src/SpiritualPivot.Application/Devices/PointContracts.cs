@@ -4,7 +4,7 @@ namespace SpiritualPivot.Application.Devices;
 public interface IPointAccess
 {
     /// <summary>读一轮，每次请求之间让出总线，只读不写。</summary>
-    /// <param name="report">每次请求后回报，返回 false 时结束本轮。可能不在界面线程。</param>
+    /// <param name="report">每次请求后回报，返回 false 停止，可能不在界面线程。</param>
     /// <returns>出错原因，全部读到时为空。</returns>
     /// <exception cref="InvalidOperationException">总线没有打开，或中途断开。</exception>
     Task<string?> ReadAsync(DeviceDefinition device, IReadOnlyList<PlcPoint> points,
