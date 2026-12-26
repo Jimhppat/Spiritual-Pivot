@@ -22,16 +22,11 @@
           <TextBlock Classes="field" Text="产品名称" />
           <TextBox Grid.Column="1" x:Name="ProductNameBox" AutomationProperties.Name="产品名称" />
         </Grid>
-        <Grid x:Name="CreateFileRow" ColumnDefinitions="96,*,Auto">
+        <Grid ColumnDefinitions="96,*,Auto">
           <TextBlock Classes="field" Text="文件名" />
           <TextBox Grid.Column="1" x:Name="FileNameBox" AutomationProperties.Name="文件名"
                    KeyDown="OnFileNameKeyDown" />
           <TextBlock Grid.Column="2" Classes="field" Text=".burnin" FontFamily="Consolas" Margin="8,0,0,0" />
-        </Grid>
-        <Grid x:Name="EditFileRow" ColumnDefinitions="96,*" IsVisible="False">
-          <TextBlock Classes="field" Text="文件" />
-          <TextBlock Grid.Column="1" x:Name="ReadOnlyFileText" FontFamily="Consolas" FontWeight="Bold"
-                     TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
         </Grid>
         <TextBlock x:Name="Error" IsVisible="False" TextWrapping="Wrap" FontWeight="Bold"
                    Foreground="{StaticResource LinkBadBrush}" />

@@ -1,6 +1,7 @@
 <ContentPage xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:SpiritualPivot.Desktop.ViewModels"
+             xmlns:v="using:SpiritualPivot.Desktop.Views"
              x:Class="SpiritualPivot.Desktop.Views.RecipePage"
              x:DataType="vm:RecipePageViewModel" x:CompileBindings="True"
              Background="{StaticResource WorkspaceBrush}">
@@ -32,7 +33,8 @@
     </Style>
   </ContentPage.Styles>
 
-  <Grid RowDefinitions="Auto,Auto,Auto,*">
+  <Panel>
+  <Grid RowDefinitions="Auto,Auto,Auto,*" IsVisible="{Binding !IsEditing}">
     <Border Background="{StaticResource DeckBrush}" BorderBrush="{StaticResource InkBrush}"
             BorderThickness="0,0,0,2.5" Padding="16,10">
       <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
@@ -105,4 +107,9 @@
       </ListBox.ItemTemplate>
     </ListBox>
   </Grid>
+
+  <Panel IsVisible="{Binding IsEditing}">
+    <v:StepEditorView x:Name="Editor" DataContext="{Binding Editor}" />
+  </Panel>
+  </Panel>
 </ContentPage>

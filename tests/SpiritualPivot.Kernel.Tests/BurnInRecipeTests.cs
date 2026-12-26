@@ -4,6 +4,7 @@ using SpiritualPivot.Desktop;
 using SpiritualPivot.Desktop.ViewModels;
 using SpiritualPivot.Kernel.BlackBox;
 using SpiritualPivot.Kernel.Recipes;
+using SpiritualPivot.Kernel.Steps;
 using SpiritualPivot.Persistence;
 using Xunit;
 
@@ -96,7 +97,7 @@ public sealed class BurnInRecipeTests : IDisposable
     [InlineData("""{"version":1,"productName":"B"}""", "name")]
     [InlineData("""{"version":1,"name":"A"}""", "productName")]
     [InlineData("""{"version":0,"name":"A","productName":"B"}""", "版本")]
-    [InlineData("""{"version":2,"name":"A","productName":"B"}""", "升级软件")]
+    [InlineData("""{"version":3,"name":"A","productName":"B","other":1}""", "升级软件")]
     [InlineData("""{"version":1,"name":"A","productName":"B","voltage":12}""", "未知字段")]
     [InlineData("[\n  1, 2\n]", "JSON 对象")]
     [InlineData("{\n  \"version\": 1,\n  \"name\": @invalid\n}", "第 3 行")]
@@ -179,7 +180,15 @@ public sealed class BurnInRecipeTests : IDisposable
         Assert.Equal("1 / 2 个配方", vm.Status);
 
         // 编辑后若不匹配原搜索词，自动清空搜索保持当前项可见。
-        vm.Update(vm.Items[0], "24V老化", "SP-24V");
+        vm.Edit(vm.Items[0]);
+        (vm.Editor!.Name, vm.Editor.ProductName) = ("24V老化", "SP-24V");
+        Assert.False(vm.IsEditedFileChanged);
+        Assert.True(vm.Editor.Save());
+        Assert.False(vm.IsEditedFileChanged);
+        File.SetLastWriteTimeUtc(vm.Editor.Document.FilePath, DateTime.UtcNow.AddMinutes(1));
+        Assert.True(vm.IsEditedFileChanged);
+        vm.CloseEditor();
+        Assert.False(vm.IsEditing);
         Assert.Equal("", vm.Filter);
         Assert.Equal(2, vm.Items.Count);
 
@@ -192,6 +201,32 @@ public sealed class BurnInRecipeTests : IDisposable
 
         var actions = blackBox.GetRecent().Select(static e => e.Action).ToArray();
         Assert.Equal(["Recipe.Created", "Recipe.Loaded", "Recipe.Updated", "Recipe.Deleted", "Recipe.LoadFailed"], actions);
+    }
+
+    [Fact]
+    public async Task ViewModel_EditsAndSavesFlow_WithBuiltInKernelBlocks()
+    {
+        await using var blackBox = new BlackBoxEngine(new MemorySink(), flushInterval: TimeSpan.FromMilliseconds(20));
+        var store = new BurnInRecipeStore();
+        var vm = new RecipePageViewModel(store, _root, blackBox);
+        vm.Create("a", "配方甲", "产品");
+
+        vm.Edit(vm.Items.Single());
+        Assert.Equal(FlowFunctions.All.Select(item => item.Code), vm.Editor!.Blocks.Select(item => item.Code));
+        vm.Editor.Add(FlowFunctions.Power, isEnd: false);
+        vm.Editor.Add(FlowFunctions.Load, isEnd: false);
+        vm.Editor.Add(FlowFunctions.Load, isEnd: true);
+        vm.Editor.Add(FlowFunctions.Power, isEnd: true);
+        Assert.True(vm.Editor.Save());
+        var path = vm.Editor.Document.FilePath;
+        vm.CloseEditor();
+
+        var saved = store.Load(path).Recipe.Plan!;
+        Assert.Equal(
+            [("power", false), ("load", false), ("load", true), ("power", true)],
+            saved.Items.OfType<PlanStep>().Select(step => (step.FunctionCode, step.IsEnd)));
+        Assert.Single(vm.Items);
+        Assert.False(vm.HasErrors);
     }
 
     [Fact]

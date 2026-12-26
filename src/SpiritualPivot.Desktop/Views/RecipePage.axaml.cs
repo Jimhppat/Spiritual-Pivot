@@ -13,30 +13,76 @@ public partial class RecipePage : ContentPage
     private static readonly FilePickerFileType BurnInFileType =
         new("老化测试配方") { Patterns = [$"*{IBurnInRecipeStore.Extension}"] };
 
-    public RecipePage() => InitializeComponent();
+    public RecipePage()
+    {
+        InitializeComponent();
+        Editor.SaveRequested += async (_, _) => await SaveEditorAsync(Owner);
+        Editor.BackRequested += async (_, _) => { if (await CanLeaveEditorAsync(Owner)) ViewModel.CloseEditor(); };
+    }
 
     private RecipePageViewModel ViewModel => (RecipePageViewModel)DataContext!;
     private MainWindow Owner => (MainWindow)TopLevel.GetTopLevel(this)!;
 
     private async void OnCreateClick(object? sender, RoutedEventArgs e)
     {
-        var dialog = new RecipeDialog((fileName, name, productName) => ViewModel.Create(fileName, name, productName));
+        var isCreated = false;
+        var dialog = new RecipeDialog((fileName, name, productName) =>
+        {
+            ViewModel.Create(fileName, name, productName);
+            isCreated = true;
+        });
         await dialog.ShowDialog(Owner);
+        if (isCreated) EditSelected();
     }
 
-    private async void OnEditClick(object? sender, RoutedEventArgs e) => await EditSelectedAsync();
+    private void OnEditClick(object? sender, RoutedEventArgs e) => EditSelected();
 
-    private async void OnRecipeDoubleTapped(object? sender, TappedEventArgs e)
+    private void OnRecipeDoubleTapped(object? sender, TappedEventArgs e)
     {
         if ((e.Source as Control)?.FindAncestorOfType<ListBoxItem>(includeSelf: true) is null) return;
-        await EditSelectedAsync();
+        EditSelected();
     }
 
-    private async Task EditSelectedAsync()
+    private void EditSelected()
     {
         if (ViewModel.SelectedItem is not { } current) return;
-        var dialog = new RecipeDialog(current, (name, productName) => ViewModel.Update(current, name, productName));
-        await dialog.ShowDialog(Owner);
+        try
+        {
+            ViewModel.Edit(current);
+        }
+        catch (Exception ex)
+        {
+            Owner.ProjectError.Show("不能编辑配方", ex);
+        }
+    }
+
+    /// <summary>离开编辑页或关闭程序前，询问是否保存。</summary>
+    internal async Task<bool> CanLeaveEditorAsync(MainWindow owner)
+    {
+        if (ViewModel.Editor is not { IsDirty: true } editor) return true;
+        return await ProjectDialog.AskToSaveAsync(owner, editor.Document.Recipe.Name) switch
+        {
+            ProjectDialog.Choice.Accept => await SaveEditorAsync(owner),
+            ProjectDialog.Choice.Discard => true,
+            _ => false
+        };
+    }
+
+    /// <returns>有错误、保存失败或取消时为 false。</returns>
+    private async Task<bool> SaveEditorAsync(MainWindow owner)
+    {
+        if (ViewModel.Editor is not { } editor) return true;
+        try
+        {
+            if (!editor.Check()) return false;
+            return (!ViewModel.IsEditedFileChanged || await ProjectDialog.ConfirmAsync(owner, "文件已被修改",
+                $"“{editor.Document.FileName}”打开后被其他程序修改过。\n\n覆盖后，那些修改会丢失。", "覆盖")) && editor.Save();
+        }
+        catch (Exception ex)
+        {
+            owner.ProjectError.Show("保存配方失败", ex);
+            return false;
+        }
     }
 
     private async void OnDeleteClick(object? sender, RoutedEventArgs e)

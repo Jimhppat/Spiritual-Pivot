@@ -7,6 +7,7 @@ namespace SpiritualPivot.Desktop.Controls;
 internal static class BrutalTheme
 {
     public static readonly IBrush Ink = new SolidColorBrush(Color.Parse("#0D0D0D"));
+    public static readonly IBrush Bone = new SolidColorBrush(Color.Parse("#EFECE3"));
     public static readonly IBrush Deck = new SolidColorBrush(Color.Parse("#F7F5EE"));
     public static readonly IBrush Acid = new SolidColorBrush(Color.Parse("#D9FF00"));
     public static readonly IBrush White = new SolidColorBrush(Color.Parse("#FFFFFF"));

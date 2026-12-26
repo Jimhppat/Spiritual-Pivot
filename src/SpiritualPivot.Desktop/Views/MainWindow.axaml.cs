@@ -205,7 +205,9 @@ public partial class MainWindow : Window
     private void OnParameterClick(object? sender, RoutedEventArgs e) =>
         SwitchPage(_pages.Parameters(), "参数设定", ParameterButton, showTopologyStatus: true);
 
-    private void OnRecipeClick(object? sender, RoutedEventArgs e)
+    private void OnRecipeClick(object? sender, RoutedEventArgs e) => ShowRecipes();
+
+    private void ShowRecipes()
     {
         try { _recipes.Reload(); }
         catch (Exception ex) { ProjectError.Show("读取配方目录失败", ex); }
@@ -303,6 +305,11 @@ public partial class MainWindow : Window
         {
             await Task.Yield();
             if (!await Topology.CanLeaveProjectAsync(this)) return;
+            if (_recipes.Editor is { IsDirty: true })
+            {
+                ShowRecipes();
+                if (!await _pages.Recipes().CanLeaveEditorAsync(this)) return;
+            }
             IsEnabled = false;
             await _connections.DisposeAsync();
             await _run.DisposeAsync();

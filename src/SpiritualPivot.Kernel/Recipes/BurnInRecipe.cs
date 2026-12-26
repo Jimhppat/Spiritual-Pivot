@@ -1,6 +1,8 @@
+using SpiritualPivot.Kernel.Steps;
+
 namespace SpiritualPivot.Kernel.Recipes;
 
-/// <summary>老化测试配方，仅描述配方与适用产品。</summary>
+/// <summary>老化测试配方：适用产品和步骤编排。</summary>
 public sealed record BurnInRecipe
 {
     public const int MaxNameLength = 128;
@@ -22,6 +24,9 @@ public sealed record BurnInRecipe
         get;
         init => field = Normalize(value, "产品名称", nameof(ProductName));
     } = null!;
+
+    /// <summary>步骤编排，还没有编辑时为空；是否有错误要对照功能库检查。</summary>
+    public StepPlan? Plan { get; init; }
 
     private static string Normalize(string? value, string label, string paramName)
     {

@@ -2,14 +2,13 @@ using System.Text;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
-using SpiritualPivot.Desktop.ViewModels;
 
 namespace SpiritualPivot.Desktop.Views;
 
+/// <summary>新建配方：填写名称和文件名。</summary>
 public partial class RecipeDialog : Window
 {
     private readonly Action<string, string, string>? _create;
-    private readonly Action<string, string>? _update;
     private bool _fileNameCustomized;
     private bool _syncingFileName;
 
@@ -25,27 +24,10 @@ public partial class RecipeDialog : Window
         Opened += (_, _) => RecipeNameBox.Focus();
     }
 
-    internal RecipeDialog(RecipeRow current, Action<string, string> update) : this()
-    {
-        _update = update;
-        Title = "编辑配方";
-        CreateFileRow.IsVisible = false;
-        EditFileRow.IsVisible = true;
-        ReadOnlyFileText.Text = current.FileName;
-        ToolTip.SetTip(ReadOnlyFileText, current.FilePath);
-        RecipeNameBox.Text = current.Name;
-        ProductNameBox.Text = current.ProductName;
-        Opened += (_, _) =>
-        {
-            RecipeNameBox.Focus();
-            RecipeNameBox.SelectAll();
-        };
-    }
-
     private void OnRecipeNameChanged(object? sender, TextChangedEventArgs e)
     {
         Error.IsVisible = false;
-        if (_create is null || _fileNameCustomized) return;
+        if (_fileNameCustomized) return;
         _syncingFileName = true;
         try
         {
@@ -65,8 +47,7 @@ public partial class RecipeDialog : Window
         {
             var name = RecipeNameBox.Text ?? "";
             var productName = ProductNameBox.Text ?? "";
-            if (_create is not null) _create(FileNameBox.Text ?? "", name, productName);
-            else _update?.Invoke(name, productName);
+            _create?.Invoke(FileNameBox.Text ?? "", name, productName);
             Close();
         }
         catch (Exception ex) when (ex is ArgumentException or IOException or InvalidDataException or UnauthorizedAccessException)

@@ -8,8 +8,7 @@ namespace SpiritualPivot.Persistence;
 public sealed class BurnInRecipeStore : IBurnInRecipeStore
 {
     public const int MaxFileBytes = 4 * 1024 * 1024;
-    private const int SharingViolation = 32;
-    private const int LockViolation = 33;
+    private const string Label = "配方文件";
 
     private static readonly HashSet<string> ReservedFileNames = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -56,46 +55,24 @@ public sealed class BurnInRecipeStore : IBurnInRecipeStore
         if (!File.Exists(fullPath))
             throw new FileNotFoundException($"未找到配方文件：{fullPath}。", fullPath);
 
-        var fileName = Path.GetFileName(fullPath);
-        using var stream = OpenSharedRead(fullPath, fileName);
-        var bytes = ReadBoundedBytes(stream, fileName);
+        var bytes = SafeFile.Read(fullPath, Label, MaxFileBytes);
         var updatedUtc = File.GetLastWriteTimeUtc(fullPath);
-        var recipe = BurnInRecipeFormat.Parse(bytes, fileName);
+        var recipe = BurnInRecipeFormat.Parse(bytes, Path.GetFileName(fullPath));
         return new RecipeDocument(fullPath, recipe, new DateTimeOffset(updatedUtc, TimeSpan.Zero));
-    }
-
-    private static byte[] ReadBoundedBytes(FileStream stream, string fileName)
-    {
-        if (stream.Length == 0) throw new InvalidDataException($"配方文件内容为空：{fileName}。");
-        if (stream.Length > MaxFileBytes)
-            throw new InvalidDataException($"配方文件超过 {MaxFileBytes / (1024 * 1024)} MB 上限：{fileName}。");
-
-        using var buffer = new MemoryStream((int)stream.Length);
-        Span<byte> chunk = stackalloc byte[8192];
-        int read;
-        while ((read = stream.Read(chunk)) > 0)
-        {
-            if (buffer.Length + read > MaxFileBytes)
-                throw new InvalidDataException($"配方文件超过 {MaxFileBytes / (1024 * 1024)} MB 上限：{fileName}。");
-            buffer.Write(chunk[..read]);
-        }
-
-        if (buffer.Length == 0) throw new InvalidDataException($"配方文件内容为空：{fileName}。");
-        return buffer.ToArray();
     }
 
     public RecipeDocument Create(string directory, string fileName, BurnInRecipe recipe)
     {
         ArgumentNullException.ThrowIfNull(recipe);
         var targetPath = BuildTargetPath(directory, fileName);
-        return WriteAtomically(targetPath, recipe, overwrite: false);
+        return Write(targetPath, recipe, overwrite: false);
     }
 
     public RecipeDocument Save(string filePath, BurnInRecipe recipe, bool overwrite = true)
     {
         ArgumentNullException.ThrowIfNull(recipe);
         var targetPath = ValidateRecipeFilePath(filePath);
-        return WriteAtomically(targetPath, recipe, overwrite);
+        return Write(targetPath, recipe, overwrite);
     }
 
     public void Delete(string filePath)
@@ -108,7 +85,7 @@ public sealed class BurnInRecipeStore : IBurnInRecipeStore
         {
             File.Delete(fullPath);
         }
-        catch (IOException ex) when ((ex.HResult & 0xFFFF) is SharingViolation or LockViolation)
+        catch (IOException ex) when (SafeFile.IsInUse(ex))
         {
             throw new IOException($"配方文件“{Path.GetFileName(fullPath)}”正被其他程序占用，请关闭后重试。", ex);
         }
@@ -130,76 +107,12 @@ public sealed class BurnInRecipeStore : IBurnInRecipeStore
         return Path.Combine(Path.GetFullPath(directory), $"{stem}{IBurnInRecipeStore.Extension}");
     }
 
-    private static RecipeDocument WriteAtomically(string targetPath, BurnInRecipe recipe, bool overwrite)
+    private static RecipeDocument Write(string targetPath, BurnInRecipe recipe, bool overwrite)
     {
-        var fileName = Path.GetFileName(targetPath);
-        if (!overwrite && File.Exists(targetPath))
-            throw new IOException($"同名配方文件“{fileName}”已存在。");
-
-        var directory = Path.GetDirectoryName(targetPath)
-            ?? throw new ArgumentException($"无效的配方文件路径：{targetPath}。", nameof(targetPath));
-        Directory.CreateDirectory(directory);
-
         var bytes = BurnInRecipeFormat.Serialize(recipe);
-        var tempPath = $"{targetPath}.{Guid.NewGuid():N}.tmp";
-        try
-        {
-            using (var stream = new FileStream(tempPath, FileMode.CreateNew, FileAccess.Write,
-                       FileShare.None, bufferSize: 4096, FileOptions.SequentialScan))
-            {
-                stream.Write(bytes);
-                stream.Flush(flushToDisk: true);
-            }
-
-            MoveIntoPlace(tempPath, targetPath, fileName, overwrite);
-            var updatedUtc = File.GetLastWriteTimeUtc(targetPath);
-            return new RecipeDocument(targetPath, recipe, new DateTimeOffset(updatedUtc, TimeSpan.Zero));
-        }
-        finally
-        {
-            CleanupTempFile(tempPath);
-        }
-    }
-
-    private static void MoveIntoPlace(string tempPath, string targetPath, string fileName, bool overwrite)
-    {
-        try
-        {
-            File.Move(tempPath, targetPath, overwrite);
-        }
-        catch (IOException ex) when (!overwrite && File.Exists(targetPath))
-        {
-            throw new IOException($"同名配方文件“{fileName}”已存在。", ex);
-        }
-        catch (IOException ex) when ((ex.HResult & 0xFFFF) is SharingViolation or LockViolation)
-        {
-            throw new IOException($"配方文件“{fileName}”正被其他程序占用，请关闭后重试。", ex);
-        }
-    }
-
-    private static FileStream OpenSharedRead(string fullPath, string fileName)
-    {
-        try
-        {
-            return new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-        }
-        catch (IOException ex) when ((ex.HResult & 0xFFFF) is SharingViolation or LockViolation)
-        {
-            throw new IOException($"配方文件“{fileName}”正被其他程序占用，请关闭后重试。", ex);
-        }
-    }
-
-    private static void CleanupTempFile(string tempPath)
-    {
-        if (!File.Exists(tempPath)) return;
-        try
-        {
-            File.Delete(tempPath);
-        }
-        catch (Exception ex)
-        {
-            Trace.TraceWarning("[SpiritualPivot] 清理配方临时文件失败：{0}，原因：{1}", tempPath, ex.Message);
-        }
+        if (bytes.Length > MaxFileBytes) throw new IOException($"配方内容超过 {MaxFileBytes / (1024 * 1024)} MB，没有保存。");
+        SafeFile.Write(targetPath, bytes, overwrite, Label);
+        return new RecipeDocument(targetPath, recipe, new DateTimeOffset(File.GetLastWriteTimeUtc(targetPath), TimeSpan.Zero));
     }
 
     private static void ValidateDirectoryPath(string directory)

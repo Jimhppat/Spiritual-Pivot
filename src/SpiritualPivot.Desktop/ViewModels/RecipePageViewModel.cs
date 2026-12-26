@@ -2,6 +2,7 @@ using System.ComponentModel;
 using SpiritualPivot.Application.BlackBox;
 using SpiritualPivot.Application.Recipes;
 using SpiritualPivot.Desktop.Logging;
+using SpiritualPivot.Desktop.ViewModels.Steps;
 using SpiritualPivot.Kernel.BlackBox;
 using SpiritualPivot.Kernel.Recipes;
 
@@ -35,6 +36,14 @@ public sealed class RecipePageViewModel : INotifyPropertyChanged
     public bool HasErrors => Errors.Count > 0;
     public string Status { get; private set; } = "";
     public bool HasSelection => SelectedItem is not null;
+
+    /// <summary>正在编辑的配方，为空时显示列表。</summary>
+    public StepEditorViewModel? Editor { get; private set; }
+    public bool IsEditing => Editor is not null;
+
+    /// <summary>打开后，文件又被其他程序改过。</summary>
+    public bool IsEditedFileChanged => Editor?.Document is { } document && File.Exists(document.FilePath) &&
+        File.GetLastWriteTimeUtc(document.FilePath) != document.UpdatedAt.UtcDateTime;
 
     public RecipeRow? SelectedItem
     {
@@ -120,10 +129,25 @@ public sealed class RecipePageViewModel : INotifyPropertyChanged
         return document;
     }
 
-    public RecipeDocument Update(RecipeRow current, string name, string productName)
+    /// <summary>重新读取配方后打开流程编辑。</summary>
+    public void Edit(RecipeRow row)
     {
-        ArgumentNullException.ThrowIfNull(current);
-        var document = _store.Save(current.FilePath, new BurnInRecipe(name, productName), overwrite: true);
+        var document = _store.Load(row.FilePath);
+        SetEditor(new(document, recipe => Update(document.FilePath, recipe)));
+    }
+
+    /// <summary>回到列表，没有保存的修改会丢失。</summary>
+    public void CloseEditor() => SetEditor(null);
+
+    private void SetEditor(StepEditorViewModel? editor)
+    {
+        Editor = editor;
+        Notify(nameof(Editor), nameof(IsEditing));
+    }
+
+    private RecipeDocument Update(string filePath, BurnInRecipe recipe)
+    {
+        var document = _store.Save(filePath, recipe);
         AppLog.For("配方").Information("保存配方“{Name}”（产品：{Product}，文件：{File}）",
             document.Recipe.Name, document.Recipe.ProductName, document.FileName);
         _blackBox.Record(BlackBoxCategory.Operation, BlackBoxSeverity.Info, "Recipe.Updated",
