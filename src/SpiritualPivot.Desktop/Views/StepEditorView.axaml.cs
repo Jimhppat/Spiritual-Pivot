@@ -9,7 +9,7 @@ using SpiritualPivot.Kernel.Steps;
 
 namespace SpiritualPivot.Desktop.Views;
 
-/// <summary>流程编辑页，保存和返回由所在页面处理。</summary>
+/// <summary>独立测试流程编排页，保存和返回由所在页面处理。</summary>
 public partial class StepEditorView : UserControl
 {
     private readonly DragTrigger _drag = new();
@@ -26,7 +26,7 @@ public partial class StepEditorView : UserControl
         BlockPalette.AddHandler(PointerCaptureLostEvent, (_, _) => _drag.Cancel(), RoutingStrategies.Tunnel);
     }
 
-    private StepEditorViewModel? Editor => DataContext as StepEditorViewModel;
+    private FlowEditorViewModel? Editor => DataContext as FlowEditorViewModel;
 
     private void OnBackClick(object? sender, RoutedEventArgs e) => BackRequested?.Invoke(this, EventArgs.Empty);
     private void OnSaveClick(object? sender, RoutedEventArgs e) => SaveRequested?.Invoke(this, EventArgs.Empty);

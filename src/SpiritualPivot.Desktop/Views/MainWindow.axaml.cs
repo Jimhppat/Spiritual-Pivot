@@ -25,6 +25,7 @@ public partial class MainWindow : Window
     private readonly ChannelMapPageViewModel _channelMap;
     private readonly ConnectionPageViewModel _connections;
     private readonly PointTablePageViewModel _points;
+    private readonly FlowsPageViewModel _flows;
     private readonly RecipePageViewModel _recipes;
     private readonly BusPowerViewModel _power = new();
     private readonly RunModeSwitch _run;
@@ -53,7 +54,10 @@ public partial class MainWindow : Window
         var sender = new PointSender(_connections, () => _auth?.CurrentUser?.Role);
         _parameters = new ParameterPageViewModel(_topology, _connections, sender);
         _points = new PointTablePageViewModel(_topology, _connections, sender);
-        _recipes = new RecipePageViewModel(new BurnInRecipeStore(), _settings.RecipeDirectory);
+        var flowStore = new TestFlowStore();
+        var flowDir = FlowDirectoryOf(_settings.RecipeDirectory);
+        _recipes = new RecipePageViewModel(new BurnInRecipeStore(), flowStore, _settings.RecipeDirectory, flowDir);
+        _flows = new FlowsPageViewModel(flowStore, flowDir, _recipes.RecipesReferencingFlow);
         _connections.ServiceChanged += _power.Attach;
         PowerPanel.DataContext = _power;
         _run = new RunModeSwitch(_topology, _connections);
@@ -63,7 +67,7 @@ public partial class MainWindow : Window
         _connections.BeforeDisconnectAsync = _reset.WhenIdleAsync;
         _pages = new MainPages(
             _monitor, _partitions, _parameters, _channelMap,
-            _connections, _points, _recipes, _scan, _console, _log,
+            _connections, _points, _flows, _recipes, _scan, _console, _log,
             ShowTopology, ShowPartitions, ShowConnections, ShowPoints, () => Topology.TrySaveAsync(this));
 
         ModeSlider.Items = ["实机", "仿真"];
@@ -121,7 +125,7 @@ public partial class MainWindow : Window
                 return _settings.DefaultProjectPath;
             }, "无法打开默认启动项目");
 
-            _recipes.SetDirectory(_settings.RecipeDirectory);
+            SyncRecipeDirectories(_settings.RecipeDirectory);
             if (_monitor.HasCabinets) ShowMonitor();
         }
         catch (Exception ex)
@@ -205,6 +209,15 @@ public partial class MainWindow : Window
     private void OnParameterClick(object? sender, RoutedEventArgs e) =>
         SwitchPage(_pages.Parameters(), "参数设定", ParameterButton, showTopologyStatus: true);
 
+    private void OnFlowClick(object? sender, RoutedEventArgs e) => ShowFlows();
+
+    private void ShowFlows()
+    {
+        try { _flows.Reload(); }
+        catch (Exception ex) { ProjectError.Show("读取测试流程目录失败", ex); }
+        SwitchPage(_pages.Flows(), "测试流程", FlowButton, showTopologyStatus: false);
+    }
+
     private void OnRecipeClick(object? sender, RoutedEventArgs e) => ShowRecipes();
 
     private void ShowRecipes()
@@ -243,7 +256,7 @@ public partial class MainWindow : Window
         CurrentPageTitle.Text = title;
         TopologyStatusText.IsVisible = showTopologyStatus;
         Button[] navButtons = [MonitorButton, TopologyButton, PartitionButton, ChannelMapButton, ConnectionButton,
-            PointTableButton, ParameterButton, RecipeButton, ScanButton, ConsoleButton, LogButton, BlackBoxButton];
+            PointTableButton, ParameterButton, FlowButton, RecipeButton, ScanButton, ConsoleButton, LogButton, BlackBoxButton];
         foreach (var button in navButtons) button.Classes.Set("current", ReferenceEquals(button, activeButton));
     }
 
@@ -265,9 +278,18 @@ public partial class MainWindow : Window
         if (_settings.DriverDirectory != drivers) await ReloadDriversAsync();
         if (_settings.RecipeDirectory != recipes)
         {
-            try { _recipes.SetDirectory(_settings.RecipeDirectory); }
+            try { SyncRecipeDirectories(_settings.RecipeDirectory); }
             catch (Exception ex) { ProjectError.Show("读取配方目录失败", ex); }
         }
+    }
+
+    private static string FlowDirectoryOf(string recipeDirectory) => Path.Combine(recipeDirectory, "Flows");
+
+    private void SyncRecipeDirectories(string recipeDirectory)
+    {
+        var flowDir = FlowDirectoryOf(recipeDirectory);
+        _flows.SetDirectory(flowDir);
+        _recipes.SetDirectories(recipeDirectory, flowDir);
     }
 
     private async Task ReloadDriversAsync()
@@ -305,6 +327,11 @@ public partial class MainWindow : Window
         {
             await Task.Yield();
             if (!await Topology.CanLeaveProjectAsync(this)) return;
+            if (_flows.Editor is { IsDirty: true })
+            {
+                ShowFlows();
+                if (!await _pages.Flows().CanLeaveEditorAsync(this)) return;
+            }
             if (_recipes.Editor is { IsDirty: true })
             {
                 ShowRecipes();

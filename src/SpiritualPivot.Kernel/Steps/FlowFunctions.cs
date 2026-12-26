@@ -14,8 +14,9 @@ public static class FlowFunctions
 {
     public static FlowFunction Power { get; } = new("power", "电源", "上电", "下电");
     public static FlowFunction Load { get; } = new("load", "电子负载", "拉载", "卸载");
+    public static FlowFunction Wait { get; } = new("wait", "时间", "保持 / 延时");
 
-    public static IReadOnlyList<FlowFunction> All { get; } = [Power, Load];
+    public static IReadOnlyList<FlowFunction> All { get; } = [Power, Load, Wait];
 
     private static readonly Dictionary<string, FlowFunction> ByCode =
         All.ToDictionary(item => item.Code, StringComparer.Ordinal);
@@ -23,6 +24,10 @@ public static class FlowFunctions
     /// <summary>按内核功能码查找，不存在时返回空。</summary>
     public static FlowFunction? Find(string? code) =>
         code is not null ? ByCode.GetValueOrDefault(code) : null;
+
+    /// <summary>判断功能码是否属于时间类步骤。</summary>
+    public static bool IsTiming(string? code) =>
+        string.Equals(code, Wait.Code, StringComparison.Ordinal);
 
     /// <summary>判断在当前已开启集合下能否插入该步骤。</summary>
     public static bool CanInsert(FlowFunction function, bool isEnd, IReadOnlySet<string> openCodes)

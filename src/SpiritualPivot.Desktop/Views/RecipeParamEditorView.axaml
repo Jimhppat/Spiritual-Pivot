@@ -1,0 +1,406 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:c="using:SpiritualPivot.Desktop.Controls"
+             xmlns:vm="using:SpiritualPivot.Desktop.ViewModels.Steps"
+             x:Class="SpiritualPivot.Desktop.Views.RecipeParamEditorView"
+             x:DataType="vm:RecipeEditorViewModel" x:CompileBindings="True"
+             Background="{StaticResource WorkspaceBrush}">
+  <UserControl.Styles>
+    <Style Selector="Border.categoryHeader">
+      <Setter Property="Background" Value="{StaticResource InkBrush}" />
+      <Setter Property="Padding" Value="10,4" />
+      <Setter Property="HorizontalAlignment" Value="Left" />
+    </Style>
+    <Style Selector="Border.paramCard">
+      <Setter Property="Background" Value="{StaticResource SurfaceBrush}" />
+      <Setter Property="BorderBrush" Value="{StaticResource InkBrush}" />
+      <Setter Property="BorderThickness" Value="2" />
+      <Setter Property="BoxShadow" Value="3 3 0 0 #0D0D0D" />
+      <Setter Property="Padding" Value="12" />
+    </Style>
+    <Style Selector="Border.selectableCard">
+      <Setter Property="Background" Value="{StaticResource SurfaceBrush}" />
+      <Setter Property="BorderBrush" Value="{StaticResource InkBrush}" />
+      <Setter Property="BorderThickness" Value="2" />
+      <Setter Property="BoxShadow" Value="2 2 0 0 #0D0D0D" />
+      <Setter Property="Padding" Value="10,8" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Border.selectableCard:pointerover">
+      <Setter Property="Background" Value="{StaticResource AcidBrush}" />
+    </Style>
+    <Style Selector="Border.selectableCard.selected">
+      <Setter Property="Background" Value="{StaticResource SignalBrush}" />
+    </Style>
+    <Style Selector="Button.modeTab">
+      <Setter Property="Height" Value="34" />
+      <Setter Property="Padding" Value="16,0" />
+      <Setter Property="CornerRadius" Value="0" />
+      <Setter Property="BorderThickness" Value="2" />
+      <Setter Property="FontWeight" Value="ExtraBold" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Button.modeTab /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{StaticResource SurfaceBrush}" />
+      <Setter Property="BorderBrush" Value="{StaticResource InkBrush}" />
+      <Setter Property="Foreground" Value="{StaticResource InkBrush}" />
+      <Setter Property="BoxShadow" Value="2 2 0 0 #0D0D0D" />
+    </Style>
+    <Style Selector="Button.modeTab.active /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{StaticResource SignalBrush}" />
+      <Setter Property="BorderBrush" Value="{StaticResource InkBrush}" />
+      <Setter Property="Foreground" Value="{StaticResource SurfaceBrush}" />
+      <Setter Property="BoxShadow" Value="2 2 0 0 #0D0D0D" />
+    </Style>
+    <Style Selector="ComboBox.paramChoice">
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="CornerRadius" Value="0" />
+      <Setter Property="BorderBrush" Value="{StaticResource InkBrush}" />
+      <Setter Property="BorderThickness" Value="2" />
+    </Style>
+    <Style Selector="TextBlock.field">
+      <Setter Property="FontWeight" Value="Bold" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="TextBox.number">
+      <Setter Property="MinWidth" Value="0" />
+      <Setter Property="FontFamily" Value="Consolas" />
+      <Setter Property="TextAlignment" Value="Right" />
+    </Style>
+    <Style Selector="TextBox.invalid">
+      <Setter Property="BorderBrush" Value="{StaticResource LinkBadBrush}" />
+      <Setter Property="Background" Value="{StaticResource PowerOffLockedBrush}" />
+    </Style>
+  </UserControl.Styles>
+
+  <Grid RowDefinitions="Auto,Auto,Auto,Auto,*">
+    <Border Background="{StaticResource DeckBrush}" BorderBrush="{StaticResource InkBrush}" BorderThickness="0,0,0,2.5" Padding="16,10">
+      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+        <WrapPanel ItemSpacing="10" LineSpacing="8">
+          <Button Classes="projectAction" Content="返回" Click="OnBackClick" />
+          <Button Classes="projectAction accent" Content="保存" IsEnabled="{Binding IsDirty}" Click="OnSaveClick" />
+          <Rectangle Width="2" Height="20" Fill="{StaticResource InkBrush}" VerticalAlignment="Center" />
+          <TextBlock Classes="field" Text="测试流程" />
+          <ComboBox Classes="paramChoice" Width="200" Height="38"
+                    ItemsSource="{Binding FlowChoices}" SelectedIndex="{Binding SelectedFlowIndex, Mode=TwoWay}"
+                    AutomationProperties.Name="测试流程" />
+          <Button Classes="projectAction" Content="清理失效参数" IsVisible="{Binding HasOrphanParams}" Click="OnClearOrphansClick" />
+          <TextBlock Classes="field" Text="{Binding Message}" />
+        </WrapPanel>
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Top">
+          <TextBlock Classes="field" Text="配方名称" />
+          <TextBox Width="180" Height="38" VerticalContentAlignment="Center" Text="{Binding Name, Mode=TwoWay}"
+                   AutomationProperties.Name="配方名称" />
+          <TextBlock Classes="field" Text="产品名称" Margin="4,0,0,0" />
+          <TextBox Width="150" Height="38" VerticalContentAlignment="Center" Text="{Binding ProductName, Mode=TwoWay}"
+                   AutomationProperties.Name="产品名称" />
+        </StackPanel>
+      </Grid>
+    </Border>
+
+    <StackPanel Grid.Row="1">
+      <Border IsVisible="{Binding IsFlowMissing}" Background="{StaticResource SurfaceBrush}"
+              BorderBrush="{StaticResource InkBrush}" BorderThickness="0,0,0,2" Padding="16,8">
+        <TextBlock Text="{Binding MissingFlowNotice}" FontWeight="Bold" Foreground="{StaticResource LinkBadBrush}" />
+      </Border>
+      <Border IsVisible="{Binding HasOrphanParams}" Background="{StaticResource SurfaceBrush}"
+              BorderBrush="{StaticResource InkBrush}" BorderThickness="0,0,0,2" Padding="16,8">
+        <TextBlock Text="{Binding OrphanNotice}" FontWeight="Bold" Foreground="{StaticResource LinkBadBrush}" />
+      </Border>
+    </StackPanel>
+
+    <Border Grid.Row="2" IsVisible="{Binding HasTimeline}" Background="{StaticResource DeckBrush}"
+            BorderBrush="{StaticResource InkBrush}" BorderThickness="0,0,0,2.5" Padding="16,10">
+      <StackPanel Spacing="8">
+        <StackPanel Orientation="Horizontal" Spacing="12">
+          <Border Classes="categoryHeader">
+            <TextBlock Text="运行时间轴" Foreground="{StaticResource SurfaceBrush}" FontWeight="ExtraBold" FontSize="12" />
+          </Border>
+          <TextBlock Classes="field" FontFamily="Consolas" Text="{Binding TimelineSummary}" />
+        </StackPanel>
+        <c:FlowTimelineView Timeline="{Binding Timeline}" AutomationProperties.Name="测试运行时间轴" />
+      </StackPanel>
+    </Border>
+
+    <Border Grid.Row="3" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource InkBrush}" BorderThickness="0,0,0,2.5" Padding="16,8">
+      <StackPanel Orientation="Horizontal" Spacing="10">
+        <Button Classes="modeTab" Classes.active="{Binding IsParametersTab}" Content="参数编辑器" Click="OnParametersTabClick" />
+        <Button Classes="modeTab" Classes.active="{Binding IsScheduleTab}" Content="时序编辑器" Click="OnScheduleTabClick" />
+      </StackPanel>
+    </Border>
+
+    <Panel Grid.Row="4">
+      <!-- 参数编辑器：命名参数包管理 + 步骤参数卡片 + 只读预览 -->
+      <Grid ColumnDefinitions="240,*,280" IsVisible="{Binding IsParametersTab}">
+        <Border Background="{StaticResource DeckBrush}" BorderBrush="{StaticResource InkBrush}" BorderThickness="0,0,2.5,0">
+          <Grid RowDefinitions="Auto,*">
+            <WrapPanel Margin="12,10" ItemSpacing="6" LineSpacing="6">
+              <Button Classes="projectAction accent" Content="新建" Click="OnAddPackClick" />
+              <Button Classes="projectAction" Content="复制" IsEnabled="{Binding HasSelectedPack}" Click="OnDuplicatePackClick" />
+              <Button Classes="projectAction" Content="删除" IsEnabled="{Binding HasSelectedPack}" Click="OnDeletePackClick" />
+            </WrapPanel>
+            <Panel Grid.Row="1">
+              <TextBlock Text="暂无参数包" FontWeight="ExtraBold" HorizontalAlignment="Center" VerticalAlignment="Center"
+                         IsVisible="{Binding !HasParameterPacks}" />
+              <ScrollViewer HorizontalScrollBarVisibility="Disabled" IsVisible="{Binding HasParameterPacks}">
+                <ItemsControl Margin="12,0,12,12" ItemsSource="{Binding ParameterPacks}" AutomationProperties.Name="参数包列表">
+                  <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate><StackPanel Spacing="8" /></ItemsPanelTemplate>
+                  </ItemsControl.ItemsPanel>
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate DataType="vm:ParameterPackItem">
+                      <Border Classes="selectableCard" Classes.selected="{Binding IsSelected}" PointerPressed="OnPackCardPressed">
+                        <StackPanel Spacing="4">
+                          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                            <TextBlock Text="{Binding Name}" FontWeight="ExtraBold" TextTrimming="CharacterEllipsis" />
+                            <Border Grid.Column="1" Background="{StaticResource InkBrush}" Padding="6,1" IsVisible="{Binding HasStageRefs}">
+                              <TextBlock Text="{Binding StageRefBadge}" Foreground="{StaticResource SurfaceBrush}" FontSize="11" FontWeight="Bold" />
+                            </Border>
+                          </Grid>
+                          <TextBlock Text="{Binding Error}" IsVisible="{Binding HasError}" FontSize="11" FontWeight="Bold"
+                                     TextWrapping="Wrap" Foreground="{StaticResource LinkBadBrush}" />
+                        </StackPanel>
+                      </Border>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </ScrollViewer>
+            </Panel>
+          </Grid>
+        </Border>
+
+        <Grid Grid.Column="1" RowDefinitions="Auto,*">
+          <Border IsVisible="{Binding HasSelectedPack}" Background="{StaticResource SurfaceBrush}"
+                  BorderBrush="{StaticResource InkBrush}" BorderThickness="0,0,0,2" Padding="20,10">
+            <StackPanel Spacing="4">
+              <Grid ColumnDefinitions="84,260,*" ColumnSpacing="8">
+                <TextBlock Classes="field" Text="参数包名称" />
+                <TextBox Grid.Column="1" Text="{Binding SelectedPack.Name, Mode=TwoWay}" AutomationProperties.Name="参数包名称" />
+                <TextBlock Grid.Column="2" Text="{Binding SelectedPack.Error}" IsVisible="{Binding SelectedPack.HasError}"
+                           Classes="field" Foreground="{StaticResource LinkBadBrush}" />
+              </Grid>
+            </StackPanel>
+          </Border>
+          <Panel Grid.Row="1" Background="{StaticResource WorkspaceBrush}">
+            <TextBlock Text="{Binding EmptyParamsMessage}" FontSize="18" FontWeight="ExtraBold"
+                       HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding !HasStepParamCards}" />
+            <ScrollViewer HorizontalScrollBarVisibility="Disabled" IsVisible="{Binding HasStepParamCards}">
+              <ItemsControl Margin="20,16" ItemsSource="{Binding StepParamCards}" AutomationProperties.Name="步骤参数配置">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate><StackPanel Spacing="14" MaxWidth="680" HorizontalAlignment="Left" /></ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate DataType="vm:StepParamCard">
+                    <Border Classes="paramCard" Width="620">
+                      <StackPanel Spacing="10">
+                        <Border Classes="categoryHeader">
+                          <TextBlock Text="{Binding StepBadge}" Foreground="{StaticResource SurfaceBrush}" FontWeight="ExtraBold" FontSize="13" />
+                        </Border>
+                        <ItemsControl ItemsSource="{Binding Setpoints}">
+                          <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate><StackPanel Spacing="8" /></ItemsPanelTemplate>
+                          </ItemsControl.ItemsPanel>
+                          <ItemsControl.ItemTemplate>
+                            <DataTemplate DataType="vm:StepParamEdit">
+                              <StackPanel Spacing="4">
+                                <Grid ColumnDefinitions="72,*,32" ColumnSpacing="8">
+                                  <TextBlock Classes="field" Text="{Binding Label}" />
+                                  <TextBox Grid.Column="1" Classes="number" Classes.invalid="{Binding HasError}"
+                                           Text="{Binding ValueText, Mode=TwoWay}" IsVisible="{Binding IsNumber}"
+                                           AutomationProperties.Name="{Binding Label}" />
+                                  <ComboBox Grid.Column="1" Classes="paramChoice" ItemsSource="{Binding ChoiceLabels}"
+                                            SelectedIndex="{Binding ChoiceIndex, Mode=TwoWay}" IsVisible="{Binding IsChoice}"
+                                            AutomationProperties.Name="{Binding Label}" />
+                                  <TextBlock Grid.Column="2" Classes="field" Text="{Binding Unit}" IsVisible="{Binding HasUnit}" />
+                                </Grid>
+                                <TextBlock Text="{Binding Error}" IsVisible="{Binding HasError}" FontWeight="Bold" TextWrapping="Wrap"
+                                           Foreground="{StaticResource LinkBadBrush}" />
+                              </StackPanel>
+                            </DataTemplate>
+                          </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <ContentControl Content="{Binding Limits}" IsVisible="{Binding HasLimits}">
+                          <ContentControl.ContentTemplate>
+                            <DataTemplate DataType="vm:StepLimitEdits">
+                              <StackPanel Spacing="10">
+                                <Grid ColumnDefinitions="*,*" ColumnSpacing="14">
+                                  <StackPanel Spacing="4">
+                                    <Grid ColumnDefinitions="72,*,20" ColumnSpacing="6">
+                                      <TextBlock Classes="field" Text="{Binding VoltageMin.Label}" />
+                                      <TextBox Grid.Column="1" Classes="number" Classes.invalid="{Binding VoltageMin.HasError}"
+                                               Text="{Binding VoltageMin.ValueText, Mode=TwoWay}" AutomationProperties.Name="{Binding VoltageMin.Label}" />
+                                      <TextBlock Grid.Column="2" Classes="field" Text="{Binding VoltageMin.Unit}" />
+                                    </Grid>
+                                    <TextBlock Text="{Binding VoltageMin.Error}" IsVisible="{Binding VoltageMin.HasError}" FontWeight="Bold"
+                                               TextWrapping="Wrap" Foreground="{StaticResource LinkBadBrush}" />
+                                  </StackPanel>
+                                  <StackPanel Grid.Column="1" Spacing="4">
+                                    <Grid ColumnDefinitions="72,*,20" ColumnSpacing="6">
+                                      <TextBlock Classes="field" Text="{Binding VoltageMax.Label}" />
+                                      <TextBox Grid.Column="1" Classes="number" Classes.invalid="{Binding VoltageMax.HasError}"
+                                               Text="{Binding VoltageMax.ValueText, Mode=TwoWay}" AutomationProperties.Name="{Binding VoltageMax.Label}" />
+                                      <TextBlock Grid.Column="2" Classes="field" Text="{Binding VoltageMax.Unit}" />
+                                    </Grid>
+                                    <TextBlock Text="{Binding VoltageMax.Error}" IsVisible="{Binding VoltageMax.HasError}" FontWeight="Bold"
+                                               TextWrapping="Wrap" Foreground="{StaticResource LinkBadBrush}" />
+                                  </StackPanel>
+                                </Grid>
+                                <Grid ColumnDefinitions="*,*" ColumnSpacing="14">
+                                  <StackPanel Spacing="4">
+                                    <Grid ColumnDefinitions="72,*,20" ColumnSpacing="6">
+                                      <TextBlock Classes="field" Text="{Binding CurrentMin.Label}" />
+                                      <TextBox Grid.Column="1" Classes="number" Classes.invalid="{Binding CurrentMin.HasError}"
+                                               Text="{Binding CurrentMin.ValueText, Mode=TwoWay}" AutomationProperties.Name="{Binding CurrentMin.Label}" />
+                                      <TextBlock Grid.Column="2" Classes="field" Text="{Binding CurrentMin.Unit}" />
+                                    </Grid>
+                                    <TextBlock Text="{Binding CurrentMin.Error}" IsVisible="{Binding CurrentMin.HasError}" FontWeight="Bold"
+                                               TextWrapping="Wrap" Foreground="{StaticResource LinkBadBrush}" />
+                                  </StackPanel>
+                                  <StackPanel Grid.Column="1" Spacing="4">
+                                    <Grid ColumnDefinitions="72,*,20" ColumnSpacing="6">
+                                      <TextBlock Classes="field" Text="{Binding CurrentMax.Label}" />
+                                      <TextBox Grid.Column="1" Classes="number" Classes.invalid="{Binding CurrentMax.HasError}"
+                                               Text="{Binding CurrentMax.ValueText, Mode=TwoWay}" AutomationProperties.Name="{Binding CurrentMax.Label}" />
+                                      <TextBlock Grid.Column="2" Classes="field" Text="{Binding CurrentMax.Unit}" />
+                                    </Grid>
+                                    <TextBlock Text="{Binding CurrentMax.Error}" IsVisible="{Binding CurrentMax.HasError}" FontWeight="Bold"
+                                               TextWrapping="Wrap" Foreground="{StaticResource LinkBadBrush}" />
+                                  </StackPanel>
+                                </Grid>
+                              </StackPanel>
+                            </DataTemplate>
+                          </ContentControl.ContentTemplate>
+                        </ContentControl>
+                      </StackPanel>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </ScrollViewer>
+          </Panel>
+        </Grid>
+
+        <Border Grid.Column="2" Background="{StaticResource DeckBrush}" BorderBrush="{StaticResource InkBrush}" BorderThickness="2.5,0,0,0">
+          <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+            <ItemsControl Margin="14,12" ItemsSource="{Binding PreviewRows}" AutomationProperties.Name="绑定流程只读预览">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate><StackPanel Spacing="6" /></ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate DataType="vm:FlowPreviewRow">
+                  <Border Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource InkBrush}" BorderThickness="1.5" Padding="8,5">
+                    <Grid ColumnDefinitions="26,*" ColumnSpacing="6">
+                      <TextBlock Text="{Binding Number}" FontFamily="Consolas" FontWeight="Bold" VerticalAlignment="Center" />
+                      <TextBlock Grid.Column="1" Text="{Binding Summary}" FontWeight="Bold" TextWrapping="Wrap" VerticalAlignment="Center" />
+                    </Grid>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </ScrollViewer>
+        </Border>
+      </Grid>
+
+      <!-- 时序编辑器：多阶段参数包排程 + 流程步骤时长配置 -->
+      <Grid RowDefinitions="Auto,*" IsVisible="{Binding IsScheduleTab}">
+        <Border Background="{StaticResource DeckBrush}" BorderBrush="{StaticResource InkBrush}" BorderThickness="0,0,0,2" Padding="16,10">
+          <WrapPanel ItemSpacing="10" LineSpacing="8">
+            <Button Classes="projectAction accent" Content="添加阶段" Click="OnAddStageClick" />
+            <Button Classes="projectAction" Content="复制" IsEnabled="{Binding HasSelectedStage}" Click="OnDuplicateStageClick" />
+            <Button Classes="projectAction" Content="上移" IsEnabled="{Binding CanMoveStageUp}" Click="OnMoveStageUpClick" />
+            <Button Classes="projectAction" Content="下移" IsEnabled="{Binding CanMoveStageDown}" Click="OnMoveStageDownClick" />
+            <Button Classes="projectAction" Content="删除" IsEnabled="{Binding HasSelectedStage}" Click="OnDeleteStageClick" />
+          </WrapPanel>
+        </Border>
+        <Grid Grid.Row="1" ColumnDefinitions="*,Auto">
+          <Panel Background="{StaticResource WorkspaceBrush}">
+            <TextBlock Text="暂无时序阶段" FontSize="18" FontWeight="ExtraBold"
+                       HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding !HasStages}" />
+            <ScrollViewer HorizontalScrollBarVisibility="Disabled" IsVisible="{Binding HasStages}">
+              <ItemsControl Margin="20,16" ItemsSource="{Binding Stages}" AutomationProperties.Name="时序阶段列表">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate><StackPanel Spacing="12" MaxWidth="880" HorizontalAlignment="Left" /></ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate DataType="vm:TimingStageEdit">
+                    <Border Classes="selectableCard" Classes.selected="{Binding IsSelected}" Width="820" PointerPressed="OnStageCardPressed">
+                      <StackPanel Spacing="6">
+                        <Grid ColumnDefinitions="44,48,190,40,104,92,*" ColumnSpacing="10">
+                          <Border Classes="categoryHeader" VerticalAlignment="Center">
+                            <TextBlock Text="{Binding StageBadge}" Foreground="{StaticResource SurfaceBrush}" FontFamily="Consolas" FontWeight="ExtraBold" />
+                          </Border>
+                          <TextBlock Grid.Column="1" Classes="field" Text="参数包" />
+                          <ComboBox Grid.Column="2" Classes="paramChoice" ItemsSource="{Binding PackNames}"
+                                    SelectedIndex="{Binding SelectedPackIndex, Mode=TwoWay}" AutomationProperties.Name="参数包" />
+                          <TextBlock Grid.Column="3" Classes="field" Text="时长" />
+                          <TextBox Grid.Column="4" Classes="number" Classes.invalid="{Binding HasError}"
+                                   Text="{Binding DurationText, Mode=TwoWay}" AutomationProperties.Name="运行时长" />
+                          <ComboBox Grid.Column="5" Classes="paramChoice" ItemsSource="{Binding UnitLabels}"
+                                    SelectedIndex="{Binding UnitIndex, Mode=TwoWay}" AutomationProperties.Name="时间单位" />
+                          <TextBlock Grid.Column="6" Classes="field" FontFamily="Consolas" Text="{Binding Summary}" TextTrimming="CharacterEllipsis" />
+                        </Grid>
+                        <TextBlock Text="{Binding Error}" IsVisible="{Binding HasError}" FontWeight="Bold" TextWrapping="Wrap"
+                                   Foreground="{StaticResource LinkBadBrush}" />
+                      </StackPanel>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </ScrollViewer>
+          </Panel>
+          <Border Grid.Column="1" Width="360" IsVisible="{Binding HasStepTimingCards}" Background="{StaticResource DeckBrush}"
+                  BorderBrush="{StaticResource InkBrush}" BorderThickness="2.5,0,0,0">
+            <Grid RowDefinitions="Auto,*">
+              <Border Padding="14,12,14,8">
+                <Border Classes="categoryHeader">
+                  <TextBlock Text="流程步骤时长" Foreground="{StaticResource SurfaceBrush}" FontWeight="ExtraBold" FontSize="13" />
+                </Border>
+              </Border>
+              <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
+                <ItemsControl Margin="14,4,14,14" ItemsSource="{Binding StepTimingCards}" AutomationProperties.Name="流程步骤时长配置">
+                  <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate><StackPanel Spacing="12" /></ItemsPanelTemplate>
+                  </ItemsControl.ItemsPanel>
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate DataType="vm:StepParamCard">
+                      <Border Classes="paramCard">
+                        <StackPanel Spacing="10">
+                          <Border Classes="categoryHeader">
+                            <TextBlock Text="{Binding StepBadge}" Foreground="{StaticResource SurfaceBrush}" FontWeight="ExtraBold" FontSize="12" />
+                          </Border>
+                          <ItemsControl ItemsSource="{Binding Setpoints}">
+                            <ItemsControl.ItemsPanel>
+                              <ItemsPanelTemplate><StackPanel Spacing="8" /></ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                              <DataTemplate DataType="vm:StepParamEdit">
+                                <StackPanel Spacing="4">
+                                  <Grid ColumnDefinitions="56,*,30" ColumnSpacing="8">
+                                    <TextBlock Classes="field" Text="{Binding Label}" />
+                                    <TextBox Grid.Column="1" Classes="number" Classes.invalid="{Binding HasError}"
+                                             Text="{Binding ValueText, Mode=TwoWay}" IsVisible="{Binding IsNumber}"
+                                             AutomationProperties.Name="{Binding Label}" />
+                                    <ComboBox Grid.Column="1" Classes="paramChoice" ItemsSource="{Binding ChoiceLabels}"
+                                              SelectedIndex="{Binding ChoiceIndex, Mode=TwoWay}" IsVisible="{Binding IsChoice}"
+                                              AutomationProperties.Name="{Binding Label}" />
+                                    <TextBlock Grid.Column="2" Classes="field" Text="{Binding Unit}" IsVisible="{Binding HasUnit}" />
+                                  </Grid>
+                                  <TextBlock Text="{Binding Error}" IsVisible="{Binding HasError}" FontWeight="Bold" TextWrapping="Wrap"
+                                             Foreground="{StaticResource LinkBadBrush}" />
+                                </StackPanel>
+                              </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                          </ItemsControl>
+                        </StackPanel>
+                      </Border>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </ScrollViewer>
+            </Grid>
+          </Border>
+        </Grid>
+      </Grid>
+    </Panel>
+  </Grid>
+</UserControl>

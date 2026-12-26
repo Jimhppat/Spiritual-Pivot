@@ -71,11 +71,12 @@
 
     <Border Grid.Row="2" Classes="columns" Background="{StaticResource InkBrush}" Padding="16,7"
             IsVisible="{Binding HasItems}">
-      <Grid ColumnDefinitions="3*,2.5*,3*,164" ColumnSpacing="14">
+      <Grid ColumnDefinitions="2.5*,2*,2*,2.5*,164" ColumnSpacing="14">
         <TextBlock Text="配方名称" />
         <TextBlock Grid.Column="1" Text="产品名称" />
-        <TextBlock Grid.Column="2" Text="文件" />
-        <TextBlock Grid.Column="3" Text="修改时间" />
+        <TextBlock Grid.Column="2" Text="测试流程" />
+        <TextBlock Grid.Column="3" Text="文件" />
+        <TextBlock Grid.Column="4" Text="修改时间" />
       </Grid>
     </Border>
 
@@ -95,13 +96,15 @@
              ScrollViewer.HorizontalScrollBarVisibility="Disabled">
       <ListBox.ItemTemplate>
         <DataTemplate x:DataType="vm:RecipeRow">
-          <Grid ColumnDefinitions="3*,2.5*,3*,164" ColumnSpacing="14" Background="Transparent">
+          <Grid ColumnDefinitions="2.5*,2*,2*,2.5*,164" ColumnSpacing="14" Background="Transparent">
             <TextBlock Text="{Binding Name}" FontWeight="Bold" ToolTip.Tip="{Binding Name}" />
             <TextBlock Grid.Column="1" Text="{Binding ProductName}" FontWeight="SemiBold"
                        ToolTip.Tip="{Binding ProductName}" />
-            <TextBlock Grid.Column="2" Text="{Binding Location}" FontFamily="Consolas"
+            <TextBlock Grid.Column="2" Text="{Binding FlowName}" FontWeight="SemiBold"
+                       ToolTip.Tip="{Binding FlowName}" />
+            <TextBlock Grid.Column="3" Text="{Binding Location}" FontFamily="Consolas"
                        ToolTip.Tip="{Binding FilePath}" />
-            <TextBlock Grid.Column="3" Text="{Binding UpdatedText}" FontFamily="Consolas" />
+            <TextBlock Grid.Column="4" Text="{Binding UpdatedText}" FontFamily="Consolas" />
           </Grid>
         </DataTemplate>
       </ListBox.ItemTemplate>
@@ -109,7 +112,7 @@
   </Grid>
 
   <Panel IsVisible="{Binding IsEditing}">
-    <v:StepEditorView x:Name="Editor" DataContext="{Binding Editor}" />
+    <v:RecipeParamEditorView x:Name="Editor" DataContext="{Binding Editor}" />
   </Panel>
   </Panel>
 </ContentPage>

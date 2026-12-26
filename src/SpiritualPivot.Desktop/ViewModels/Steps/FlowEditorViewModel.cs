@@ -1,26 +1,26 @@
 using SpiritualPivot.Application.Recipes;
-using SpiritualPivot.Kernel.Recipes;
 using SpiritualPivot.Kernel.Steps;
 
 namespace SpiritualPivot.Desktop.ViewModels.Steps;
 
-/// <summary>搭积木式流程编辑页：取用内核内置功能编排先后。</summary>
-public sealed class StepEditorViewModel : EditNode
+/// <summary>独立测试流程编排页：搭积木维护步骤顺序、循环与配对校验。</summary>
+public sealed class FlowEditorViewModel : EditNode
 {
-    private readonly Func<BurnInRecipe, RecipeDocument> _save;
+    private readonly Func<TestFlow, FlowDocument> _save;
+    private string? _name;
     private StepPlanAnalysis _analysis = null!;
     private IReadOnlyDictionary<ItemEdit, PlanMoment> _moments = null!;
     private IReadOnlyDictionary<PlanItem, ItemEdit> _items = null!;
     private ItemEdit? _anchor, _lead;
 
-    /// <param name="save">写入文件并返回保存后的内容。</param>
-    public StepEditorViewModel(RecipeDocument document, Func<BurnInRecipe, RecipeDocument> save)
+    /// <param name="save">写入 .flow 文件并返回保存后的文档。</param>
+    public FlowEditorViewModel(FlowDocument document, Func<TestFlow, FlowDocument> save)
     {
         (Document, _save) = (document, save);
-        (Name, ProductName) = (document.Recipe.Name, document.Recipe.ProductName);
+        _name = document.Flow.Name;
         Blocks = [.. FlowFunctions.All.Select(function => new FlowBlockOption(function))];
         BlockGroups = [.. Blocks.GroupBy(item => item.Category).Select(group => new FlowBlockGroup(group.Key, [.. group]))];
-        Plan = PlanEdit.Read(document.Recipe.Plan);
+        Plan = PlanEdit.Read(document.Flow.Plan);
         Plan.StructureChanged += () => { RebuildRows(); MarkDirty(); };
         Plan.Edited += () => { Analyse(); MarkDirty(); };
         SetMarked(Plan.Items.Take(1));
@@ -28,21 +28,15 @@ public sealed class StepEditorViewModel : EditNode
         IsDirty = false;
     }
 
-    public RecipeDocument Document { get; private set; }
+    public FlowDocument Document { get; private set; }
     public PlanEdit Plan { get; }
     public IReadOnlyList<FlowBlockOption> Blocks { get; }
     public IReadOnlyList<FlowBlockGroup> BlockGroups { get; }
     public bool IsDirty { get; private set; }
     public IReadOnlyList<StepRow> Rows { get; private set; } = [];
     public bool HasRows => Rows.Count > 0;
-
-    /// <summary>有竖线的成对功能，按第一次出现的先后。</summary>
     public IReadOnlyList<FlowFunction> Lanes { get; private set; } = [];
-
-    /// <summary>保存结果，再次修改后清空。</summary>
     public string Message { get; private set; } = "";
-
-    /// <summary>选中的相邻几项，都在同一处。</summary>
     public IReadOnlyList<ItemEdit> Marked { get; private set; } = [];
     public bool HasMarked => Marked.Count > 0;
     public bool CanUngroup => Marked is [LoopEdit];
@@ -52,27 +46,23 @@ public sealed class StepEditorViewModel : EditNode
 
     public string? Name
     {
-        get;
-        set => SetText(ref field, value, nameof(Name));
-    }
-
-    public string? ProductName
-    {
-        get;
-        set => SetText(ref field, value, nameof(ProductName));
+        get => _name;
+        set
+        {
+            if (_name == value) return;
+            _name = value;
+            Notify(nameof(Name));
+            MarkDirty();
+        }
     }
 
     /// <summary>列表换内容时会短暂写入空值，忽略。</summary>
     public StepRow? SelectedRow
     {
         get => Rows.FirstOrDefault(row => row.Item == _lead);
-        set
-        {
-            if (value is not null && value.Item != _lead) Select(value.Item);
-        }
+        set { if (value is not null && value.Item != _lead) Select(value.Item); }
     }
 
-    /// <param name="extend">与起点在同一处时，选中之间的全部。</param>
     public void Select(ItemEdit item, bool extend = false)
     {
         if (extend && _anchor is { } anchor && anchor.Parent == item.Parent)
@@ -85,31 +75,26 @@ public sealed class StepEditorViewModel : EditNode
         ShowSelection();
     }
 
-    /// <summary>当前点击积木栏时的默认插入槽位。</summary>
     public FlowSlot ActiveInsertSlot() => FlowPlanOps.ResolveInsertSlot(Plan, Marked);
 
-    /// <summary>判断指定功能能否放到目标槽位。</summary>
     public bool CanInsertAt(FlowFunction function, bool isEnd, FlowSlot slot) =>
         slot.Index >= 0 && slot.Index <= slot.Container.Items.Count &&
         FlowFunctions.CanInsert(function, isEnd, FlowPlanOps.RunningAt(slot, _moments, _analysis.Remaining));
 
-    /// <summary>把指定功能插入到精确槽位并选中。</summary>
     public void InsertAt(FlowFunction function, bool isEnd, FlowSlot slot)
     {
         if (slot.Index < 0 || slot.Index > slot.Container.Items.Count) return;
-        var step = new StepEdit(function.Code, isEnd);
+        var step = new StepEdit(Guid.CreateVersion7(), function.Code, isEnd);
         Apply([step], () => PlanEdit.Insert(slot.Container, slot.Index, step));
     }
 
-    /// <summary>按当前插入位置添加一步。</summary>
     public void Add(FlowFunction function, bool isEnd) => InsertAt(function, isEnd, ActiveInsertSlot());
 
     public bool CanMoveTo(IReadOnlyList<ItemEdit> items, FlowSlot target) => FlowPlanOps.CanMoveTo(items, target);
 
-    /// <summary>把连续项移到目标槽位，支持跨循环移动。</summary>
     public bool MoveTo(IReadOnlyList<ItemEdit> items, FlowSlot target)
     {
-        if (!FlowPlanOps.CanMoveTo(items, target)) return false;
+        if (!CanMoveTo(items, target)) return false;
         ItemEdit[] moving = [.. items];
         var anchor = moving.Contains(_anchor) ? _anchor : moving[0];
         var lead = moving.Contains(_lead) ? _lead : moving[^1];
@@ -122,33 +107,23 @@ public sealed class StepEditorViewModel : EditNode
     {
         if (!HasMarked) return;
         var (items, parent, index, loop) = (Marked, Marked[0].Parent, FlowPlanOps.IndexOf(Marked[0]), new LoopEdit(Plan, "2"));
-        Apply([loop], () =>
-        {
-            PlanEdit.Take(items);
-            PlanEdit.Insert(loop, 0, items);
-            PlanEdit.Insert(parent, index, loop);
-        });
+        Apply([loop], () => { PlanEdit.Take(items); PlanEdit.Insert(loop, 0, items); PlanEdit.Insert(parent, index, loop); });
     }
 
     public void Ungroup()
     {
-        if (Marked is not [LoopEdit loop]) return;
+        if (!CanUngroup || Marked is not [LoopEdit loop]) return;
         var (parent, index, items) = (loop.Parent, FlowPlanOps.IndexOf(loop), loop.Items.ToArray());
-        Apply(items, () =>
-        {
-            PlanEdit.Take([loop]);
-            PlanEdit.Insert(parent, index, items);
-        });
+        Apply(items, () => { PlanEdit.Take([loop]); PlanEdit.Insert(parent, index, items); });
     }
 
     public void Copy()
     {
-        if (Marked is not [.., var last]) return;
+        if (!HasMarked || Marked is not [.., var last]) return;
         ItemEdit[] copies = [.. Marked.Select(item => item.Clone())];
         Apply(copies, () => PlanEdit.Insert(last.Parent, FlowPlanOps.IndexOf(last) + 1, copies));
     }
 
-    /// <summary>删除后变空的循环一起删除。</summary>
     public void Delete()
     {
         if (!HasMarked) return;
@@ -156,7 +131,6 @@ public sealed class StepEditorViewModel : EditNode
         Plan.Change(() => SetMarked(FlowPlanOps.Delete(items)));
     }
 
-    /// <param name="offset">-1 为上移，1 为下移。</param>
     public void Move(int offset)
     {
         if (!(offset < 0 ? CanMoveUp : CanMoveDown)) return;
@@ -164,47 +138,37 @@ public sealed class StepEditorViewModel : EditNode
         MoveTo(Marked, new(Marked[0].Parent, offset < 0 ? index - 1 : index + Marked.Count + 1));
     }
 
-    /// <summary>缺少的后一半补在前一半所在的循环末尾，后做的先补。</summary>
     public void FillPairs()
     {
         if (!CanFillPairs) return;
         var steps = _analysis.Unfinished.Reverse().Select(item => (StepEdit)_items[item]).ToArray();
-        StepEdit[] ends = [.. steps.Select(step => new StepEdit(step.FunctionCode, isEnd: true))];
-        Apply([ends[^1]], () =>
-        {
-            foreach (var (step, end) in steps.Zip(ends)) PlanEdit.Insert(step.Parent, step.Parent.Items.Count, end);
-        });
+        StepEdit[] ends = [.. steps.Select(step => new StepEdit(Guid.CreateVersion7(), step.FunctionCode, isEnd: true))];
+        Apply([ends[^1]], () => { foreach (var (step, end) in steps.Zip(ends)) PlanEdit.Insert(step.Parent, step.Parent.Items.Count, end); });
     }
 
-    /// <summary>有错误时说明原因，不能保存。</summary>
     public bool Check() => TryBuild() is not null;
 
-    /// <returns>有错误时不保存，返回 false。</returns>
     public bool Save()
     {
-        if (TryBuild() is not { } recipe) return false;
-        Document = _save(recipe);
+        if (TryBuild() is not { } flow) return false;
+        Document = _save(flow);
         IsDirty = false;
         Notify(nameof(Document), nameof(IsDirty));
         ShowMessage("已保存");
         return true;
     }
 
-    private BurnInRecipe? TryBuild()
+    private TestFlow? TryBuild()
     {
         var message = _analysis.Problems.Count > 0 ? $"有 {_analysis.Problems.Count} 处问题，没有保存" : "";
-        BurnInRecipe? recipe = null;
-        try { recipe = new(Name ?? "", ProductName ?? "") { Plan = Plan.Items.Count == 0 ? null : Plan.Build().Plan }; }
+        TestFlow? flow = null;
+        try { flow = new(Document.Flow.Id, Name ?? "", Plan.Build().Plan); }
         catch (ArgumentException ex) { message = ex.Message.Split(" (Parameter")[0]; }
         ShowMessage(message);
-        return message.Length == 0 ? recipe : null;
+        return message.Length == 0 ? flow : null;
     }
 
-    private void Apply(IReadOnlyList<ItemEdit> select, Action action) => Plan.Change(() =>
-    {
-        action();
-        SetMarked(select);
-    });
+    private void Apply(IReadOnlyList<ItemEdit> select, Action action) => Plan.Change(() => { action(); SetMarked(select); });
 
     private void SetMarked(IEnumerable<ItemEdit> items)
     {
@@ -259,24 +223,6 @@ public sealed class StepEditorViewModel : EditNode
                 block.IsPair && FlowFunctions.CanInsert(block.Function, true, running));
     }
 
-    private void SetText(ref string? target, string? value, string name)
-    {
-        if (target == value) return;
-        target = value;
-        Notify(name);
-        MarkDirty();
-    }
-
-    private void MarkDirty()
-    {
-        IsDirty = true;
-        Notify(nameof(IsDirty));
-        ShowMessage("");
-    }
-
-    private void ShowMessage(string text)
-    {
-        Message = text;
-        Notify(nameof(Message));
-    }
+    private void MarkDirty() { IsDirty = true; Notify(nameof(IsDirty)); ShowMessage(""); }
+    private void ShowMessage(string text) { Message = text; Notify(nameof(Message)); }
 }

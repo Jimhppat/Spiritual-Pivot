@@ -26,9 +26,9 @@ public partial class RecipePage : ContentPage
     private async void OnCreateClick(object? sender, RoutedEventArgs e)
     {
         var isCreated = false;
-        var dialog = new RecipeDialog((fileName, name, productName) =>
+        var dialog = new RecipeDialog(ViewModel.AvailableFlows, (fileName, name, productName, flowId) =>
         {
-            ViewModel.Create(fileName, name, productName);
+            ViewModel.Create(fileName, name, productName, flowId);
             isCreated = true;
         });
         await dialog.ShowDialog(Owner);

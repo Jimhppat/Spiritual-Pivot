@@ -12,7 +12,7 @@ internal abstract record FlowDragPayload;
 internal sealed record LibraryDragPayload(FlowFunction Function, bool IsEnd) : FlowDragPayload;
 
 /// <summary>从流程画布拖出的现有步骤或循环。</summary>
-internal sealed record MoveDragPayload(StepEditorViewModel Editor, IReadOnlyList<ItemEdit> Items) : FlowDragPayload;
+internal sealed record MoveDragPayload(FlowEditorViewModel Editor, IReadOnlyList<ItemEdit> Items) : FlowDragPayload;
 
 /// <summary>Avalonia 12 原生拖拽载荷传递与生命周期管理。</summary>
 internal static class FlowDragData

@@ -16,6 +16,7 @@ public sealed class StepPlanAnalysis
     private readonly List<PlanMoment> _moments = [];
     private readonly Dictionary<PlanStep, PlanStep> _partners = [];
     private readonly Dictionary<string, PlanStep> _open = new(StringComparer.Ordinal);
+    private readonly HashSet<Guid> _seenIds = [];
 
     private StepPlanAnalysis() { }
 
@@ -59,6 +60,9 @@ public sealed class StepPlanAnalysis
 
     private void Step(PlanStep step)
     {
+        if (step.StepId == Guid.Empty) Add(step, "步骤标识不能为空。");
+        else if (!_seenIds.Add(step.StepId)) Add(step, "步骤标识重复。");
+
         if (FlowFunctions.Find(step.FunctionCode) is not { } function)
         {
             Add(step, $"不支持的功能“{step.FunctionCode}”。");

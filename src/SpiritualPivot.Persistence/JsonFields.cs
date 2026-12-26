@@ -29,8 +29,17 @@ internal sealed class JsonFields
     public string Text(string name) => Get(name) is { ValueKind: JsonValueKind.String } value ? value.GetString()!
         : throw new InvalidDataException($"{_owner}字段“{name}”必须为字符串。");
 
+    public Guid Id(string name) => Guid.TryParseExact(Text(name), "D", out var id) ? id
+        : throw new InvalidDataException($"{_owner}字段“{name}”必须为标准 UUID。");
+
     public int Integer(string name) => Get(name) is { ValueKind: JsonValueKind.Number } value && value.TryGetInt32(out var number) ? number
         : throw new InvalidDataException($"{_owner}字段“{name}”必须为整数。");
+
+    public double Number(string name) => Get(name) is { ValueKind: JsonValueKind.Number } value && value.TryGetDouble(out var number) && double.IsFinite(number) ? number
+        : throw new InvalidDataException($"{_owner}字段“{name}”必须为有限数值。");
+
+    public JsonElement Object(string name) => Get(name) is { ValueKind: JsonValueKind.Object } value ? value
+        : throw new InvalidDataException($"{_owner}字段“{name}”必须为 JSON 对象。");
 
     public bool Flag(string name) => Get(name).ValueKind switch
     {

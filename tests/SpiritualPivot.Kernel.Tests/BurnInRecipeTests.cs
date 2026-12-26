@@ -162,7 +162,9 @@ public sealed class BurnInRecipeTests : IDisposable
         var externalPath = Path.Combine(externalDir, "ext-48v.burnin");
         store.Save(externalPath, new BurnInRecipe("外部48V脚本", "SP-Ext"));
 
-        var vm = new RecipePageViewModel(store, libraryDir, blackBox);
+        var flowStore = new TestFlowStore();
+        var flowDir = Path.Combine(libraryDir, "Flows");
+        var vm = new RecipePageViewModel(store, flowStore, libraryDir, flowDir, blackBox);
         vm.Reload();
         Assert.False(vm.HasItems);
 
@@ -204,27 +206,41 @@ public sealed class BurnInRecipeTests : IDisposable
     }
 
     [Fact]
-    public async Task ViewModel_EditsAndSavesFlow_WithBuiltInKernelBlocks()
+    public async Task ViewModel_BindsFlowAndSavesStepParams()
     {
         await using var blackBox = new BlackBoxEngine(new MemorySink(), flushInterval: TimeSpan.FromMilliseconds(20));
         var store = new BurnInRecipeStore();
-        var vm = new RecipePageViewModel(store, _root, blackBox);
-        vm.Create("a", "配方甲", "产品");
+        var flowStore = new TestFlowStore();
+        var flowDir = Path.Combine(_root, "Flows");
+        var powerOn = new PlanStep("power", isEnd: false);
+        var flow = new TestFlow(Guid.CreateVersion7(), "标准上电", new StepPlan([powerOn, new PlanStep("power", isEnd: true)]));
+        flowStore.Create(flowDir, "std", flow);
+
+        var vm = new RecipePageViewModel(store, flowStore, _root, flowDir, blackBox);
+        vm.Create("a", "配方甲", "产品", flow.Id);
 
         vm.Edit(vm.Items.Single());
-        Assert.Equal(FlowFunctions.All.Select(item => item.Code), vm.Editor!.Blocks.Select(item => item.Code));
-        vm.Editor.Add(FlowFunctions.Power, isEnd: false);
-        vm.Editor.Add(FlowFunctions.Load, isEnd: false);
-        vm.Editor.Add(FlowFunctions.Load, isEnd: true);
-        vm.Editor.Add(FlowFunctions.Power, isEnd: true);
+        var pack = vm.Editor!.AddPack();
+        var card = Assert.Single(vm.Editor.StepParamCards);
+        card.Setpoints[0].ValueText = "12";
+        card.VoltageMin!.ValueText = "11";
+        card.VoltageMax!.ValueText = "13";
+        var stage = vm.Editor.AddStage();
+        stage.DurationText = "10";
         Assert.True(vm.Editor.Save());
         var path = vm.Editor.Document.FilePath;
         vm.CloseEditor();
 
-        var saved = store.Load(path).Recipe.Plan!;
-        Assert.Equal(
-            [("power", false), ("load", false), ("load", true), ("power", true)],
-            saved.Items.OfType<PlanStep>().Select(step => (step.FunctionCode, step.IsEnd)));
+        var saved = store.Load(path).Recipe;
+        Assert.Equal(flow.Id, saved.FlowId);
+        var savedPack = Assert.Single(saved.ParameterPacks);
+        Assert.Equal((pack.Id, "参数1"), (savedPack.Id, savedPack.Name));
+        Assert.Equal((12d, 11d, 13d), (
+            savedPack.StepParams[powerOn.StepId]["voltage"].Number,
+            savedPack.StepParams[powerOn.StepId]["voltageMin"].Number,
+            savedPack.StepParams[powerOn.StepId]["voltageMax"].Number));
+        var savedStage = Assert.Single(saved.Stages);
+        Assert.Equal((pack.Id, 10d, "min"), (savedStage.PackId, savedStage.Duration.Number!.Value, savedStage.Unit));
         Assert.Single(vm.Items);
         Assert.False(vm.HasErrors);
     }

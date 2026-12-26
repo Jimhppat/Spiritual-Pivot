@@ -11,6 +11,7 @@ internal sealed class MainPages(
     ChannelMapPageViewModel channelMap,
     ConnectionPageViewModel connections,
     PointTablePageViewModel points,
+    FlowsPageViewModel flows,
     RecipePageViewModel recipes,
     ScanPageViewModel scan,
     ConsolePageViewModel console,
@@ -27,6 +28,7 @@ internal sealed class MainPages(
     private ChannelMapPage? _channelMapPage;
     private ConnectionPage? _connectionPage;
     private PointTablePage? _pointPage;
+    private FlowsPage? _flowsPage;
     private RecipePage? _recipePage;
     private ScanPage? _scanPage;
     private ConsolePage? _consolePage;
@@ -112,6 +114,8 @@ internal sealed class MainPages(
         parameters.Reload();
         return _parameterPage;
     }
+
+    public FlowsPage Flows() => _flowsPage ??= new FlowsPage { DataContext = flows };
 
     public RecipePage Recipes() => _recipePage ??= new RecipePage { DataContext = recipes };
 

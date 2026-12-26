@@ -1,0 +1,109 @@
+<ContentPage xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:SpiritualPivot.Desktop.ViewModels"
+             xmlns:v="using:SpiritualPivot.Desktop.Views"
+             x:Class="SpiritualPivot.Desktop.Views.FlowsPage"
+             x:DataType="vm:FlowsPageViewModel" x:CompileBindings="True"
+             Background="{StaticResource WorkspaceBrush}">
+  <ContentPage.Styles>
+    <Style Selector="Border.columns TextBlock">
+      <Setter Property="Foreground" Value="{StaticResource SurfaceBrush}" />
+      <Setter Property="FontWeight" Value="Bold" />
+      <Setter Property="FontSize" Value="13" />
+    </Style>
+    <Style Selector="ListBoxItem">
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="Padding" Value="16,9" />
+      <Setter Property="BorderBrush" Value="{StaticResource SubtleDividerBrush}" />
+      <Setter Property="BorderThickness" Value="0,0,0,1" />
+    </Style>
+    <Style Selector="ListBoxItem:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{StaticResource AcidBrush}" />
+      <Setter Property="BorderBrush" Value="{StaticResource InkBrush}" />
+    </Style>
+    <Style Selector="ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{StaticResource SignalBrush}" />
+      <Setter Property="BorderBrush" Value="{StaticResource InkBrush}" />
+    </Style>
+    <Style Selector="ListBoxItem TextBlock">
+      <Setter Property="Foreground" Value="{StaticResource InkBrush}" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+      <Setter Property="MaxLines" Value="1" />
+    </Style>
+  </ContentPage.Styles>
+
+  <Panel>
+    <Grid RowDefinitions="Auto,Auto,Auto,*" IsVisible="{Binding !IsEditing}">
+      <Border Background="{StaticResource DeckBrush}" BorderBrush="{StaticResource InkBrush}"
+              BorderThickness="0,0,0,2.5" Padding="16,10">
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+          <WrapPanel ItemSpacing="10" LineSpacing="8">
+            <Button Classes="projectAction accent" Content="新建" Click="OnCreateClick" />
+            <Button Classes="projectAction" Content="编辑" IsEnabled="{Binding HasSelection}" Click="OnEditClick" />
+            <Button Classes="projectAction" Content="删除" IsEnabled="{Binding HasSelection}" Click="OnDeleteClick" />
+            <Rectangle Width="2" Height="20" Fill="{StaticResource InkBrush}" VerticalAlignment="Center" />
+            <Button Classes="projectAction" Content="刷新" Click="OnRefreshClick" />
+          </WrapPanel>
+          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+            <TextBlock Text="{Binding Status}" FontWeight="Bold" VerticalAlignment="Center" />
+            <TextBox Width="240" Height="38" VerticalContentAlignment="Center"
+                     Text="{Binding Filter, Mode=TwoWay}" PlaceholderText="搜索流程名或文件名"
+                     AutomationProperties.Name="搜索测试流程" />
+          </StackPanel>
+        </Grid>
+      </Border>
+
+      <Border Grid.Row="1" IsVisible="{Binding HasErrors}" Background="{StaticResource SurfaceBrush}"
+              BorderBrush="{StaticResource InkBrush}" BorderThickness="0,0,0,2" MaxHeight="160">
+        <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+          <ItemsControl ItemsSource="{Binding Errors}" Margin="16,8" AutomationProperties.Name="损坏的流程文件">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="x:String">
+                <TextBlock Text="{Binding}" TextWrapping="Wrap" FontWeight="SemiBold" Margin="0,3"
+                           Foreground="{StaticResource LinkBadBrush}" />
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </ScrollViewer>
+      </Border>
+
+      <Border Grid.Row="2" Classes="columns" Background="{StaticResource InkBrush}" Padding="16,7"
+              IsVisible="{Binding HasItems}">
+        <Grid ColumnDefinitions="3*,2*,3*,164" ColumnSpacing="14">
+          <TextBlock Text="流程名称" />
+          <TextBlock Grid.Column="1" Text="步骤概览" />
+          <TextBlock Grid.Column="2" Text="文件" />
+          <TextBlock Grid.Column="3" Text="修改时间" />
+        </Grid>
+      </Border>
+
+      <StackPanel Grid.Row="3" IsVisible="{Binding !HasItems}" Spacing="14"
+                  HorizontalAlignment="Center" VerticalAlignment="Center">
+        <TextBlock Text="{Binding EmptyMessage}" FontSize="22" FontWeight="ExtraBold" HorizontalAlignment="Center" />
+        <Button Classes="projectAction accent" Content="新建流程" Click="OnCreateClick"
+                HorizontalAlignment="Center" IsVisible="{Binding ShowEmptyActions}" />
+      </StackPanel>
+
+      <ListBox x:Name="FlowList" Grid.Row="3" IsVisible="{Binding HasItems}" ItemsSource="{Binding Items}"
+               SelectedItem="{Binding SelectedItem, Mode=TwoWay}" DoubleTapped="OnFlowDoubleTapped"
+               Background="{StaticResource SurfaceBrush}" Padding="0" AutomationProperties.Name="测试流程列表"
+               ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+        <ListBox.ItemTemplate>
+          <DataTemplate x:DataType="vm:FlowRow">
+            <Grid ColumnDefinitions="3*,2*,3*,164" ColumnSpacing="14" Background="Transparent">
+              <TextBlock Text="{Binding Name}" FontWeight="Bold" ToolTip.Tip="{Binding Name}" />
+              <TextBlock Grid.Column="1" Text="{Binding Summary}" FontFamily="Consolas" FontWeight="SemiBold" />
+              <TextBlock Grid.Column="2" Text="{Binding FileName}" FontFamily="Consolas" ToolTip.Tip="{Binding FilePath}" />
+              <TextBlock Grid.Column="3" Text="{Binding UpdatedText}" FontFamily="Consolas" />
+            </Grid>
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+    </Grid>
+
+    <Panel IsVisible="{Binding IsEditing}">
+      <v:StepEditorView x:Name="Editor" DataContext="{Binding Editor}" />
+    </Panel>
+  </Panel>
+</ContentPage>

@@ -30,7 +30,7 @@ public sealed class LaneCell : EditNode
     }
 }
 
-/// <summary>步骤表的一行。</summary>
+/// <summary>流程编排表的一行。</summary>
 public sealed class StepRow : EditNode
 {
     private StepRow(ItemEdit item, int depth, string number, int lanes, IReadOnlyList<LoopEdit> closingLoops)

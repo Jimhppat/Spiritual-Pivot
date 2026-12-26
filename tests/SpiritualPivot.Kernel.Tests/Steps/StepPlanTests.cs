@@ -100,6 +100,36 @@ public sealed class StepPlanTests
         Assert.Equal([true, true, false], new[] { "power", "load", "reset" }.Select(plan.Uses));
     }
 
+    [Fact]
+    public void StepIds_RejectEmptyAndDuplicate_AndParameterStepsFollowDisplayOrder()
+    {
+        var dupId = Guid.CreateVersion7();
+        Expect("步骤标识不能为空。", new PlanStep(Guid.Empty, "power"), Close(FlowFunctions.Power));
+        Expect("步骤标识重复。", new PlanStep(dupId, "power"), new PlanStep(dupId, "power", isEnd: true));
+
+        PlanStep p1 = Open(FlowFunctions.Power), w1 = Open(FlowFunctions.Wait), l1 = Open(FlowFunctions.Load),
+            w2 = Open(FlowFunctions.Wait), l2 = Close(FlowFunctions.Load), p2 = Close(FlowFunctions.Power);
+        var plan = new StepPlan([p1, w1, new PlanLoop(3, [l1, w2, l2]), p2]);
+        Assert.Empty(StepPlanAnalysis.Run(plan).Problems);
+        var paramSteps = plan.ParameterSteps();
+        Assert.Equal(
+            [
+                (p1.StepId, "1", "power", "上电"),
+                (w1.StepId, "2", "wait", "保持 / 延时"),
+                (l1.StepId, "3", "load", "拉载"),
+                (w2.StepId, "4", "wait", "保持 / 延时")
+            ],
+            paramSteps.Select(item => (item.StepId, item.StepNumber, item.FunctionCode, item.DisplayName)));
+        Assert.Equal(
+            [(p1.StepId, "1", "power"), (l1.StepId, "3", "load")],
+            plan.ModuleParameterSteps().Select(item => (item.StepId, item.StepNumber, item.FunctionCode)));
+        Assert.Equal(
+            [(w1.StepId, "2", "wait"), (w2.StepId, "4", "wait")],
+            plan.TimingSteps().Select(item => (item.StepId, item.StepNumber, item.FunctionCode)));
+
+        Expect("“保持 / 延时”是单个功能，没有后一半。", new PlanStep("wait", isEnd: true));
+    }
+
     private static PlanStep Open(FlowFunction function) => new(function.Code);
     private static PlanStep Close(FlowFunction function) => new(function.Code, isEnd: true);
     private static StepPlanAnalysis Run(params PlanItem[] items) => StepPlanAnalysis.Run(new(items));

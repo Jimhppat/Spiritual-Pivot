@@ -27,9 +27,10 @@ public abstract class ItemEdit : EditNode
     internal abstract ItemEdit Clone();
 }
 
-/// <summary>执行一个内核内置功能，成对功能前后两半各是一步。</summary>
-public sealed class StepEdit(string functionCode, bool isEnd) : ItemEdit
+/// <summary>流程中带稳定标识的一个步骤。</summary>
+public sealed class StepEdit(Guid stepId, string functionCode, bool isEnd) : ItemEdit
 {
+    public Guid StepId { get; } = stepId;
     public string FunctionCode { get; } = functionCode;
     public bool IsEnd { get; } = isEnd;
     public FlowFunction? Function { get; } = FlowFunctions.Find(functionCode);
@@ -37,7 +38,7 @@ public sealed class StepEdit(string functionCode, bool isEnd) : ItemEdit
     public bool IsUnknown => Function is null;
     public string DisplayName => Function?.TextOf(IsEnd) ?? FunctionCode;
 
-    internal override ItemEdit Clone() => new StepEdit(FunctionCode, IsEnd);
+    internal override ItemEdit Clone() => new StepEdit(Guid.CreateVersion7(), FunctionCode, IsEnd);
 }
 
 public sealed class LoopEdit(PlanEdit plan, string count) : ItemEdit, IItemContainer
@@ -71,14 +72,14 @@ public sealed class LoopEdit(PlanEdit plan, string count) : ItemEdit, IItemConta
     }
 }
 
-/// <summary>正在编辑的步骤编排，允许暂时有错误。</summary>
+/// <summary>正在编辑的纯流程结构编排，允许暂时有错误。</summary>
 public sealed class PlanEdit : IItemContainer
 {
     private bool _isQuiet;
 
     public List<ItemEdit> Items { get; } = [];
 
-    /// <summary>循环次数有修改，行没有增减。</summary>
+    /// <summary>循环次数变化，行没有增减。</summary>
     internal event Action? Edited;
 
     /// <summary>步骤或循环有增减或移动。</summary>
@@ -121,7 +122,7 @@ public sealed class PlanEdit : IItemContainer
 
         ItemEdit[] ReadItems(IReadOnlyList<PlanItem> items) => [.. items.Select(ItemEdit (item) =>
         {
-            if (item is PlanStep step) return new StepEdit(step.FunctionCode, step.IsEnd);
+            if (item is PlanStep step) return new StepEdit(step.StepId, step.FunctionCode, step.IsEnd);
             var loop = new LoopEdit(edit, ((PlanLoop)item).Count.ToString(CultureInfo.InvariantCulture));
             Insert(loop, 0, ReadItems(((PlanLoop)item).Items));
             return loop;
@@ -138,7 +139,7 @@ public sealed class PlanEdit : IItemContainer
         {
             PlanItem result = item is LoopEdit loop
                 ? new PlanLoop(loop.Count, BuildItems(loop))
-                : new PlanStep(((StepEdit)item).FunctionCode, ((StepEdit)item).IsEnd);
+                : new PlanStep(((StepEdit)item).StepId, ((StepEdit)item).FunctionCode, ((StepEdit)item).IsEnd);
             sources.Add(result, item);
             return result;
         })];

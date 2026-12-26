@@ -1,5 +1,4 @@
 using SpiritualPivot.Desktop.ViewModels.Steps;
-using SpiritualPivot.Kernel.Recipes;
 using SpiritualPivot.Kernel.Steps;
 using Xunit;
 
@@ -8,21 +7,24 @@ namespace SpiritualPivot.Kernel.Tests.Steps;
 /// <summary>P 上电/下电，L 拉载/卸载；方括号为选中。</summary>
 public sealed class StepEditorTests
 {
-    private readonly List<BurnInRecipe> _saved = [];
+    private readonly List<TestFlow> _saved = [];
 
     [Fact]
     public void Palette_GroupsBuiltInBlocksByCategory_AndFollowsSelection()
     {
         var editor = Open("+P -P");
-        Assert.Equal(["电源", "电子负载"], editor.BlockGroups.Select(group => group.Category));
+        Assert.Equal(["电源", "电子负载", "时间"], editor.BlockGroups.Select(group => group.Category));
         Assert.Equal(["power"], editor.BlockGroups[0].Blocks.Select(item => item.Code));
         Assert.Equal(["load"], editor.BlockGroups[1].Blocks.Select(item => item.Code));
+        Assert.Equal(["wait"], editor.BlockGroups[2].Blocks.Select(item => item.Code));
 
         var power = Block(editor, FlowFunctions.Power);
         var load = Block(editor, FlowFunctions.Load);
+        var wait = Block(editor, FlowFunctions.Wait);
         Assert.Equal("[+P] -P", Shape(editor));
         Assert.Equal((false, true), (power.CanOpen, power.CanClose));
         Assert.Equal((true, false), (load.CanOpen, load.CanClose));
+        Assert.Equal((true, false), (wait.CanOpen, wait.CanClose));
 
         editor.Select(editor.Rows[1].Item);
         Assert.Equal((true, false), (power.CanOpen, power.CanClose));
@@ -59,7 +61,7 @@ public sealed class StepEditorTests
     }
 
     [Fact]
-    public void StructureCommands_WorkOnNeighbours()
+    public void StructureCommands_WorkOnNeighbours_AndCopyAssignsFreshStepIds()
     {
         var editor = Open("+P +L -L -P");
         editor.Select(editor.Rows[1].Item);
@@ -72,6 +74,9 @@ public sealed class StepEditorTests
         Assert.Equal("[(+L -L)2] +P -P", Shape(editor));
         Assert.False(editor.CanMoveUp);
         editor.Copy();
+        // 复制后的所有步骤必须拥有新的唯一 StepId，避免与原步骤冲突。
+        var allIds = editor.Plan.AllSteps().Select(step => step.StepId).ToArray();
+        Assert.Equal(allIds.Length, allIds.Distinct().Count());
         ((LoopEdit)editor.Marked[0]).CountText = "5";
         Assert.Equal("(+L -L)2 [(+L -L)5] +P -P", Shape(editor));
         editor.Ungroup();
@@ -135,42 +140,43 @@ public sealed class StepEditorTests
     }
 
     [Fact]
-    public void Save_WritesKernelCodes_AndChecksRecipeNames()
+    public void Save_WritesKernelCodes_AndChecksFlowName()
     {
         var editor = Open("+P (+L -L)2 -P");
-        editor.ProductName = " ";
+        editor.Name = " ";
         Assert.False(editor.Save());
-        Assert.Equal("产品名称不能为空或纯空白。", editor.Message);
-        editor.ProductName = "产品乙";
+        Assert.Equal("流程名称不能为空或纯空白。", editor.Message);
+        editor.Name = "标准老化流程";
         Assert.True(editor.Save());
         Assert.Equal((false, "已保存"), (editor.IsDirty, editor.Message));
 
-        var plan = _saved.Single().Plan!;
+        var plan = _saved.Single().Plan;
         var (first, loop, last) = ((PlanStep)plan.Items[0], (PlanLoop)plan.Items[1], (PlanStep)plan.Items[2]);
         Assert.Equal(("power", false), (first.FunctionCode, first.IsEnd));
         Assert.Equal(("power", true), (last.FunctionCode, last.IsEnd));
         Assert.Equal((2, "load"), (loop.Count, ((PlanStep)loop.Items[0]).FunctionCode));
 
         editor = Open();
-        editor.Name = "只有名称";
+        editor.Name = "空流程";
         Assert.True(editor.Save());
-        Assert.Null(_saved[^1].Plan);
+        Assert.Empty(_saved[^1].Plan.Items);
     }
 
-    private StepEditorViewModel Open(string shape = "") => Open(shape.Length == 0 ? null : new StepPlan(Parse(shape)));
+    private FlowEditorViewModel Open(string shape = "") => Open(new StepPlan(shape.Length == 0 ? [] : Parse(shape)));
 
-    private StepEditorViewModel Open(StepPlan? plan)
+    private FlowEditorViewModel Open(StepPlan plan)
     {
-        var editor = new StepEditorViewModel(new("x.burnin", new("配方", "产品") { Plan = plan }, default), next =>
+        var flow = new TestFlow(Guid.CreateVersion7(), "测试流程", plan);
+        var editor = new FlowEditorViewModel(new("x.flow", flow, default), next =>
         {
             _saved.Add(next);
-            return new("x.burnin", next, default);
+            return new("x.flow", next, default);
         });
         Assert.False(editor.IsDirty);
         return editor;
     }
 
-    private static FlowBlockOption Block(StepEditorViewModel editor, FlowFunction function) =>
+    private static FlowBlockOption Block(FlowEditorViewModel editor, FlowFunction function) =>
         editor.Blocks.Single(item => item.Code == function.Code);
 
     private static List<PlanItem> Parse(string shape)
@@ -201,7 +207,7 @@ public sealed class StepEditorTests
         }
     }
 
-    private static string Shape(StepEditorViewModel editor)
+    private static string Shape(FlowEditorViewModel editor)
     {
         Assert.Equal(editor.Rows.Where(row => row.IsMarked).Select(row => row.Item), editor.Marked);
         return Write(editor.Plan);
@@ -212,7 +218,7 @@ public sealed class StepEditorTests
         static string Token(StepEdit step) => (step.IsEnd ? "-" : "+") + (step.FunctionCode == "power" ? "P" : "L");
     }
 
-    private static string[] Problems(StepEditorViewModel editor) => [.. editor.Rows.Select(row => row.Problem).Where(text => text.Length > 0)];
-    private static string[] Lanes(StepEditorViewModel editor) => [.. editor.Rows.Select(row => string.Concat(row.Cells.Select(cell => ".STE"[(int)cell.Shape])))];
-    private static string[] Linked(StepEditorViewModel editor) => [.. editor.Rows.Select(row => string.Concat(row.Cells.Select(cell => cell.IsLinked ? 'x' : '.')))];
+    private static string[] Problems(FlowEditorViewModel editor) => [.. editor.Rows.Select(row => row.Problem).Where(text => text.Length > 0)];
+    private static string[] Lanes(FlowEditorViewModel editor) => [.. editor.Rows.Select(row => string.Concat(row.Cells.Select(cell => ".STE"[(int)cell.Shape])))];
+    private static string[] Linked(FlowEditorViewModel editor) => [.. editor.Rows.Select(row => string.Concat(row.Cells.Select(cell => cell.IsLinked ? 'x' : '.')))];
 }

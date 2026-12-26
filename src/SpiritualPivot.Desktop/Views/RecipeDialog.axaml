@@ -22,6 +22,11 @@
           <TextBlock Classes="field" Text="产品名称" />
           <TextBox Grid.Column="1" x:Name="ProductNameBox" AutomationProperties.Name="产品名称" />
         </Grid>
+        <Grid ColumnDefinitions="96,*">
+          <TextBlock Classes="field" Text="测试流程" />
+          <ComboBox Grid.Column="1" x:Name="FlowBox" HorizontalAlignment="Stretch" CornerRadius="0"
+                    BorderBrush="{StaticResource InkBrush}" BorderThickness="2" AutomationProperties.Name="测试流程" />
+        </Grid>
         <Grid ColumnDefinitions="96,*,Auto">
           <TextBlock Classes="field" Text="文件名" />
           <TextBox Grid.Column="1" x:Name="FileNameBox" AutomationProperties.Name="文件名"

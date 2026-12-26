@@ -29,7 +29,7 @@ public sealed class StepTable : UserControl
         ItemTemplate = new FuncDataTemplate<StepRow>((row, _) => row is null ? null : StepFlowRowFactory.CreateRow(row))
     };
     private readonly DragTrigger _drag = new();
-    private StepEditorViewModel? _editor;
+    private FlowEditorViewModel? _editor;
     private Border? _activeDropLine;
 
     public StepTable()
@@ -69,7 +69,7 @@ public sealed class StepTable : UserControl
     {
         base.OnDataContextChanged(e);
         if (_editor is not null) _editor.PropertyChanged -= OnEditorChanged;
-        _editor = DataContext as StepEditorViewModel;
+        _editor = DataContext as FlowEditorViewModel;
         if (_editor is null) return;
         _editor.PropertyChanged += OnEditorChanged;
         ShowRows();
@@ -77,8 +77,8 @@ public sealed class StepTable : UserControl
 
     private void OnEditorChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(StepEditorViewModel.Rows)) ShowRows();
-        else if (e.PropertyName == nameof(StepEditorViewModel.SelectedRow)) ShowSelection();
+        if (e.PropertyName == nameof(FlowEditorViewModel.Rows)) ShowRows();
+        else if (e.PropertyName == nameof(FlowEditorViewModel.SelectedRow)) ShowSelection();
     }
 
     private void ShowRows()
@@ -119,7 +119,7 @@ public sealed class StepTable : UserControl
         _ = BeginMoveDragAsync(trigger, _editor, [.. _editor.Marked]);
     }
 
-    private async Task BeginMoveDragAsync(PointerPressedEventArgs trigger, StepEditorViewModel editor, IReadOnlyList<ItemEdit> items)
+    private async Task BeginMoveDragAsync(PointerPressedEventArgs trigger, FlowEditorViewModel editor, IReadOnlyList<ItemEdit> items)
     {
         try
         {

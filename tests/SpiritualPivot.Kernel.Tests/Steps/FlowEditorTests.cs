@@ -114,10 +114,10 @@ public sealed class FlowEditorTests
         Assert.Equal([(LoopEdit)emptyLoopEditor.Plan.Items[0]], emptyLoopEditor.Rows[0].ClosingLoops);
     }
 
-    private static StepEditorViewModel Open(string shape) => Open(new StepPlan(Parse(shape)));
+    private static FlowEditorViewModel Open(string shape) => Open(new StepPlan(Parse(shape)));
 
-    private static StepEditorViewModel Open(StepPlan plan) =>
-        new(new("flow.burnin", new("流程", "产品") { Plan = plan }, default), next => new("flow.burnin", next, default));
+    private static FlowEditorViewModel Open(StepPlan plan) =>
+        new(new("standard.flow", new TestFlow(Guid.CreateVersion7(), "流程", plan), default), next => new("standard.flow", next, default));
 
     private static List<PlanItem> Parse(string shape)
     {
@@ -147,7 +147,7 @@ public sealed class FlowEditorTests
         }
     }
 
-    private static string Shape(StepEditorViewModel editor)
+    private static string Shape(FlowEditorViewModel editor)
     {
         Assert.Equal(editor.Rows.Where(row => row.IsMarked).Select(row => row.Item), editor.Marked);
         return Write(editor.Plan);
