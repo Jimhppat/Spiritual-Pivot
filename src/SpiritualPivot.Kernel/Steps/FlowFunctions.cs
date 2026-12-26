@@ -14,10 +14,11 @@ public static class FlowFunctions
 {
     public static FlowFunction Power { get; } = new("power", "电源", "上电", "下电");
     public static FlowFunction Load { get; } = new("load", "电子负载", "拉载", "卸载");
+    public static FlowFunction Plc { get; } = new("plc", "PLC", "吸合", "断开");
     public static FlowFunction Wait { get; } = new("wait", "流程控制", "延时");
     public static FlowFunction Hold { get; } = new("hold", "流程控制", "保持运行");
 
-    public static IReadOnlyList<FlowFunction> All { get; } = [Power, Load, Wait, Hold];
+    public static IReadOnlyList<FlowFunction> All { get; } = [Power, Load, Plc, Wait, Hold];
 
     private static readonly Dictionary<string, FlowFunction> ByCode =
         All.ToDictionary(item => item.Code, StringComparer.Ordinal);

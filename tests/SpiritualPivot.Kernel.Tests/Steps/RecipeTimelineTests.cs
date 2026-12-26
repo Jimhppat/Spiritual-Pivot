@@ -51,6 +51,15 @@ public sealed class RecipeTimelineTests
         var timedFlow = new TestFlow(Guid.CreateVersion7(), "含延时流程", new StepPlan([pOn, waitStep, new PlanStep("power", true)]));
         var withFlowDelay = RecipeTimeline.Build(timedFlow, [pack1], [Group("组1", new RecipeStage(pack1.Id, StepParamValue.FromNumber(10), "min"))]);
         Assert.Equal((600d, 0.5d, false), (withFlowDelay.TotalDurationSeconds, withFlowDelay.FlowStepDurationSeconds, withFlowDelay.IsFlowStepOverflow));
+        Assert.Equal(["power"], withFlowDelay.Rails.Select(r => r.FunctionCode));
+
+        // 流程包含 PLC 吸合/断开时自动出现 PLC 轨道且无空摘要。
+        var plcFlow = new TestFlow(Guid.CreateVersion7(), "含PLC流程", new StepPlan([
+            new PlanStep("plc"), pOn, new PlanStep("power", true), new PlanStep("plc", true)
+        ]));
+        var withPlc = RecipeTimeline.Build(plcFlow, [pack1], [Group("组1", new RecipeStage(pack1.Id, StepParamValue.FromNumber(10), "min"))]);
+        Assert.Equal([("power", "电源"), ("plc", "PLC")], withPlc.Rails.Select(r => (r.FunctionCode, r.Category)));
+        Assert.False(withPlc.Stages[0].RailSummaries.ContainsKey("plc"));
     }
 
     [Fact]

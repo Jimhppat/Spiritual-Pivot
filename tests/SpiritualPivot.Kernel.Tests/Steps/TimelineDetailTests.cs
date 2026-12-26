@@ -17,9 +17,9 @@ public sealed class TimelineDetailTests : IDisposable
     [Fact]
     public void Refresh_BuildsFullModuleParametersFlowPhasesAndClippedNodesAcrossGroups()
     {
-        PlanStep pOn = new("power"), d1 = new("wait", delay: StepDelay.Default),
-            lOn = new("load"), hold = new("hold"), lOff = new("load", true), pOff = new("power", true);
-        var flow = new TestFlow(Guid.CreateVersion7(), "标准老化流程", new StepPlan([pOn, d1, lOn, hold, lOff, pOff]));
+        PlanStep plcOn = new("plc"), pOn = new("power"), d1 = new("wait", delay: StepDelay.Default),
+            lOn = new("load"), hold = new("hold"), lOff = new("load", true), pOff = new("power", true), plcOff = new("plc", true);
+        var flow = new TestFlow(Guid.CreateVersion7(), "标准老化流程", new StepPlan([plcOn, pOn, d1, lOn, hold, lOff, pOff, plcOff]));
 
         var p1 = new RecipeParameterPack(Guid.CreateVersion7(), "低压工况", new Dictionary<Guid, IReadOnlyDictionary<string, StepParamValue>>
         {
@@ -75,12 +75,14 @@ public sealed class TimelineDetailTests : IDisposable
             [("模式", "恒功率"), ("设定值", "60 W"), ("电压下限", "10 V"), ("电压上限", "14 V"), ("电流下限", "1 A"), ("电流上限", "5.5 A")],
             first.ModuleDetails[1].Entries.Select(e => (e.Label, e.Value)));
 
-        // 绑定流程动作：清晰按 启动 / 驻留 / 收尾 拆分，展示延时 500ms 与保持运行锚点。
-        Assert.Equal(["启动", "启动", "启动", "驻留", "收尾", "收尾"], first.FlowActions.Select(a => a.Phase));
-        Assert.Contains("延时 · 500ms", first.FlowActions[1].Summary);
-        Assert.True(first.FlowActions[1].IsDelay);
-        Assert.Equal("保持运行 · 按时序计时", first.FlowActions[3].Summary);
-        Assert.True(first.FlowActions[3].IsHold);
+        // 绑定流程动作：清晰按 启动 / 驻留 / 收尾 拆分，展示 PLC 吸合/断开、延时 500ms 与保持运行锚点。
+        Assert.Equal(["启动", "启动", "启动", "启动", "驻留", "收尾", "收尾", "收尾"], first.FlowActions.Select(a => a.Phase));
+        Assert.Equal("吸合", first.FlowActions[0].Summary);
+        Assert.Contains("延时 · 500ms", first.FlowActions[2].Summary);
+        Assert.True(first.FlowActions[2].IsDelay);
+        Assert.Equal("保持运行 · 按时序计时", first.FlowActions[4].Summary);
+        Assert.True(first.FlowActions[4].IsHold);
+        Assert.Equal("断开", first.FlowActions[7].Summary);
 
         // 末尾截断节点：标记已截断状态。
         var last = vm.Nodes[^1];

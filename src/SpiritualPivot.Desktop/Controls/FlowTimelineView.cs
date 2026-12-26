@@ -285,7 +285,8 @@ public sealed class FlowTimelineView : Control
     private static IBrush TrackFill(string functionCode) =>
         functionCode == FlowFunctions.Power.Code ? BrutalTheme.Acid
         : functionCode == FlowFunctions.Load.Code ? BrutalTheme.Signal
-        : BrutalTheme.Ink;
+        : functionCode == FlowFunctions.Plc.Code ? BrutalTheme.Separator
+        : BrutalTheme.Bone;
 
     private static FormattedText MakeText(string text, Typeface typeface, double size, IBrush brush) =>
         new(text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, typeface, size, brush);

@@ -44,11 +44,11 @@ flowchart LR
 |---|---|---|
 | 物理拓扑、节点分组与逻辑通道 | [docs/modules/topology.md](../modules/topology.md) | 项目下最多五层物理拓扑（8 种组合），控制组和温区各自分级。通道先选功能，再映射到能做该功能的模块的某一路。PLC 点位可归属物理节点或逻辑分区，随项目保存 |
 | 老化测试配方与脚本装载 | [docs/modules/recipes.md](../modules/recipes.md) | 机种配方模型（引用独立测试流程 `flowId`、纯硬件模块命名参数包 `ParameterPacks`、串行屏障时序组 `ScheduleGroups` 含组内重复/嵌套循环与可选组总时长、以及外层总测试时长 `TotalDuration` 回绕截断）、`.burnin` v1/v3 编解码（兼容读取 v2）、参数编辑器/时序编辑器双区页面、无滚动条全景运行时间轴与点击弹出的独立时间轴详情窗体（节点交互高亮、完整模块参数与绑定流程动作实时联动）、外部脚本装载与默认目录设置已实现；**挂载运行待后续接入** |
-| 测试流程配置与参数契约 | [docs/modules/steps.md](../modules/steps.md) | 内核只读分类内置目录（电源：上电/下电；电子负载：拉载/卸载；流程控制：可选指令间延时 `wait` 与单顶层工作驻留锚点 `hold`，对产线只读；循环容器）、独立复用 `TestFlow`（含 `SplitPhases()` 启动/保持/收尾三段拆分）与 `.flow` v1 持久化、多轨时间轴投影 `FlowTimeline`、侧边栏“测试流程”搭积木编排页、引用删除保护与参数契约已实现；**与模块对接运行待接入** |
+| 测试流程配置与参数契约 | [docs/modules/steps.md](../modules/steps.md) | 内核只读分类内置目录（电源：上电/下电；电子负载：拉载/卸载；PLC：吸合/断开；流程控制：可选指令间延时 `wait` 与单顶层工作驻留锚点 `hold`，对产线只读；循环容器）、[流程功能库维护指南](../modules/flow-function-maintenance.md)、独立复用 `TestFlow`（含 `SplitPhases()` 启动/保持/收尾三段拆分）与 `.flow` v1 持久化、多轨时间轴投影 `FlowTimeline`、侧边栏“测试流程”搭积木编排页、引用删除保护与参数契约已实现；**与模块对接运行待接入** |
 | 条码配置与深度优先扫码 | [docs/modules/scanning.md](../modules/scanning.md) | 0–64 条码配置、前序 DFS 扫码会话、按控制组扫码、实机/仿真分目录独立 SQLite 持久化与扫码页均已实现 |
 | 项目总线、模块与连接管理 | [docs/modules/connectivity.md](../modules/connectivity.md) | 串口/TCP 总线与模块持久化、从独立驱动库读取型号、PLC 点位表页（增删改查、Excel 导入导出、读取实际值与下发）、参数设定页、单会话独占管道、`PointProbe` 读取测试、扫描设备与控制栏 [开机、关机、指示灯与应答延迟](../modules/connectivity-ui.md) 已就绪；待真机联调 |
 | 硬件接入、运行层与仿真 | [docs/modules/device-access.md](../modules/device-access.md) | 已实现控制组命令预览、范围冲突检查、通道仿真与单点启停。**控制组写入 PLC、多总线装配与真实通道驱动待实现** |
-| 功能库 | [docs/modules/functions.md](../modules/functions.md) | 三种开关、启停、复位与温区设定已实现；通道的功能已定义，用于筛选可映射的模块；**温区设定待配方使用，通道功能的运行待实现** |
+| 功能库 | [docs/modules/functions.md](../modules/functions.md) | 三种开关、启停、复位与温区设定已实现；通道的功能已定义，用于筛选可映射的模块；流程编排目录维护见[流程功能库维护指南](../modules/flow-function-maintenance.md)；**温区设定待配方使用，通道与 PLC 流程动作的运行待实现** |
 | 产品监控与自适应看板 | [docs/modules/monitoring.md](../modules/monitoring.md) | 柜体胶囊滑块、按物理顺序展平的自适应看板已实现；产品格当前为“空闲”占位，**实时工况显示待接入** |
 | 日志与故障诊断 | [docs/modules/logging.md](../modules/logging.md) | Serilog 按天滚动落盘、内存最近 1000 条缓冲、`TraceBridge`、`BusStateLogger` 与日志页均已实现 |
 | 黑匣子引擎 | [docs/modules/blackbox.md](../modules/blackbox.md) | 内核模型与环形窗、`BlackBoxEngine`、按天 SQLite 存储、全业务采集适配、[回放查询与 JSON/CSV 导出前端接口](../modules/blackbox-ui.md) 与侧边栏查看页均已实现 |

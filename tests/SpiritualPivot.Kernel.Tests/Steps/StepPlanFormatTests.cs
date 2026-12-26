@@ -12,6 +12,8 @@ public sealed class StepPlanFormatTests : IDisposable
     private const string LoadOnIdText = "01950000-0000-7000-8000-000000000012";
     private const string WaitIdText = "01950000-0000-7000-8000-000000000015";
     private const string HoldIdText = "01950000-0000-7000-8000-000000000016";
+    private const string PlcOnIdText = "01950000-0000-7000-8000-000000000017";
+    private const string PlcOffIdText = "01950000-0000-7000-8000-000000000018";
     private const string LoadOffIdText = "01950000-0000-7000-8000-000000000013";
     private const string PowerOffIdText = "01950000-0000-7000-8000-000000000014";
     private const string Pack1IdText = "01950000-0000-7000-8000-000000000101";
@@ -25,10 +27,12 @@ public sealed class StepPlanFormatTests : IDisposable
           "id": "{{FlowIdText}}",
           "name": "标准上下电拉载",
           "steps": [
+            {"id":"{{PlcOnIdText}}","function":"plc"},
             {"id":"{{PowerOnIdText}}","function":"power"},
             {"repeat":3,"items":[{"id":"{{LoadOnIdText}}","function":"load"},{"id":"{{WaitIdText}}","function":"wait","duration":500,"unit":"ms"},{"id":"{{LoadOffIdText}}","function":"load","end":true}]},
             {"id":"{{HoldIdText}}","function":"hold"},
-            {"id":"{{PowerOffIdText}}","function":"power","end":true}
+            {"id":"{{PowerOffIdText}}","function":"power","end":true},
+            {"id":"{{PlcOffIdText}}","function":"plc","end":true}
           ]
         }
         """;
@@ -111,30 +115,34 @@ public sealed class StepPlanFormatTests : IDisposable
     {
         var flow = LoadFlow(GoodFlow);
         Assert.Equal((Guid.Parse(FlowIdText), "标准上下电拉载"), (flow.Id, flow.Name));
-        var (first, loop, hold, last) = ((PlanStep)flow.Plan.Items[0], (PlanLoop)flow.Plan.Items[1], (PlanStep)flow.Plan.Items[2], (PlanStep)flow.Plan.Items[3]);
+        var (plcOn, first, loop, hold, last, plcOff) = (
+            (PlanStep)flow.Plan.Items[0], (PlanStep)flow.Plan.Items[1], (PlanLoop)flow.Plan.Items[2],
+            (PlanStep)flow.Plan.Items[3], (PlanStep)flow.Plan.Items[4], (PlanStep)flow.Plan.Items[5]);
         var wait = (PlanStep)loop.Items[1];
+        Assert.Equal((Guid.Parse(PlcOnIdText), "plc", false, (StepDelay?)null), (plcOn.StepId, plcOn.FunctionCode, plcOn.IsEnd, plcOn.Delay));
         Assert.Equal((Guid.Parse(PowerOnIdText), "power", false, (StepDelay?)null), (first.StepId, first.FunctionCode, first.IsEnd, first.Delay));
         Assert.Equal((Guid.Parse(WaitIdText), "wait", 500d, "ms"), (wait.StepId, wait.FunctionCode, wait.Delay!.Duration.Number, wait.Delay.Unit));
         Assert.Equal((Guid.Parse(HoldIdText), "hold", false, (StepDelay?)null), (hold.StepId, hold.FunctionCode, hold.IsEnd, hold.Delay));
         Assert.Equal((Guid.Parse(PowerOffIdText), "power", true), (last.StepId, last.FunctionCode, last.IsEnd));
+        Assert.Equal((Guid.Parse(PlcOffIdText), "plc", true), (plcOff.StepId, plcOff.FunctionCode, plcOff.IsEnd));
 
         var savedPath = _flowStore.Create(_root, "std", flow).FilePath;
         Assert.Equal(Compact(GoodFlow), Compact(File.ReadAllText(savedPath)));
 
         // 旧版不含 duration 的 wait 步骤仍可正常打开，交由内核校验提示填写。
         var legacyWait = LoadFlow(GoodFlow.Replace(",\"duration\":500,\"unit\":\"ms\"", ""));
-        Assert.Null(((PlanStep)((PlanLoop)legacyWait.Plan.Items[1]).Items[1]).Delay);
+        Assert.Null(((PlanStep)((PlanLoop)legacyWait.Plan.Items[2]).Items[1]).Delay);
         Assert.Contains("请填写延时时长。", StepPlanAnalysis.Run(legacyWait.Plan).Problems.Select(p => p.Message));
 
         // 仅填 duration 省略 unit 时默认按秒读取；支持 s 与旧版 min/h 单位。
         var defaultSec = LoadFlow(GoodFlow.Replace(",\"unit\":\"ms\"", ""));
         Assert.Equal((500d, "s"), (
-            ((PlanStep)((PlanLoop)defaultSec.Plan.Items[1]).Items[1]).Delay!.Duration.Number,
-            ((PlanStep)((PlanLoop)defaultSec.Plan.Items[1]).Items[1]).Delay!.Unit));
+            ((PlanStep)((PlanLoop)defaultSec.Plan.Items[2]).Items[1]).Delay!.Duration.Number,
+            ((PlanStep)((PlanLoop)defaultSec.Plan.Items[2]).Items[1]).Delay!.Unit));
         var legacyMin = LoadFlow(GoodFlow.Replace("\"duration\":500,\"unit\":\"ms\"", "\"duration\":2,\"unit\":\"min\""));
         Assert.Equal((2d, "min"), (
-            ((PlanStep)((PlanLoop)legacyMin.Plan.Items[1]).Items[1]).Delay!.Duration.Number,
-            ((PlanStep)((PlanLoop)legacyMin.Plan.Items[1]).Items[1]).Delay!.Unit));
+            ((PlanStep)((PlanLoop)legacyMin.Plan.Items[2]).Items[1]).Delay!.Duration.Number,
+            ((PlanStep)((PlanLoop)legacyMin.Plan.Items[2]).Items[1]).Delay!.Unit));
     }
 
     [Fact]
@@ -199,7 +207,7 @@ public sealed class StepPlanFormatTests : IDisposable
             .Replace("\"function\":\"load\"", "\"function\":\"legacy_fan\"");
         var flow = LoadFlow(edited);
         Assert.Equal(
-            ["循环次数应为正整数。", "不支持的功能“legacy_fan”。", "不支持的功能“legacy_fan”。", "前一次“上电”还没有“下电”。", "缺少“下电”。"],
+            ["循环次数应为正整数。", "不支持的功能“legacy_fan”。", "不支持的功能“legacy_fan”。", "前一次“上电”还没有“下电”。", "前一次“吸合”还没有“断开”。", "缺少“断开”。", "缺少“下电”。"],
             StepPlanAnalysis.Run(flow.Plan).Problems.Select(item => item.Message));
     }
 
@@ -209,6 +217,7 @@ public sealed class StepPlanFormatTests : IDisposable
     [InlineData($"\"id\":\"{PowerOnIdText}\"", "\"id\":\"not-a-uuid\"", "必须为标准 UUID")]
     [InlineData("\"function\":\"power\"", "\"function\":\"power\",\"params\":{\"voltage\":12}", "步骤包含未知字段“params”")]
     [InlineData("\"function\":\"power\"", "\"function\":\"power\",\"duration\":500,\"unit\":\"ms\"", "不支持延时字段")]
+    [InlineData("\"function\":\"plc\"", "\"function\":\"plc\",\"duration\":500,\"unit\":\"ms\"", "不支持延时字段")]
     [InlineData("\"function\":\"hold\"", "\"function\":\"hold\",\"duration\":10,\"unit\":\"s\"", "不支持延时字段")]
     [InlineData("\"duration\":500", "\"duration\":\"500\"", "必须为有限数值")]
     [InlineData("\"duration\":500", "\"duration\":0", "必须大于 0")]

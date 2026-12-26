@@ -9,14 +9,16 @@ public sealed class FlowTimelineTests
     [Fact]
     public void SequentialMultiRailTiming_ProjectsPowerLoadAndMillisecondDelaysAccurately()
     {
-        PlanStep pOn = new("power"),
+        PlanStep plcOn = new("plc"),
+            pOn = new("power"),
             d1 = Wait(500, "ms"),
             lOn = new("load"),
             hold = new("hold"),
             d2 = Wait(1.5, "s"),
             lOff = new("load", true),
-            pOff = new("power", true);
-        var plan = new StepPlan([pOn, d1, lOn, hold, d2, lOff, pOff]);
+            pOff = new("power", true),
+            plcOff = new("plc", true);
+        var plan = new StepPlan([plcOn, pOn, d1, lOn, hold, d2, lOff, pOff, plcOff]);
 
         var timeline = FlowTimeline.Build(plan);
         Assert.Equal((2d, 2d, false, false, 0), (
@@ -24,14 +26,16 @@ public sealed class FlowTimelineTests
             timeline.IsOverflow, timeline.IsTruncated, timeline.UnsetWaitCount));
 
         Assert.Equal(2, timeline.Waits.Count);
-        Assert.Equal([(0d, 0.5d, "2"), (0.5d, 2d, "5")],
+        Assert.Equal([(0d, 0.5d, "3"), (0.5d, 2d, "6")],
             timeline.Waits.Select(w => (w.StartSeconds, w.EndSeconds, w.StepNumber)));
 
-        Assert.Equal(["power", "load"], timeline.Tracks.Select(t => t.FunctionCode));
+        Assert.Equal(["power", "load", "plc"], timeline.Tracks.Select(t => t.FunctionCode));
         var powerSeg = Assert.Single(timeline.Tracks[0].Segments);
         var loadSeg = Assert.Single(timeline.Tracks[1].Segments);
+        var plcSeg = Assert.Single(timeline.Tracks[2].Segments);
         Assert.Equal((0d, 2d, true), (powerSeg.StartSeconds, powerSeg.EndSeconds, powerSeg.IsClosed));
         Assert.Equal((0.5d, 2d, true), (loadSeg.StartSeconds, loadSeg.EndSeconds, loadSeg.IsClosed));
+        Assert.Equal((0d, 2d, true), (plcSeg.StartSeconds, plcSeg.EndSeconds, plcSeg.IsClosed));
     }
 
     [Fact]

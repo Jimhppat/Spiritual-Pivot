@@ -55,7 +55,7 @@ public sealed class StepPlanTests
     [Fact]
     public void AcceptedPlans_StayValid_WhenLoopsAreUnrolled()
     {
-        FlowFunction[] functions = [FlowFunctions.Power, FlowFunctions.Load];
+        FlowFunction[] functions = [FlowFunctions.Power, FlowFunctions.Load, FlowFunctions.Plc];
         var accepted = 0;
         for (var seed = 0; seed < 20_000; seed++)
         {
@@ -166,6 +166,23 @@ public sealed class StepPlanTests
         Expect("“保持运行”只能放在流程顶层，不能放入循环内。", Open(FlowFunctions.Power), new PlanLoop(2, [Open(FlowFunctions.Hold)]), Close(FlowFunctions.Power));
         Expect("“保持运行”是单个功能，没有后一半。", new PlanStep("hold", isEnd: true));
         Expect("“保持运行”不能设置延时时长。", new PlanStep("hold", delay: StepDelay.Default));
+    }
+
+    [Fact]
+    public void PlcPair_SupportsInterleavingLoopsAndExcludesParameterSteps()
+    {
+        PlanStep plcOn = Open(FlowFunctions.Plc), pOn = Open(FlowFunctions.Power),
+            plcOff = Close(FlowFunctions.Plc), pOff = Close(FlowFunctions.Power);
+        var plan = new StepPlan([plcOn, new PlanLoop(2, [pOn, pOff]), plcOff]);
+        Assert.Empty(StepPlanAnalysis.Run(plan).Problems);
+        Assert.True(plan.Uses("plc"));
+        Assert.Equal([pOn.StepId], plan.ParameterSteps().Select(s => s.StepId));
+
+        Expect("缺少“断开”。", Open(FlowFunctions.Plc));
+        Expect("前面没有“吸合”。", Close(FlowFunctions.Plc));
+        Expect("前一次“吸合”还没有“断开”。", Open(FlowFunctions.Plc), Open(FlowFunctions.Plc), Close(FlowFunctions.Plc));
+        Expect("循环里“吸合”后没有“断开”，第二遍会重复。", new PlanLoop(2, [Open(FlowFunctions.Plc)]), Close(FlowFunctions.Plc));
+        Expect("“吸合”不能设置延时时长。", new PlanStep("plc", delay: StepDelay.Default), Close(FlowFunctions.Plc));
     }
 
     private static PlanStep Open(FlowFunction function) => new(function.Code);

@@ -13,18 +13,21 @@ public sealed class StepEditorTests
     public void Palette_GroupsBuiltInBlocksByCategory_AndFollowsSelection()
     {
         var editor = Open("+P -P");
-        Assert.Equal(["电源", "电子负载", "流程控制"], editor.BlockGroups.Select(group => group.Category));
+        Assert.Equal(["电源", "电子负载", "PLC", "流程控制"], editor.BlockGroups.Select(group => group.Category));
         Assert.Equal(["power"], editor.BlockGroups[0].Blocks.Select(item => item.Code));
         Assert.Equal(["load"], editor.BlockGroups[1].Blocks.Select(item => item.Code));
-        Assert.Equal(["wait", "hold"], editor.BlockGroups[2].Blocks.Select(item => item.Code));
+        Assert.Equal(["plc"], editor.BlockGroups[2].Blocks.Select(item => item.Code));
+        Assert.Equal(["wait", "hold"], editor.BlockGroups[3].Blocks.Select(item => item.Code));
 
         var power = Block(editor, FlowFunctions.Power);
         var load = Block(editor, FlowFunctions.Load);
+        var plc = Block(editor, FlowFunctions.Plc);
         var wait = Block(editor, FlowFunctions.Wait);
         var hold = Block(editor, FlowFunctions.Hold);
         Assert.Equal("[+P] -P", Shape(editor));
         Assert.Equal((false, true), (power.CanOpen, power.CanClose));
         Assert.Equal((true, false), (load.CanOpen, load.CanClose));
+        Assert.Equal((true, false), (plc.CanOpen, plc.CanClose));
         Assert.Equal((true, false), (wait.CanOpen, wait.CanClose));
         Assert.Equal((true, false), (hold.CanOpen, hold.CanClose));
 
@@ -123,6 +126,13 @@ public sealed class StepEditorTests
         editor = Open("+P +L");
         editor.FillPairs();
         Assert.Equal("+P +L -L [-P]", Shape(editor));
+
+        var plcEditor = Open(new StepPlan([new PlanStep("plc")]));
+        Assert.Equal(["吸合"], plcEditor.Lanes.Select(item => item.Name));
+        Assert.Equal((false, true), (Block(plcEditor, FlowFunctions.Plc).CanOpen, Block(plcEditor, FlowFunctions.Plc).CanClose));
+        plcEditor.FillPairs();
+        Assert.Empty(Problems(plcEditor));
+        Assert.Equal([("plc", false), ("plc", true)], plcEditor.Plan.AllSteps().Select(s => (s.FunctionCode, s.IsEnd)));
     }
 
     [Fact]

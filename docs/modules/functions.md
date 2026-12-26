@@ -10,7 +10,7 @@
 
 ## 1. 放什么
 
-`SpiritualPivot.Functions` 存放程序自动执行的动作。配方流程编辑器里的只读积木目录由内核 [FlowFunctions](steps.md) 统一定义，后续执行层对接时从这里取用动作实现。
+`SpiritualPivot.Functions` 存放程序自动执行的动作。配方流程编辑器里的只读积木目录由内核 [FlowFunctions](steps.md) 统一定义（新增与维护流程功能见[流程功能库维护指南](flow-function-maintenance.md)），后续执行层对接时从这里取用动作实现。
 
 | 是什么 | 放在哪里 |
 |---|---|
