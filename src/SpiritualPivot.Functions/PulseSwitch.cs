@@ -23,7 +23,9 @@ public sealed class PulseSwitch : PointSwitch
     {
         if (on == off || !Options.Contains(on) || !Options.Contains(off))
             throw new ArgumentException($"点位 {point.Address} 需要不同的 ON 和 OFF。", nameof(on));
-        (_on, _off, _hold) = (on, off, hold ?? TimeSpan.FromMilliseconds(500));
+        var actualHold = hold ?? TimeSpan.FromMilliseconds(500);
+        if (actualHold < TimeSpan.Zero) throw new ArgumentException("保持时间不能小于 0。", nameof(hold));
+        (_on, _off, _hold) = (on, off, actualHold);
     }
 
     /// <summary>等 OFF 写完才释放，信号不会停在 ON。</summary>
@@ -35,15 +37,16 @@ public sealed class PulseSwitch : PointSwitch
         await base.DisposeAsync().ConfigureAwait(false);
     }
 
-    protected override Task<PointWriteResult> ApplyAsync(PointPreset option)
+    protected override async Task<PointWriteResult> ApplyAsync(PointPreset option)
     {
+        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         lock (_gate)
         {
             ObjectDisposedException.ThrowIf(_isClosing, this);
-            var pulse = option == _on ? PulseAsync() : WriteAsync(option);
-            _pulse = pulse;
-            return pulse;
+            _pulse = done.Task;
         }
+        try { return await (option == _on ? PulseAsync() : WriteAsync(option)).ConfigureAwait(false); }
+        finally { done.TrySetResult(); }
     }
 
     private async Task<PointWriteResult> PulseAsync()
@@ -56,7 +59,7 @@ public sealed class PulseSwitch : PointSwitch
 
         PointWriteResult result;
         try { result = await WriteAsync(_on).ConfigureAwait(false); }
-        catch (Exception ex) when (ex is IOException or OperationCanceledException)
+        catch (Exception ex) when (ex is IOException or OperationCanceledException or TimeoutException)
         {
             result = new(false, PointReply.Missing, $"不确定有没有执行，请核对设备。{ex.Message}", [], []);
         }

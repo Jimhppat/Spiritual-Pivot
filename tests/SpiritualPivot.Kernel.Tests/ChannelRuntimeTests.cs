@@ -98,6 +98,49 @@ public sealed class ChannelRuntimeTests
         }
     }
 
+    [Fact]
+    public async Task UnboundChannelRequest_PublishesRejected_WithoutKillingOtherChannels_AndDisposeIsIdempotent()
+    {
+        var driver = new MemoryDriver();
+        var device = new DeviceDefinition(Guid.CreateVersion7(), "电源", Guid.CreateVersion7(), driver.Model, "1");
+        var second = TimeSpan.FromSeconds(2);
+        // _untouched 在 channels 中但未绑定到 BusWorker，提交目标时不应拖垮 _started。
+        var runtime = new ChannelRuntime([_started, _untouched],
+            publish => new BusWorker(new IdlePipe(), [device], [new(_started, device.Id, 1)], [driver], publish, TimeSpan.FromMilliseconds(20), TimeSpan.Zero),
+            staleAfter: second, settleWithin: second);
+        await Until(() => runtime.GetPhase(_started) == ChannelPhase.Idle);
+
+        runtime.Request(new ChannelTarget(_untouched, true, Simulation.Setpoints));
+        await Until(() => runtime[_untouched].Rejection is not null);
+        Assert.NotNull(runtime[_untouched].Rejection);
+
+        // 消费线程仍存活，已绑定通道可正常开启。
+        runtime.Request(new ChannelTarget(_started, true, Simulation.Setpoints));
+        await Until(() => runtime.GetPhase(_started) == ChannelPhase.Running);
+
+        await Task.WhenAll(runtime.DisposeAsync().AsTask(), runtime.DisposeAsync().AsTask());
+        await runtime.DisposeAsync();
+    }
+
+    private sealed class IdlePipe : IBytePipe
+    {
+        public CancellationToken Closed => CancellationToken.None;
+        public async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken) { await Task.Delay(Timeout.Infinite, cancellationToken); return 0; }
+        public ValueTask WriteAsync(ReadOnlyMemory<byte> data, CancellationToken cancellationToken) => default;
+        public ValueTask DisposeAsync() => default;
+    }
+
+    private sealed class MemoryDriver : IDeviceDriver, IDevice
+    {
+        private bool _on;
+        public string Model => "mem-psu";
+        public int LineCount => 1;
+        public ValueTask<IDevice> AttachAsync(IBytePipe pipe, string address, CancellationToken cancellationToken) => new(this);
+        public ValueTask<IReadOnlyList<LineSample>> ReadAsync(CancellationToken cancellationToken) =>
+            new([new LineSample(1, _on, new Dictionary<Quantity, double> { [Quantity.Voltage] = _on ? 12 : 0 })]);
+        public ValueTask ApplyAsync(LineTarget target, CancellationToken cancellationToken) { _on = target.OutputOn; return default; }
+    }
+
     private sealed class ClosedPipe : IBytePipe
     {
         public CancellationToken Closed => new(canceled: true);

@@ -127,6 +127,41 @@ public sealed class PointSwitchTests
         Assert.Empty(_access.Written);
     }
 
+    [Fact]
+    public async Task ValidationSubscriberIsolationAndPulseDisposeInCallback_StaySafe()
+    {
+        Assert.Contains("读取间隔", Assert.Throws<ArgumentException>(() => new LatchingSwitch(_access, Plc, Start, TimeSpan.Zero)).Message);
+        Assert.Contains("保持时间", Assert.Throws<ArgumentException>(() =>
+            new PulseSwitch(_access, Plc, Start, On, Off, TimeSpan.FromMilliseconds(-1))).Message);
+
+        // 订阅者抛异常不影响已确认的 SetAsync 与持续 WatchAsync。
+        await using var latching = Create(Start);
+        var goodNotified = 0;
+        latching.Changed += () => throw new InvalidOperationException("界面回调异常");
+        latching.Changed += () => Interlocked.Increment(ref goodNotified);
+        Assert.True((await latching.SetAsync(On)).IsConfirmed);
+        Assert.Equal(1, goodNotified);
+
+        _access.Reads.Enqueue(Task.FromResult<ushort?>(0));
+        using var stop = new CancellationTokenSource();
+        var watch = latching.WatchAsync(stop.Token);
+        await _access.WaitForReadsAsync(2);
+        await stop.CancelAsync();
+        await watch;
+        Assert.True(goodNotified >= 2);
+
+        // PulseSwitch 在 Changed 回调内触发 DisposeAsync 不得死锁，且等待 OFF 完成。
+        var plc = new VirtualPlc();
+        var pulse = new PulseSwitch(plc, Plc, Start, On, Off, TimeSpan.FromMilliseconds(20));
+        Task? disposeTask = null;
+        pulse.Changed += () => disposeTask ??= pulse.DisposeAsync().AsTask();
+        var result = await pulse.SetAsync(On).WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.True(result.IsConfirmed);
+        Assert.NotNull(disposeTask);
+        await disposeTask!.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.Equal([On, Off], plc.Written);
+    }
+
     private PointSwitch Create(PlcPoint point) => new LatchingSwitch(_access, Plc, point, TimeSpan.FromMilliseconds(1));
 
     private sealed class Access : IPointAccess

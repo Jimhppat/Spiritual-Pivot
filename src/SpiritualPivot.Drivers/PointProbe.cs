@@ -94,10 +94,17 @@ public static class PointProbe
             return count;
         }
 
-        public ValueTask WriteAsync(ReadOnlyMemory<byte> data, CancellationToken cancellationToken)
+        public async ValueTask WriteAsync(ReadOnlyMemory<byte> data, CancellationToken cancellationToken)
         {
+            ObjectDisposedException.ThrowIf(pipe.Closed.IsCancellationRequested, pipe);
+            var before = Sent.Count;
             Sent.AddRange(data.Span);
-            return pipe.WriteAsync(data, cancellationToken);
+            try { await pipe.WriteAsync(data, cancellationToken).ConfigureAwait(false); }
+            catch (ObjectDisposedException)
+            {
+                Sent.RemoveRange(before, Sent.Count - before);
+                throw;
+            }
         }
     }
 }

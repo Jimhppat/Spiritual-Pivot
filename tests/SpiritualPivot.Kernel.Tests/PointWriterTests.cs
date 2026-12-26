@@ -199,6 +199,51 @@ public sealed class PointWriterTests : IAsyncDisposable
         Assert.Empty(_requests);
     }
 
+    [Fact]
+    public async Task WriteFailedBeforeFirstByteSent_OnClosedPipe_ThrowsNotSentDisconnect()
+    {
+        var pipe = new FailBeforeWritePipe();
+        var service = new SinglePipeService(pipe);
+        var access = new PointAccess(service, TestDevices.Drivers);
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            access.WriteAsync(_plc, _voltage, PointPresets.Of(_voltage)[0]));
+        Assert.Equal("没有下发，总线已断开。", ex.Message);
+    }
+
+    private sealed class FailBeforeWritePipe : IBytePipe
+    {
+        private readonly CancellationTokenSource _closed = new();
+        public CancellationToken Closed => _closed.Token;
+
+        public async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+            return 0;
+        }
+
+        public ValueTask WriteAsync(ReadOnlyMemory<byte> data, CancellationToken cancellationToken = default)
+        {
+            _closed.Cancel();
+            throw new ObjectDisposedException(nameof(FailBeforeWritePipe));
+        }
+
+        public ValueTask DisposeAsync() { _closed.Cancel(); return ValueTask.CompletedTask; }
+    }
+
+    private sealed class SinglePipeService(IBytePipe pipe) : IBusCommunicationService
+    {
+        public IConnectionManager Connections => throw new NotSupportedException();
+        public event Action<CommunicationSnapshot>? StateChanged { add { } remove { } }
+        public CommunicationSnapshot GetSnapshot() => throw new NotSupportedException();
+        public void ReloadBuses(IEnumerable<BusDefinition> buses, IEnumerable<DeviceDefinition>? devices = null) => throw new NotSupportedException();
+        public Task<CommunicationBatchResult> ConnectAllAsync(IReadOnlySet<Guid>? exclude = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<CommunicationBatchResult> DisconnectAllAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<ConnectionResult> ConnectBusAsync(Guid busId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task DisconnectBusAsync(Guid busId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<T> RunExclusiveAsync<T>(Guid busId, Func<IBytePipe?, Task<T>> action, CancellationToken cancellationToken = default) => action(pipe);
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
     /// <summary>开关功能经真实连接写入、读取，断线后恢复。</summary>
     [Fact]
     public async Task Switch_WritesOnce_FollowsThePlc_AndRecovers()

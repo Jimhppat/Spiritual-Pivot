@@ -75,7 +75,6 @@ public class KeepAliveSwitch : PointSwitch
         {
             while (await timer.WaitForNextTickAsync(cancellationToken).ConfigureAwait(false))
             {
-                var started = Stopwatch.GetTimestamp();
                 var (value, error) = await ReadAsync(cancellationToken).ConfigureAwait(false);
                 // 已被 PLC 或别处改掉，再写会让设备自己启动。
                 if (error is null && value != option)
@@ -86,11 +85,12 @@ public class KeepAliveSwitch : PointSwitch
 
                 if (error is null && !IsLost())
                 {
+                    cancellationToken.ThrowIfCancellationRequested();
                     error = await RenewAsync(option).ConfigureAwait(false);
-                    if (error is null) confirmed = started;
+                    if (error is null) confirmed = Stopwatch.GetTimestamp();
                 }
 
-                if (IsLost())
+                if (error is not null && IsLost())
                 {
                     Show(null);
                     Trace.TraceError("[SpiritualPivot] {0}超过 {1} 秒没有写成功，停止定时写入：{2}", Title, _limit.TotalSeconds, error);
@@ -102,7 +102,7 @@ public class KeepAliveSwitch : PointSwitch
                 last = error;
             }
         }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
+        catch (Exception ex) when (ex is ObjectDisposedException || (ex is OperationCanceledException && cancellationToken.IsCancellationRequested)) { }
         catch (Exception ex)
         {
             Show(null);
@@ -120,6 +120,6 @@ public class KeepAliveSwitch : PointSwitch
             var result = await WriteAsync(option).ConfigureAwait(false);
             return result.IsConfirmed ? null : result.Message;
         }
-        catch (Exception ex) when (ex is InvalidOperationException or IOException or OperationCanceledException) { return ex.Message; }
+        catch (Exception ex) when (ex is (InvalidOperationException and not ObjectDisposedException) or IOException or OperationCanceledException) { return ex.Message; }
     }
 }

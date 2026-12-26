@@ -19,17 +19,18 @@ internal static class PointReader
             var block = blocks[i];
             var result = await service.RunExclusiveAsync(device.BusId, pipe => pipe is null
                 ? throw new InvalidOperationException("总线没有打开，请先开机，或在“连接管理”中连接。")
-                : ReadBlockAsync(drivers, pipe, device, block, isolate: block.Count == 1 || block == blocks[0], cancellationToken),
+                : ReadBlockAsync(drivers, pipe, device, block, isolate: block.Count == 1 || i == 0, cancellationToken),
                 cancellationToken).ConfigureAwait(false);
-            if (result.Error is null)
+            if (result.Error is null && result.Values.Count >= block.Count)
             {
                 if (report([.. block.Points.Select(point => new PointSample(point,
                     [.. result.Values.Skip((point.Number - block.Start) / block.Area.Step).Take(point.Length)]))])) continue;
                 break;
             }
 
-            // 被拒绝只影响这一段；没有应答时后面的也读不到，本轮不再请求。
-            error ??= $"{block.Area.Name}{block.Start} 起 {block.Count} 个没有读到：{result.Error}";
+            // 被拒绝只影响这一段；没有应答或数据不足时本轮不再继续请求。
+            var reason = result.Error ?? $"返回数据不足，期望 {block.Count} 个，实际 {result.Values.Count} 个。";
+            error ??= $"{block.Area.Name}{block.Start} 起 {block.Count} 个没有读到：{reason}";
             var lost = result.IsRejected ? block.Points : blocks.Skip(i).SelectMany(item => item.Points);
             if (!report([.. lost.Select(point => new PointSample(point, null))]) || !result.IsRejected) break;
         }

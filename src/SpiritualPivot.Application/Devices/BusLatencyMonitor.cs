@@ -27,6 +27,7 @@ internal sealed class BusLatencyMonitor(
 
     private readonly Lock _gate = new();
     private readonly Dictionary<Guid, Session> _sessions = [];
+    private readonly HashSet<Session> _activeLoops = [];
     private readonly Dictionary<Guid, BusLatency> _latest = [];
     private readonly HashSet<Guid> _suspended = [];
     private ILookup<Guid, DeviceDefinition> _devices = Array.Empty<DeviceDefinition>().ToLookup(device => device.BusId);
@@ -68,6 +69,7 @@ internal sealed class BusLatencyMonitor(
             _latest.Remove(busId);
             if (!_devices.Contains(busId)) _latest[busId] = new BusLatency(null, 0, 0);
             session.Loop = Task.Run(() => PollAsync(busId, session));
+            _activeLoops.Add(session);
         }
     }
 
@@ -95,7 +97,16 @@ internal sealed class BusLatencyMonitor(
         }
 
         await session.Turn.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try { return await action(session.Pipe).ConfigureAwait(false); }
+        try
+        {
+            ObjectDisposedException.ThrowIf(session.Pipe.Closed.IsCancellationRequested, session.Pipe);
+            if (session.Dirty)
+            {
+                await BusSilence.WaitAsync(session.Pipe, Quiet, RecoveryLimit, TimeProvider.System, cancellationToken).ConfigureAwait(false);
+                session.Dirty = false;
+            }
+            return await action(session.Pipe).ConfigureAwait(false);
+        }
         finally
         {
             session.Dirty = true;
@@ -106,7 +117,7 @@ internal sealed class BusLatencyMonitor(
     /// <summary>连接全部释放后，等待监测循环退出。</summary>
     public Task WaitForExitAsync()
     {
-        lock (_gate) return Task.WhenAll(_sessions.Values.Select(session => session.Loop).ToArray());
+        lock (_gate) return Task.WhenAll(_activeLoops.Select(session => session.Loop).ToArray());
     }
 
     private async Task PollAsync(Guid busId, Session session)
@@ -128,13 +139,21 @@ internal sealed class BusLatencyMonitor(
                     if (slowest is null || elapsed > slowest) slowest = elapsed;
                 }
 
-                lock (_gate) _latest[busId] = new BusLatency(
-                    slowest, responded, devices.Length, devices.Any(device => session.Answered.Contains(device.Id)));
-                changed();
+                var isCurrent = false;
+                lock (_gate)
+                {
+                    if (_sessions.GetValueOrDefault(busId) == session)
+                    {
+                        _latest[busId] = new BusLatency(
+                            slowest, responded, devices.Length, devices.Any(device => session.Answered.Contains(device.Id)));
+                        isCurrent = true;
+                    }
+                }
+                if (isCurrent) changed();
                 await Task.Delay(interval, closed).ConfigureAwait(false);
             }
         }
-        catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException)
+        catch (Exception ex) when (ex is ObjectDisposedException || (ex is OperationCanceledException && closed.IsCancellationRequested))
         {
             // 连接已关闭，断开原因由连接日志记录。
         }
@@ -148,11 +167,17 @@ internal sealed class BusLatencyMonitor(
         {
             lock (_gate)
             {
+                _activeLoops.Remove(session);
                 if (_sessions.GetValueOrDefault(busId) == session)
                 {
                     _sessions.Remove(busId);
                     _latest.Remove(busId);
                 }
+            }
+            if (!session.Pipe.Closed.IsCancellationRequested)
+            {
+                try { await session.Pipe.DisposeAsync().ConfigureAwait(false); }
+                catch (Exception ex) { Trace.TraceWarning("[SpiritualPivot] 延迟监测释放总线失败：{0}", ex.Message); }
             }
         }
     }
@@ -179,7 +204,7 @@ internal sealed class BusLatencyMonitor(
             }
             return elapsed;
         }
-        catch (Exception ex) when (ex is not (OperationCanceledException or ObjectDisposedException))
+        catch (Exception ex) when (ex is not ObjectDisposedException && (ex is not OperationCanceledException || !closed.IsCancellationRequested))
         {
             // 迟到应答会混入下一次测量，先标记待清空。
             session.Dirty = true;

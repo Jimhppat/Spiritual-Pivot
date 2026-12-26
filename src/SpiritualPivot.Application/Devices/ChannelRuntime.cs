@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Threading.Channels;
 using SpiritualPivot.Application.BlackBox;
 using SpiritualPivot.Kernel.BlackBox;
@@ -11,6 +12,7 @@ public sealed class ChannelRuntime : IAsyncDisposable
 {
     private readonly Channel<object> _queue = Channel.CreateUnbounded<object>(new() { SingleReader = true });
     private readonly CancellationTokenSource _stop = new();
+    private readonly Lock _disposeGate = new();
     private readonly ConcurrentDictionary<Guid, ChannelState> _states;
     private readonly Dictionary<Guid, ChannelPhase> _lastPhases;
     private readonly TimeSpan _staleAfter;
@@ -19,6 +21,7 @@ public sealed class ChannelRuntime : IAsyncDisposable
     private readonly BusWorker _bus;
     private readonly Task _polling;
     private readonly Task _consuming;
+    private Task? _disposeTask;
 
     /// <param name="channels">本次运行的全部通道。</param>
     /// <param name="connect">创建总线调度，报告交给传入的回调。</param>
@@ -32,9 +35,17 @@ public sealed class ChannelRuntime : IAsyncDisposable
         _states = new(ids.Select(id => KeyValuePair.Create(id, new ChannelState(id))));
         _lastPhases = ids.ToDictionary(id => id, _ => ChannelPhase.Unknown);
         (_staleAfter, _settleWithin, _blackBox) = (staleAfter, settleWithin, blackBox);
-        _bus = connect(report => _queue.Writer.TryWrite(report));
-        _polling = _bus.RunAsync(_stop.Token);
-        _consuming = Task.Run(ConsumeAsync);
+        try
+        {
+            _bus = connect(report => _queue.Writer.TryWrite(report));
+            _polling = _bus.RunAsync(_stop.Token);
+            _consuming = Task.Run(ConsumeAsync);
+        }
+        catch
+        {
+            _stop.Dispose();
+            throw;
+        }
     }
 
     /// <summary>通道的当前状态，可在任意线程读取。</summary>
@@ -65,11 +76,14 @@ public sealed class ChannelRuntime : IAsyncDisposable
             var now = SteadyClock.UtcNow;
             var next = _states[target.ChannelId].Request(target, now);
             _states[target.ChannelId] = next;
-            _blackBox?.Record(BlackBoxCategory.Control, BlackBoxSeverity.Info, "Channel.TargetRequested",
+            RecordSafe(BlackBoxCategory.Control, BlackBoxSeverity.Info, "Channel.TargetRequested",
                 target.OutputOn ? "下发打开输出目标" : "下发关闭输出目标", target.ChannelId);
             RecordPhaseTransition(next, now);
             try { _bus.Submit(target); }
-            catch (InvalidOperationException ex) { Apply(new ChannelRejected(target.ChannelId, SteadyClock.UtcNow, ex.Message)); }
+            catch (Exception ex) when (ex is InvalidOperationException or KeyNotFoundException)
+            {
+                Apply(new ChannelRejected(target.ChannelId, SteadyClock.UtcNow, ex.Message));
+            }
         }
     }
 
@@ -97,15 +111,37 @@ public sealed class ChannelRuntime : IAsyncDisposable
         var summary = phase == ChannelPhase.Lost && !state.IsShutdownConfirmed
             ? $"通道失联且关断未确认（原阶段：{previous}）"
             : $"通道阶段切换：{previous} → {phase}";
-        _blackBox.Record(BlackBoxCategory.Control, severity, "Channel.PhaseChanged", summary, state.ChannelId);
+        RecordSafe(BlackBoxCategory.Control, severity, "Channel.PhaseChanged", summary, state.ChannelId);
+    }
+
+    private void RecordSafe(BlackBoxCategory category, BlackBoxSeverity severity, string action, string summary, Guid targetId)
+    {
+        if (_blackBox is null) return;
+        try { _blackBox.Record(category, severity, action, summary, targetId); }
+        catch (Exception ex) { Trace.TraceError("[SpiritualPivot] 通道运行写入黑匣子失败：{0}", ex); }
     }
 
     /// <summary>返回后不再收发，也不再有新的状态。</summary>
-    public async ValueTask DisposeAsync()
+    public ValueTask DisposeAsync()
     {
-        await _stop.CancelAsync().ConfigureAwait(false);
-        await _polling.ConfigureAwait(false);
-        _queue.Writer.TryComplete();
-        await _consuming.ConfigureAwait(false);
+        Task task;
+        lock (_disposeGate) _disposeTask ??= DisposeCoreAsync();
+        task = _disposeTask;
+        return new ValueTask(task);
+    }
+
+    private async Task DisposeCoreAsync()
+    {
+        try
+        {
+            await _stop.CancelAsync().ConfigureAwait(false);
+            await _polling.ConfigureAwait(false);
+        }
+        finally
+        {
+            _queue.Writer.TryComplete();
+            try { await _consuming.ConfigureAwait(false); }
+            finally { _stop.Dispose(); }
+        }
     }
 }

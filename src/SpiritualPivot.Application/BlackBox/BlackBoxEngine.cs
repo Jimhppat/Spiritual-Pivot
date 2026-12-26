@@ -29,6 +29,8 @@ public sealed class BlackBoxEngine : IBlackBoxRecorder, IAsyncDisposable
     private bool _stopped;
     private bool _disposed;
     private bool _sinkFailing;
+    private int _shutdownRetries = 1;
+    private Task? _disposeTask;
 
     public BlackBoxEngine(
         IBlackBoxSink sink,
@@ -58,10 +60,7 @@ public sealed class BlackBoxEngine : IBlackBoxRecorder, IAsyncDisposable
 
     public event Action<BlackBoxEvent>? Recorded;
 
-    public void SetContext(Guid? projectId, bool isSimulated)
-    {
-        lock (_gate) (_projectId, _isSimulated) = (projectId, isSimulated);
-    }
+    public void SetContext(Guid? projectId, bool isSimulated) { lock (_gate) (_projectId, _isSimulated) = (projectId, isSimulated); }
 
     public BlackBoxEvent Record(BlackBoxRecord record)
     {
@@ -78,25 +77,10 @@ public sealed class BlackBoxEngine : IBlackBoxRecorder, IAsyncDisposable
         return ev;
     }
 
-    public IReadOnlyList<BlackBoxEvent> GetRecent()
-    {
-        lock (_gate) return _ring.Snapshot();
-    }
-
-    public IReadOnlyList<BlackBoxEvent> CaptureTail(int count)
-    {
-        lock (_gate) return _ring.CaptureTail(count);
-    }
-
-    public IReadOnlyList<BlackBoxEvent> CaptureWindow(long centerSequence, int before, int after)
-    {
-        lock (_gate) return _ring.CaptureWindow(centerSequence, before, after);
-    }
-
-    public IReadOnlyList<BlackBoxEvent> GetByTarget(Guid targetId)
-    {
-        lock (_gate) return _ring.GetByTarget(targetId);
-    }
+    public IReadOnlyList<BlackBoxEvent> GetRecent() { lock (_gate) return _ring.Snapshot(); }
+    public IReadOnlyList<BlackBoxEvent> CaptureTail(int count) { lock (_gate) return _ring.CaptureTail(count); }
+    public IReadOnlyList<BlackBoxEvent> CaptureWindow(long centerSequence, int before, int after) { lock (_gate) return _ring.CaptureWindow(centerSequence, before, after); }
+    public IReadOnlyList<BlackBoxEvent> GetByTarget(Guid targetId) { lock (_gate) return _ring.GetByTarget(targetId); }
 
     /// <summary>等待当前已入队事件全部提交落盘。</summary>
     public Task FlushAsync(CancellationToken cancellationToken = default)
@@ -117,20 +101,26 @@ public sealed class BlackBoxEngine : IBlackBoxRecorder, IAsyncDisposable
     /// <summary>崩溃退出前限时同步抢救未落盘事件。</summary>
     public void FlushSync(TimeSpan timeout)
     {
-        try { FlushAsync().Wait(timeout); }
+        try
+        {
+            using var cts = new CancellationTokenSource(timeout);
+            FlushAsync(cts.Token).GetAwaiter().GetResult();
+        }
+        catch (OperationCanceledException) { Trace.TraceWarning("[SpiritualPivot] 黑匣子同步刷盘超时。"); }
         catch (Exception ex) { Trace.TraceError("[SpiritualPivot] 黑匣子同步刷盘未完成：{0}", ex); }
     }
 
-    public async ValueTask DisposeAsync()
+    public ValueTask DisposeAsync()
     {
         lock (_gate)
         {
-            if (_stopped) return;
-            _stopped = true;
-            _urgent = true;
-            SignalConsumerLocked();
+            if (_disposeTask is null) { (_stopped, _urgent) = (true, true); SignalConsumerLocked(); _disposeTask = DisposeCoreAsync(); }
+            return new ValueTask(_disposeTask);
         }
+    }
 
+    private async Task DisposeCoreAsync()
+    {
         await _consumer.ConfigureAwait(false);
         await _sink.DisposeAsync().ConfigureAwait(false);
         lock (_gate) _disposed = true;
@@ -167,26 +157,31 @@ public sealed class BlackBoxEngine : IBlackBoxRecorder, IAsyncDisposable
         return _normalQueue.Count + _priorityQueue.Count >= _batchSize;
     }
 
-    private void SignalConsumerLocked()
-    {
-        if (!_disposed && _wake.CurrentCount == 0) _wake.Release();
-    }
-
-    private int _shutdownRetries = 1;
+    private void SignalConsumerLocked() { if (!_disposed && _wake.CurrentCount == 0) _wake.Release(); }
 
     private async Task ConsumeLoopAsync()
     {
-        while (true)
+        try
         {
-            if (!ShouldDrainNow())
-                await _wake.WaitAsync(_flushInterval).ConfigureAwait(false);
-
-            var (batch, dropNotice, waiters) = DrainBatch();
-            if (dropNotice is not null) NotifyRecorded(dropNotice);
-            if (batch.Count > 0) await PersistBatchAsync(batch).ConfigureAwait(false);
-            foreach (var waiter in waiters) waiter.TrySetResult();
-            if (IsDrainedAndStopped()) return;
+            while (true)
+            {
+                if (!ShouldDrainNow()) await _wake.WaitAsync(_flushInterval).ConfigureAwait(false);
+                var (batch, dropNotice, dropNormal, dropPriority, waiters) = DrainBatch();
+                if (dropNotice is not null) NotifyRecorded(dropNotice);
+                if (batch.Count > 0) await PersistBatchAsync(batch, dropNormal, dropPriority).ConfigureAwait(false);
+                foreach (var waiter in waiters) waiter.TrySetResult();
+                if (IsDrainedAndStopped()) return;
+            }
         }
+        catch (Exception ex) { Trace.TraceError("[SpiritualPivot] 黑匣子消费线程异常终止：{0}", ex); }
+        finally { ReleaseAllFlushWaiters(); }
+    }
+
+    private void ReleaseAllFlushWaiters()
+    {
+        TaskCompletionSource[] remaining;
+        lock (_gate) { remaining = [.. _flushWaiters]; _flushWaiters.Clear(); }
+        foreach (var waiter in remaining) waiter.TrySetResult();
     }
 
     private void NotifyRecorded(BlackBoxEvent ev)
@@ -199,23 +194,20 @@ public sealed class BlackBoxEngine : IBlackBoxRecorder, IAsyncDisposable
         }
     }
 
-    private bool IsDrainedAndStopped()
-    {
-        lock (_gate) return _stopped && _priorityQueue.Count == 0 && _normalQueue.Count == 0;
-    }
+    private bool IsDrainedAndStopped() { lock (_gate) return _stopped && _priorityQueue.Count == 0 && _normalQueue.Count == 0; }
 
     private bool ShouldDrainNow()
     {
         lock (_gate)
         {
-            if (_sinkFailing) return false;
             if (_stopped) return true;
+            if (_sinkFailing) return false;
             return _urgent || _flushWaiters.Count > 0 ||
                    _priorityQueue.Count + _normalQueue.Count >= _batchSize;
         }
     }
 
-    private (List<BlackBoxEvent> Batch, BlackBoxEvent? DropNotice, TaskCompletionSource[] Waiters) DrainBatch()
+    private (List<BlackBoxEvent> Batch, BlackBoxEvent? DropNotice, long DropNormal, long DropPriority, TaskCompletionSource[] Waiters) DrainBatch()
     {
         lock (_gate)
         {
@@ -229,8 +221,10 @@ public sealed class BlackBoxEngine : IBlackBoxRecorder, IAsyncDisposable
             }
 
             BlackBoxEvent? dropNotice = null;
-            if (_droppedNormal > 0 || _droppedPriority > 0)
+            long dropNormal = 0, dropPriority = 0;
+            if (!_sinkFailing && (_droppedNormal > 0 || _droppedPriority > 0))
             {
+                (dropNormal, dropPriority) = (_droppedNormal, _droppedPriority);
                 dropNotice = CreateDropNoticeLocked();
                 batch.Add(dropNotice);
             }
@@ -238,7 +232,7 @@ public sealed class BlackBoxEngine : IBlackBoxRecorder, IAsyncDisposable
             var hasMore = _priorityQueue.Count > 0 || _normalQueue.Count > 0;
             var waiters = hasMore || _flushWaiters.Count == 0 ? [] : _flushWaiters.ToArray();
             if (waiters.Length > 0) _flushWaiters.Clear();
-            return (batch, dropNotice, waiters);
+            return (batch, dropNotice, dropNormal, dropPriority, waiters);
         }
     }
 
@@ -254,14 +248,18 @@ public sealed class BlackBoxEngine : IBlackBoxRecorder, IAsyncDisposable
         return ev;
     }
 
-    private async Task PersistBatchAsync(List<BlackBoxEvent> batch)
+    private async Task PersistBatchAsync(List<BlackBoxEvent> batch, long dropNormal, long dropPriority)
     {
         try
         {
             await _sink.AppendBatchAsync(batch).ConfigureAwait(false);
             if (_sinkFailing)
             {
-                lock (_gate) _sinkFailing = false;
+                lock (_gate)
+                {
+                    _sinkFailing = false;
+                    if (_droppedNormal > 0 || _droppedPriority > 0) SignalConsumerLocked();
+                }
                 Trace.TraceInformation("[SpiritualPivot] 黑匣子落盘已恢复。");
             }
         }
@@ -269,11 +267,11 @@ public sealed class BlackBoxEngine : IBlackBoxRecorder, IAsyncDisposable
         {
             if (!_sinkFailing) Trace.TraceError("[SpiritualPivot] 黑匣子落盘失败：{0}", ex);
             lock (_gate) _sinkFailing = true;
-            RequeuePriorityOrCountDropped(batch);
+            RequeuePriorityOrCountDropped(batch, dropNormal, dropPriority);
         }
     }
 
-    private void RequeuePriorityOrCountDropped(List<BlackBoxEvent> failed)
+    private void RequeuePriorityOrCountDropped(List<BlackBoxEvent> failed, long dropNormal, long dropPriority)
     {
         lock (_gate)
         {
@@ -286,9 +284,12 @@ public sealed class BlackBoxEngine : IBlackBoxRecorder, IAsyncDisposable
             var surviving = new List<BlackBoxEvent>();
             foreach (var ev in failed)
             {
+                if (ev.Action == "BlackBox.Dropped") continue;
                 if (ev.IsPriority) surviving.Add(ev);
                 else _droppedNormal++;
             }
+            _droppedNormal += dropNormal;
+            _droppedPriority += dropPriority;
 
             while (_priorityQueue.Count > 0) surviving.Add(_priorityQueue.Dequeue());
             var skip = Math.Max(0, surviving.Count - _priorityCapacity);

@@ -59,6 +59,13 @@ internal static class PointWriter
         }
         catch (Exception ex) when (ex is TimeoutException or IOException or InvalidDataException or ObjectDisposedException or OperationCanceledException)
         {
+            if (channel.Sent.Count == 0)
+            {
+                if (ex is ObjectDisposedException || pipe.Closed.IsCancellationRequested)
+                    throw new ObjectDisposedException(nameof(pipe), ex);
+                reply = PointReply.NotSent;
+                return Result(false, $"没有下发：{ex.Message}");
+            }
             // 可能已经执行，下面读回来判断。
         }
 
@@ -83,7 +90,7 @@ internal static class PointWriter
             var result = await PointProbe.ReadAsync(drivers, pipe, device, area, point.Number, 1, CancellationToken.None).ConfigureAwait(false);
             return result.Error is null ? (PointReading.TextOf(point, [.. result.Values]), null) : (null, result.Error);
         }
-        catch (Exception ex) when (ex is IOException or ObjectDisposedException) { return (null, "总线已断开。"); }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException or OperationCanceledException) { return (null, "总线已断开。"); }
     }
 
     private static Task SilenceAsync(IBytePipe pipe) =>

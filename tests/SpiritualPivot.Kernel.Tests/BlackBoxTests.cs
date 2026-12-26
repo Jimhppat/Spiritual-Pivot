@@ -172,11 +172,50 @@ public sealed class BlackBoxTests : IDisposable
         Assert.Contains(events, e => e.Action == "Channel.PhaseChanged" && e.Severity == BlackBoxSeverity.Critical);
     }
 
+    [Fact]
+    public async Task Engine_ContinuousSinkFailure_DoesNotSpamDropNoticesIntoRing()
+    {
+        var sink = new ControlledSink { OnBatch = () => throw new IOException("磁盘持续不可用") };
+        await using var engine = new BlackBoxEngine(sink, ringCapacity: 20, flushInterval: TimeSpan.FromMilliseconds(15));
+        var recordedDrops = 0;
+        engine.Recorded += ev => { if (ev.Action == "BlackBox.Dropped") Interlocked.Increment(ref recordedDrops); };
+
+        engine.Record(BlackBoxCategory.Control, BlackBoxSeverity.Info, "Normal.One", "普通事件");
+        engine.Record(BlackBoxCategory.Operation, BlackBoxSeverity.Info, "Power.On", "高优事件");
+        await Task.Delay(120);
+
+        var recent = engine.GetRecent();
+        Assert.Equal(0, recordedDrops);
+        Assert.DoesNotContain(recent, e => e.Action == "BlackBox.Dropped");
+        Assert.Contains(recent, e => e.Action == "Normal.One");
+        Assert.Contains(recent, e => e.Action == "Power.On");
+    }
+
+    [Fact]
+    public async Task Engine_ConcurrentDispose_AwaitsFullSinkDisposal()
+    {
+        var allowDispose = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var sink = new ControlledSink { OnDispose = () => allowDispose.Task };
+        var engine = new BlackBoxEngine(sink, flushInterval: TimeSpan.FromMilliseconds(15));
+
+        var d1 = engine.DisposeAsync().AsTask();
+        var d2 = engine.DisposeAsync().AsTask();
+        await Task.Delay(50);
+        Assert.False(d1.IsCompleted);
+        Assert.False(d2.IsCompleted);
+
+        allowDispose.SetResult();
+        await Task.WhenAll(d1, d2).WaitAsync(TimeSpan.FromSeconds(2));
+        Assert.Equal(1, sink.DisposedCount);
+    }
+
     private sealed class ControlledSink : IBlackBoxSink
     {
         public readonly TaskCompletionSource Entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public readonly ConcurrentQueue<BlackBoxEvent> Events = new();
         public Func<Task>? OnBatch;
+        public Func<Task>? OnDispose;
+        public int DisposedCount;
 
         public async ValueTask AppendBatchAsync(IReadOnlyList<BlackBoxEvent> events, CancellationToken cancellationToken = default)
         {
@@ -185,7 +224,11 @@ public sealed class BlackBoxTests : IDisposable
             foreach (var ev in events) Events.Enqueue(ev);
         }
 
-        public ValueTask DisposeAsync() => default;
+        public async ValueTask DisposeAsync()
+        {
+            Interlocked.Increment(ref DisposedCount);
+            if (OnDispose is not null) await OnDispose().ConfigureAwait(false);
+        }
     }
 
     private sealed class StepTimeProvider(DateTimeOffset start) : TimeProvider

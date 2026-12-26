@@ -76,7 +76,7 @@ internal sealed class BusPipeLease(
         cancellationToken.ThrowIfCancellationRequested();
         Enter(reading: false);
 
-        Task? pending = null;
+        Task? innerWrite = null;
         byte[]? bytes = null;
         try
         {
@@ -86,12 +86,11 @@ internal sealed class BusPipeLease(
             {
                 bytes = ArrayPool<byte>.Shared.Rent(data.Length);
                 data.CopyTo(bytes);
-                pending = WriteUnderLockAsync(bytes, data.Length, timeout, cancellationToken);
-                await pending.ConfigureAwait(false);
+                await WriteUnderLockAsync(bytes, data.Length, timeout, cancellationToken, task => innerWrite = task).ConfigureAwait(false);
             }
             finally { session.Writer.Release(); }
         }
-        finally { _ = FinishAsync(false, pending, bytes); }
+        finally { _ = FinishAsync(false, innerWrite, bytes); }
     }
 
     public ValueTask DisposeAsync()
@@ -105,7 +104,12 @@ internal sealed class BusPipeLease(
         try { return await pending.WaitAsync(timeout.Token).ConfigureAwait(false); }
         catch (OperationCanceledException) when (timeout.IsCancellationRequested)
         {
-            if (!pending.IsCompleted) await Task.WhenAny(pending, Task.Delay(120)).ConfigureAwait(false);
+            if (!pending.IsCompleted)
+            {
+                using var grace = new CancellationTokenSource();
+                await Task.WhenAny(pending, Task.Delay(120, grace.Token)).ConfigureAwait(false);
+                grace.Cancel();
+            }
             if (!pending.IsCompleted)
             {
                 var error = new TimeoutException("底层读取未响应取消，正在回收连接。");
@@ -119,7 +123,7 @@ internal sealed class BusPipeLease(
     }
 
     private async Task WriteUnderLockAsync(
-        byte[] bytes, int length, CancellationTokenSource timeout, CancellationToken callerToken)
+        byte[] bytes, int length, CancellationTokenSource timeout, CancellationToken callerToken, Action<Task> onStarted)
     {
         lock (gate) ObjectDisposedException.ThrowIf(session.Closing is not null, this);
         timeout.Token.ThrowIfCancellationRequested();
@@ -128,6 +132,7 @@ internal sealed class BusPipeLease(
         try
         {
             var writeTask = session.Pipe.WriteAsync(bytes.AsMemory(0, length), timeout.Token).AsTask();
+            onStarted(writeTask);
             await writeTask.WaitAsync(timeout.Token).ConfigureAwait(false);
         }
         catch (Exception ex)
