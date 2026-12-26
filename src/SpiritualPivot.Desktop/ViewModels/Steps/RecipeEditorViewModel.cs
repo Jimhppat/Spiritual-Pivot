@@ -265,7 +265,7 @@ public sealed class RecipeEditorViewModel : EditNode
 
     private void Validate()
     {
-        var (recipe, sources) = BuildRecipe(string.IsNullOrWhiteSpace(_name) ? "临时" : _name, string.IsNullOrWhiteSpace(_productName) ? "临时" : _productName);
+        var (recipe, sources) = BuildRecipe("临时", "临时");
         _analysis = RecipeParameterAnalysis.Run(recipe, SelectedFlow);
         TotalDurationError = RecipeScheduleOps.ApplyErrors(_analysis, _packs, SelectedPack, StepParamCards, _groups, sources);
         RecipeScheduleOps.SyncAllGroups(_groups, _packs, SelectedFlow);

@@ -21,10 +21,10 @@ public partial class BarcodeSettingsDialog : Window
 
     private async void OnSaveDefaultsClick(object? sender, RoutedEventArgs e)
     {
-        if (_viewModel.TryBuildDefaults() is not { } defaults) return;
+        if (!_viewModel.CanSaveDefaults || _viewModel.TryBuildDefaults() is not { } defaults) return;
+        _viewModel.IsSaving = true;
         try
         {
-            SaveDefaults.IsEnabled = false;
             await _topology.ApplyBarcodeDefaultsAsync(defaults);
             Close();
         }
@@ -34,7 +34,7 @@ public partial class BarcodeSettingsDialog : Window
         }
         finally
         {
-            SaveDefaults.IsEnabled = _viewModel.CanSaveDefaults;
+            _viewModel.IsSaving = false;
         }
     }
 
@@ -44,9 +44,9 @@ public partial class BarcodeSettingsDialog : Window
         var message = _viewModel.BatchSummary + "。已有扫描会话不受影响。";
         if (!await ProjectDialog.ConfirmAsync(this, "确认批量设置条码", message, "应用设置")) return;
 
+        _viewModel.IsSaving = true;
         try
         {
-            ApplyBatch.IsEnabled = false;
             await _topology.ApplyBarcodeBatchAsync(
                 _viewModel.SelectedScope.NodeId,
                 _viewModel.SelectedType.Type,
@@ -59,7 +59,7 @@ public partial class BarcodeSettingsDialog : Window
         }
         finally
         {
-            ApplyBatch.IsEnabled = _viewModel.CanApplyBatch;
+            _viewModel.IsSaving = false;
         }
     }
 

@@ -118,14 +118,15 @@ public partial class MainWindow : Window
         Opened -= OnOpened;
         try
         {
-            await Topology.OpenProjectAsync(() =>
+            var (library, defaultPath, recipeDir) = await Task.Run(() =>
             {
                 _settings.Load();
-                _connections.UseDrivers(DriverLibrary.Load(_settings.DriverDirectory));
-                return _settings.DefaultProjectPath;
-            }, "无法打开默认启动项目");
+                return (DriverLibrary.Load(_settings.DriverDirectory), _settings.DefaultProjectPath, _settings.RecipeDirectory);
+            });
+            _connections.UseDrivers(library);
+            await Topology.OpenProjectAsync(() => defaultPath, "无法打开默认启动项目");
 
-            SyncRecipeDirectories(_settings.RecipeDirectory);
+            SyncRecipeDirectories(recipeDir);
             if (_monitor.HasCabinets) ShowMonitor();
         }
         catch (Exception ex)
@@ -338,6 +339,9 @@ public partial class MainWindow : Window
                 if (!await _pages.Recipes().CanLeaveEditorAsync(this)) return;
             }
             IsEnabled = false;
+            _points.StopReading();
+            _parameters.SetVisible(false);
+            _console.Attach(null);
             await _connections.DisposeAsync();
             await _run.DisposeAsync();
             _allowClose = true;
@@ -354,7 +358,9 @@ public partial class MainWindow : Window
     protected override void OnClosed(EventArgs e)
     {
         if (_auth is not null) _auth.CurrentUserChanged -= OnCurrentUserChanged;
-        _scan.Close();
+        _log.Dispose();
+        _scan.Dispose();
+        _pages.Dispose();
         base.OnClosed(e);
     }
 }

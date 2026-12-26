@@ -20,7 +20,7 @@ internal sealed class MainPages(
     Action showPartitions,
     Action showConnections,
     Action showPoints,
-    Func<Task> saveTopologyAsync)
+    Func<Task> saveTopologyAsync) : IDisposable
 {
     private MonitorPage? _monitorPage;
     private PartitionPage? _partitionPage;
@@ -141,4 +141,6 @@ internal sealed class MainPages(
 
     public BlackBoxPage BlackBox() =>
         _blackBoxPage ??= new BlackBoxPage(new BlackBoxPageViewModel(AppBlackBox.QueryService));
+
+    public void Dispose() => (_blackBoxPage?.DataContext as IDisposable)?.Dispose();
 }

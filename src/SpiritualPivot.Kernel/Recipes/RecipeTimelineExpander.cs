@@ -26,10 +26,11 @@ internal static class RecipeTimelineExpander
         var canOuterWrap = outerTarget is > 0 && !plan.IsOverflow && plan.RecipeCycleSeconds > 0;
         if (!canOuterWrap)
         {
+            double? cap = outerTarget is > 0 ? outerTarget : null;
             foreach (var group in plan.Groups)
             {
-                if (state.IsTruncated) break;
-                ExpandOneGroup(group, state, outerCap: null);
+                if (state.IsTruncated || (cap is { } lim && state.Cursor >= lim - Epsilon)) break;
+                ExpandOneGroup(group, state, outerCap: cap);
             }
             return (state.Cursor, state.IsTruncated, state.Groups, state.Stages);
         }
@@ -42,7 +43,7 @@ internal static class RecipeTimelineExpander
                 if (state.IsTruncated || state.Cursor >= outerTarget.Value - Epsilon) break;
                 ExpandOneGroup(group, state, outerTarget.Value);
             }
-            if (state.Cursor <= before + 1e-12) break;
+            if (state.Cursor <= before + 1e-12) { state.IsTruncated = true; break; }
         }
         return (state.Cursor, state.IsTruncated, state.Groups, state.Stages);
     }
@@ -52,8 +53,12 @@ internal static class RecipeTimelineExpander
         if (state.Emitted >= state.MaxSegments || ++state.VisitedOps > state.MaxOps) { state.IsTruncated = true; return; }
 
         var groupStart = state.Cursor;
-        double? groupEndCap = group.GroupTargetSeconds is { } gt && double.IsFinite(groupStart + gt)
-            ? groupStart + gt : null;
+        double? groupEndCap = null;
+        if (group.GroupTargetSeconds is { } gt)
+        {
+            if (!double.IsFinite(groupStart + gt)) { state.IsTruncated = true; return; }
+            groupEndCap = groupStart + gt;
+        }
         double? effectiveCap = (groupEndCap, outerCap) switch
         {
             ({ } g, { } o) => Math.Min(g, o),
@@ -62,7 +67,7 @@ internal static class RecipeTimelineExpander
             _ => null
         };
 
-        var canGroupWrap = group.GroupTargetSeconds is > 0 && !group.IsOverflow && group.GroupCycleSeconds > 0;
+        var canGroupWrap = group.GroupTargetSeconds is > 0 && !group.IsOverflow && group.GroupCycleSeconds > 0 && effectiveCap is not null;
         var hitOuterCap = false;
         if (!canGroupWrap)
         {
@@ -75,7 +80,7 @@ internal static class RecipeTimelineExpander
             {
                 var before = state.Cursor;
                 WalkExpand(group.Group.Items, 0, group, state, cap, ref hitOuterCap);
-                if (state.Cursor <= before + 1e-12) break;
+                if (state.Cursor <= before + 1e-12) { state.IsTruncated = true; break; }
             }
         }
 

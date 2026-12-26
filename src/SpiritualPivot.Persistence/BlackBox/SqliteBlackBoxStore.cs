@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.Text;
 using Dapper;
@@ -167,10 +168,17 @@ public sealed class SqliteBlackBoxStore : IBlackBoxSink, IBlackBoxQuery
             if (remaining <= 0) break;
 
             parameters.Add("Limit", remaining);
-            using var connection = OpenConnection(file, SqliteOpenMode.ReadOnly);
-            if (!SqliteDatabase.TableExists(connection, null, "BlackBoxEvents")) continue;
-            var rows = connection.Query<EventRow>(sql, parameters);
-            foreach (var row in rows) results.Add(ToEvent(row));
+            try
+            {
+                using var connection = OpenConnection(file, SqliteOpenMode.ReadOnly);
+                if (!SqliteDatabase.TableExists(connection, null, "BlackBoxEvents")) continue;
+                var rows = connection.Query<EventRow>(sql, parameters);
+                foreach (var row in rows) results.Add(ToEvent(row));
+            }
+            catch (Exception ex) when (ex is SqliteException or IOException or FormatException)
+            {
+                Trace.TraceWarning("[SpiritualPivot] 读取黑匣子库失败，已跳过：{0}，原因：{1}", file, ex.Message);
+            }
         }
 
         return Array.AsReadOnly(results.ToArray());
@@ -187,6 +195,8 @@ public sealed class SqliteBlackBoxStore : IBlackBoxSink, IBlackBoxQuery
             {
                 var name = Path.GetFileName(path);
                 var key = name[..^FileSuffix.Length];
+                if (!DateOnly.TryParseExact(key, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _))
+                    return false;
                 if (fromKey is not null && string.CompareOrdinal(key, fromKey) < 0) return false;
                 if (toKey is not null && string.CompareOrdinal(key, toKey) > 0) return false;
                 return true;

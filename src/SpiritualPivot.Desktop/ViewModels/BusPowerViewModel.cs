@@ -54,6 +54,11 @@ public sealed class BusPowerViewModel : INotifyPropertyChanged
         Refresh();
         CommunicationBatchResult result;
         try { result = await opening; }
+        catch
+        {
+            if (service == _service) _isOn = false;
+            throw;
+        }
         finally
         {
             if (_opening == opening) _opening = null;

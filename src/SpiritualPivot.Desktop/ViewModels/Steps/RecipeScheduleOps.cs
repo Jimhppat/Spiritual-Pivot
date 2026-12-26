@@ -112,7 +112,11 @@ internal static class RecipeScheduleOps
         IReadOnlyList<ParameterPackItem> packs,
         TestFlow? flow)
     {
-        var packMap = packs.ToDictionary(p => p.Id);
+        var packMap = new Dictionary<Guid, ParameterPackItem>(packs.Count);
+        foreach (var pack in packs)
+        {
+            if (pack.Id != Guid.Empty) packMap.TryAdd(pack.Id, pack);
+        }
         var moduleSteps = flow?.Plan.ParameterSteps() ?? [];
         foreach (var group in groups)
         {

@@ -209,6 +209,38 @@ public sealed class BlackBoxTests : IDisposable
         Assert.Equal(1, sink.DisposedCount);
     }
 
+    [Fact]
+    public async Task Store_CorruptDailyDbAndNonDateFile_DoNotBreakQueryAsync()
+    {
+        await using var store = new SqliteBlackBoxStore(_tempDir);
+        var runId = Guid.CreateVersion7();
+        var day1 = new DateTimeOffset(2026, 12, 23, 8, 0, 0, TimeSpan.Zero);
+        await store.AppendBatchAsync([new BlackBoxEvent(1, runId, day1, 10, false, null, BlackBoxCategory.System, BlackBoxSeverity.Info, "Act", "正常事件")]);
+
+        // 同目录存在损坏日库和非日期后缀文件时，查询应跳过损坏库并返回有效事件。
+        File.WriteAllBytes(Path.Combine(_tempDir, "2026-12-24.bb.db"), [0xFF, 0x00, 0xAA, 0x55, 0x13]);
+        File.WriteAllText(Path.Combine(_tempDir, "notes.bb.db"), "not a sqlite database");
+
+        var rows = await store.QueryAsync(new BlackBoxQueryFilter(Limit: 10));
+        var item = Assert.Single(rows);
+        Assert.Equal("正常事件", item.Summary);
+    }
+
+    [Fact]
+    public void Ring_CaptureWindow_IntMaxValueBounds_DoNotOverflow()
+    {
+        var runId = Guid.CreateVersion7();
+        var ring = new BlackBoxRing(capacity: 5);
+        for (long seq = 1; seq <= 5; seq++)
+        {
+            ring.Add(new BlackBoxEvent(seq, runId, DateTimeOffset.UtcNow, seq * 10, false, null,
+                BlackBoxCategory.Operation, BlackBoxSeverity.Info, "Act", $"事件{seq}"));
+        }
+
+        var window = ring.CaptureWindow(3, before: int.MaxValue, after: int.MaxValue);
+        Assert.Equal([1L, 2, 3, 4, 5], window.Select(e => e.Sequence));
+    }
+
     private sealed class ControlledSink : IBlackBoxSink
     {
         public readonly TaskCompletionSource Entered = new(TaskCreationOptions.RunContinuationsAsynchronously);

@@ -79,6 +79,21 @@ internal static class SafeFile
         {
             throw new IOException($"{label}“{fileName}”正被其他程序占用，请关闭后重试。", ex);
         }
+        catch (UnauthorizedAccessException ex) when (overwrite && File.Exists(targetPath) && IsTargetLocked(targetPath))
+        {
+            throw new IOException($"{label}“{fileName}”正被其他程序占用，请关闭后重试。", ex);
+        }
+    }
+
+    private static bool IsTargetLocked(string targetPath)
+    {
+        try
+        {
+            using var _ = new FileStream(targetPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+            return false;
+        }
+        catch (IOException ex) when (IsInUse(ex)) { return true; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
     }
 
     private static FileStream OpenShared(string fullPath, string label, string fileName)

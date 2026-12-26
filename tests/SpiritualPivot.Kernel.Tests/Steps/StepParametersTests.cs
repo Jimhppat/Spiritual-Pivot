@@ -138,6 +138,18 @@ public sealed class StepParametersTests
             new() { ["duration"] = StepParamValue.FromNumber(10) });
     }
 
+    [Theory]
+    [InlineData(double.MaxValue)]
+    [InlineData(1e18)]
+    public void FormatDuration_ExtremeLargeSeconds_ReturnsFiniteHourString(double seconds)
+    {
+        var formatted = StepParameters.FormatDuration(seconds);
+        Assert.EndsWith("h", formatted, StringComparison.Ordinal);
+        Assert.DoesNotContain("NaN", formatted, StringComparison.Ordinal);
+        Assert.DoesNotContain("Infinity", formatted, StringComparison.Ordinal);
+        Assert.DoesNotContain("-", formatted, StringComparison.Ordinal);
+    }
+
     private static List<(string Message, string? Key)> Validate(
         FlowFunction function, bool isEnd, Dictionary<string, StepParamValue> values)
     {

@@ -130,10 +130,11 @@ public static class StepParameters
             var rounded = Math.Round(seconds, 3);
             return rounded >= 60 ? "1m" : $"{Fmt(rounded)}s";
         }
+        if (seconds >= 1e15) return $"{Fmt(Math.Round(seconds / 3600))}h";
         var totalHours = Math.Floor(seconds / 3600);
-        var remAfterHours = seconds - totalHours * 3600;
+        var remAfterHours = Math.Max(0, seconds - totalHours * 3600);
         var minutes = Math.Floor(remAfterHours / 60);
-        var secs = Math.Round(remAfterHours - minutes * 60, 3);
+        var secs = Math.Round(Math.Max(0, remAfterHours - minutes * 60), 3);
         if (secs >= 60) { secs = 0; minutes++; }
         if (minutes >= 60) { minutes = 0; totalHours++; }
 

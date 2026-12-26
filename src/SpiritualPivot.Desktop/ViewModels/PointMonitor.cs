@@ -44,6 +44,7 @@ internal sealed class PointMonitor(ConnectionPageViewModel connections)
         catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
         finally
         {
+            stop.Cancel();
             _stop = null;
         }
     }
@@ -64,7 +65,7 @@ internal sealed class PointMonitor(ConnectionPageViewModel connections)
         {
             Dispatcher.UIThread.Post(() =>
             {
-                if (cancellationToken.IsCancellationRequested) return;
+                if (cancellationToken.IsCancellationRequested || !isCurrent()) return;
                 foreach (var sample in samples)
                 {
                     // 读取途中点位被改过时，不显示旧编号的值。

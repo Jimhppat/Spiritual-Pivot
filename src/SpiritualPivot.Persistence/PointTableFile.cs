@@ -10,8 +10,6 @@ public static class PointTableFile
     private const string TableSheet = "点表";
     private const string GuideSheet = "填写示例";
     private const int LastInputRow = 5000;
-    private const int SharingViolation = 32;
-    private const int LockViolation = 33;
     private const int TypeColumn = 3;
     private const int ScaleColumn = 4;
     private const int AccessColumn = 5;
@@ -36,10 +34,10 @@ public static class PointTableFile
         SetError(scale, "倍数应为大于 0 的数字，不填为 1。");
         FillRows(AddSheet(book, GuideSheet), Examples(areas));
 
-        // 先在内存生成，失败时不破坏原文件。
+        // 先在内存生成，再原子落盘，失败时不破坏原文件。
         using var content = new MemoryStream();
         book.SaveAs(content);
-        WhenAvailable(path, () => { File.WriteAllBytes(path, content.ToArray()); return true; });
+        SafeFile.Write(Path.GetFullPath(path), content.ToArray(), overwrite: true, label: "点位表");
     }
 
     /// <summary>按表头读取各行，空行跳过，内容不校验。</summary>
@@ -49,6 +47,8 @@ public static class PointTableFile
         using var file = WhenAvailable(path, () =>
             new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
         using var book = Open(file);
+        if (book.Worksheets.Count == 0)
+            throw new InvalidDataException("无法读取表格，文件中不包含任何工作表。");
         var sheet = book.Worksheets.FirstOrDefault(item => item.Name.Trim() == TableSheet) ?? book.Worksheets.First();
         var headers = sheet.Row(1).CellsUsed().ToLookup(cell => Text(cell), cell => cell.Address.ColumnNumber);
         var missing = Columns.Where((column, i) => i is not (ScaleColumn - 1 or PresetColumn - 1 or FunctionColumn - 1 or IdentityColumn - 1)
@@ -73,7 +73,7 @@ public static class PointTableFile
     private static T WhenAvailable<T>(string path, Func<T> action)
     {
         try { return action(); }
-        catch (IOException ex) when ((ex.HResult & 0xFFFF) is SharingViolation or LockViolation)
+        catch (IOException ex) when (SafeFile.IsInUse(ex))
         {
             throw new IOException($"文件“{Path.GetFileName(path)}”正被其他程序占用，请关闭后重试。", ex);
         }

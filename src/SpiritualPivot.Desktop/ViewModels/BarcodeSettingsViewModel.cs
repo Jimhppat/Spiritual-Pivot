@@ -11,6 +11,7 @@ internal sealed class BarcodeSettingsViewModel : INotifyPropertyChanged
     private string? _batchCountText;
     private ScopeItem _selectedScope;
     private TypeItem _selectedType;
+    private bool _isSaving;
 
     public BarcodeSettingsViewModel(TopologyPageViewModel topology)
     {
@@ -70,21 +71,33 @@ internal sealed class BarcodeSettingsViewModel : INotifyPropertyChanged
         }
     }
 
+    public bool IsSaving
+    {
+        get => _isSaving;
+        set
+        {
+            if (_isSaving == value) return;
+            _isSaving = value;
+            PropertyChanged?.Invoke(this, new(nameof(IsSaving)));
+            Refresh();
+        }
+    }
+
     public int? BatchCount => int.TryParse(BatchCountText, out var count) &&
                               count is >= 0 and <= TopologyTree.MaxBarcodesPerNode
         ? count : null;
 
-    public bool CanSaveDefaults => TryBuildDefaults() is { } profile &&
+    public bool CanSaveDefaults => !IsSaving && TryBuildDefaults() is { } profile &&
                                    profile != _topology.BarcodeDefaults;
 
-    public bool CanApplyBatch => BatchCount.HasValue && AffectedCount > 0;
+    public bool CanApplyBatch => !IsSaving && BatchCount.HasValue && AffectedCount > 0;
 
     public int AffectedCount => _topology.CountBarcodeTargets(
         _selectedScope.NodeId, _selectedType.Type, BatchCount);
 
-    public string DefaultsSummary => TryBuildDefaults() is null
+    public string DefaultsSummary => TryBuildDefaults() is not { } profile
         ? $"请输入 0 到 {TopologyTree.MaxBarcodesPerNode} 之间的整数"
-        : CanSaveDefaults ? "默认值有未保存的修改" : "默认值已保存";
+        : profile != _topology.BarcodeDefaults ? "默认值有未保存的修改" : "默认值已保存";
 
     public string BatchSummary => BatchCount is not int count
         ? $"请输入 0 到 {TopologyTree.MaxBarcodesPerNode} 之间的整数"

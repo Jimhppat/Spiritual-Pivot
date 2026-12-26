@@ -254,6 +254,14 @@ public sealed class StepPlanFormatTests : IDisposable
         Assert.Contains(reason, Assert.Throws<InvalidDataException>(() => LoadRecipe(GoodRecipeV3.Replace(original, changed))).Message);
     }
 
+    [Fact]
+    public void StageDurationOverflowInHours_ThrowsInvalidDataExceptionOnRead()
+    {
+        var overflow = GoodRecipeV3.Replace("\"duration\":20,\"unit\":\"min\"", "\"duration\":1e308,\"unit\":\"h\"");
+        Assert.NotEqual(GoodRecipeV3, overflow);
+        Assert.Contains("超出可计算范围", Assert.Throws<InvalidDataException>(() => LoadRecipe(overflow)).Message);
+    }
+
     private TestFlow LoadFlow(string text)
     {
         var path = Path.Combine(_root, "x.flow");

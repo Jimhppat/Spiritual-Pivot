@@ -26,7 +26,7 @@ internal static class TimelineLayout
         OuterPad + RulerHeight + (timeline.Groups.Count > 0 ? GroupRowHeight + RowGap : 0);
 
     public static double MapX(double seconds, double span, double plotLeft, double plotWidth) =>
-        span <= 0 || !double.IsFinite(seconds)
+        !(span > 0) || !double.IsFinite(span) || !double.IsFinite(seconds)
             ? plotLeft
             : plotLeft + Math.Clamp(seconds / span, 0, 1) * plotWidth;
 
@@ -41,12 +41,13 @@ internal static class TimelineLayout
 
     public static int HitTestStageIndex(RecipeTimeline timeline, Point point, double totalWidth, double totalHeight)
     {
-        if (timeline.Stages.Count == 0) return -1;
+        if (timeline.Stages.Count == 0 || !double.IsFinite(point.X) || !double.IsFinite(point.Y)
+            || !double.IsFinite(totalWidth) || !double.IsFinite(totalHeight)) return -1;
         var plotLeft = LabelWidth + OuterPad;
         var plotRight = totalWidth - OuterPad;
         var plotWidth = plotRight - plotLeft;
         var bodyTop = OuterPad + RulerHeight;
-        if (plotWidth <= 4 || point.X < plotLeft || point.X > plotRight || point.Y < bodyTop || point.Y > totalHeight)
+        if (!(plotWidth > 4) || point.X < plotLeft || point.X > plotRight || point.Y < bodyTop || point.Y > totalHeight)
             return -1;
 
         var span = timeline.ExpandedDurationSeconds;
@@ -64,19 +65,20 @@ internal static class TimelineLayout
         double span)
     {
         var groupIdx = FindGroupAtX(timeline.Groups, x, plotLeft, plotWidth, span);
-        if (groupIdx < 0) return 0;
+        if (groupIdx < 0) return -1;
         var group = timeline.Groups[groupIdx];
         for (var i = 0; i < timeline.Stages.Count; i++)
         {
             var stage = timeline.Stages[i];
-            if (stage.GroupIndex == group.Index
-                && stage.StartSeconds >= group.StartSeconds - 1e-6
-                && stage.StartSeconds <= group.EndSeconds + 1e-6)
+            var inWindow = group.DurationSeconds <= 0
+                ? stage.StartSeconds <= group.EndSeconds + 1e-6
+                : stage.StartSeconds < group.EndSeconds - 1e-9;
+            if (stage.GroupIndex == group.Index && stage.StartSeconds >= group.StartSeconds - 1e-6 && inWindow)
                 return i;
         }
         for (var i = 0; i < timeline.Stages.Count; i++)
             if (timeline.Stages[i].GroupIndex == group.Index) return i;
-        return 0;
+        return -1;
     }
 
     private static int FindGroupAtX(

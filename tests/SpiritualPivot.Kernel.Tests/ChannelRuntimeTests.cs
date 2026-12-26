@@ -113,6 +113,7 @@ public sealed class ChannelRuntimeTests
         runtime.Request(new ChannelTarget(_untouched, true, Simulation.Setpoints));
         await Until(() => runtime[_untouched].Rejection is not null);
         Assert.NotNull(runtime[_untouched].Rejection);
+        Assert.Equal(ChannelPhase.Rejected, runtime.GetPhase(_untouched));
 
         // 消费线程仍存活，已绑定通道可正常开启。
         runtime.Request(new ChannelTarget(_started, true, Simulation.Setpoints));

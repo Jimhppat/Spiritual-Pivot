@@ -301,6 +301,22 @@ public sealed class ConnectionManagerTests
         Assert.Equal(1, port.Closes);
     }
 
+    [Fact]
+    public async Task TransportFactory_TcpPipe_ConcurrentDisposeAndClosedTokenAfterDispose_DoNotThrow()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var endpoint = new TcpClientEndpoint("127.0.0.1", ((IPEndPoint)listener.LocalEndpoint).Port);
+        var factory = new TransportFactory();
+
+        var acceptTask = listener.AcceptTcpClientAsync();
+        var pipe = await factory.OpenAsync(endpoint, CancellationToken.None);
+        using var peer = await acceptTask.WaitAsync(Limit);
+
+        await Task.WhenAll(pipe.DisposeAsync().AsTask(), pipe.DisposeAsync().AsTask(), pipe.DisposeAsync().AsTask());
+        Assert.True(pipe.Closed.IsCancellationRequested);
+    }
+
     private sealed class MissingOnceFactory : ITransportFactory
     {
         public int Attempts { get; private set; }

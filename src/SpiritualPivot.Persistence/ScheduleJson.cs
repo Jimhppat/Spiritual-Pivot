@@ -133,9 +133,12 @@ internal static class ScheduleJson
             var unit = stage.Text(UnitField);
             if (!StepParameters.IsValidDurationUnit(unit))
                 throw new InvalidDataException($"时序阶段不支持的时间单位“{unit}”。");
+            var durationValue = StepParamValue.FromNumber(duration);
+            if (!StepParameters.TryConvertDurationSeconds(durationValue, unit, out _))
+                throw new InvalidDataException("时序阶段的运行时长换算后超出可计算范围。");
             var repeat = stage.Has(RepeatField) ? stage.Integer(RepeatField) : 1;
             if (repeat < 1) throw new InvalidDataException("时序阶段字段“repeat”必须为正整数。");
-            return new RecipeStage(packId, StepParamValue.FromNumber(duration), unit, repeat);
+            return new RecipeStage(packId, durationValue, unit, repeat);
         })];
     }
 

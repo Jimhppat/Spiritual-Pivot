@@ -1,4 +1,5 @@
 using SpiritualPivot.Application.BlackBox;
+using SpiritualPivot.Application.Recipes;
 using SpiritualPivot.Desktop.ViewModels;
 using SpiritualPivot.Desktop.ViewModels.Steps;
 using SpiritualPivot.Kernel.BlackBox;
@@ -266,6 +267,35 @@ public sealed class TestFlowAndRecipeEditorTests : IDisposable
         Assert.Equal(12d, reloaded.ParameterPacks[0].StepParams[powerOn.StepId]["voltage"].Number);
         Assert.False(reloaded.ParameterPacks[0].StepParams.ContainsKey(removedLoad.StepId));
         Assert.Empty(reloaded.ParameterPacks[1].StepParams);
+    }
+
+    [Fact]
+    public void RecipeEditor_OverlongOrControlNameAndDuplicatePackId_NeverThrowDuringValidateOrLoad()
+    {
+        var powerOn = new PlanStep(FlowFunctions.Power.Code, false);
+        var flow = new TestFlow(Guid.CreateVersion7(), "标准流程", new StepPlan([powerOn, new PlanStep(FlowFunctions.Power.Code, true)]));
+        var dupId = Guid.CreateVersion7();
+        var recipe = new BurnInRecipe("测试配方", "产品A")
+        {
+            FlowId = flow.Id,
+            ParameterPacks =
+            [
+                new RecipeParameterPack(dupId, "包1"),
+                new RecipeParameterPack(dupId, "包2")
+            ],
+            ScheduleGroups = [new RecipeScheduleGroup(Guid.CreateVersion7(), "组1", [new RecipeStage(dupId, StepParamValue.FromNumber(5), "min")])]
+        };
+        var doc = new RecipeDocument(Path.Combine(_root, "dup.burnin"), recipe, DateTimeOffset.UtcNow);
+
+        // 构造含重复参数包 ID 的配方时不得因 ToDictionary 抛异常，且保存前校验应拦截。
+        var editor = new RecipeEditorViewModel(doc, [flow], next => doc with { Recipe = next });
+        Assert.False(editor.Save());
+
+        // 实时编辑超长或含控制字符的配方名/产品名时，Validate 不得抛出 ArgumentException。
+        editor.Name = new string('A', BurnInRecipe.MaxNameLength + 5);
+        editor.ProductName = "产品\n含换行";
+        editor.AddStage();
+        Assert.False(editor.Save());
     }
 
     private sealed class NullSink : IBlackBoxSink

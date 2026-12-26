@@ -84,4 +84,21 @@ public sealed class ChannelStateTests
         // 重新请求打开后，关断确认失效。
         Assert.False(confirmed.Request(Target(true), At(4)).IsShutdownConfirmed);
     }
+
+    [Fact]
+    public void Rejection_BeforeFirstSample_ReportsRejected_AndNullArgumentsThrow()
+    {
+        var state = new ChannelState(_id);
+        Assert.Throws<ArgumentNullException>(() => state.Request(null!, At(1)));
+        Assert.Throws<ArgumentNullException>(() => state.Apply(null!));
+
+        // 未下达目标前的孤立拒绝不进入 Rejected 状态。
+        var orphan = state.Apply(new ChannelRejected(_id, At(1), "无目标拒绝"));
+        Assert.Null(orphan.Rejection);
+        Assert.Equal(ChannelPhase.Unknown, Phase(orphan, 1));
+
+        // 首帧采样尚未到达时目标被拒，应直接反映为 Rejected。
+        var rejected = state.Request(Target(true), At(1)).Apply(new ChannelRejected(_id, At(1), "通道未绑定"));
+        Assert.Equal(ChannelPhase.Rejected, Phase(rejected, 1));
+    }
 }

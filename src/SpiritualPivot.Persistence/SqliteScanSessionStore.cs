@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using Dapper;
 using Microsoft.Data.Sqlite;
@@ -90,7 +91,11 @@ public sealed class SqliteScanSessionStore : IScanSessionStore
                 var groupId = connection.ExecuteScalar<string?>("SELECT ControlGroupId FROM ScanSession;");
                 if (string.Equals(groupId, expected, StringComparison.Ordinal)) return path;
             }
-            catch (SqliteException) { return null; }
+            catch (SqliteException ex)
+            {
+                Trace.TraceWarning("[SpiritualPivot] 读取扫描会话失败：{0}，原因：{1}", path, ex.Message);
+                return null;
+            }
         }
 
         return null;
@@ -112,7 +117,11 @@ public sealed class SqliteScanSessionStore : IScanSessionStore
         }
         finally
         {
-            if (File.Exists(tempPath)) File.Delete(tempPath);
+            if (File.Exists(tempPath))
+            {
+                try { File.Delete(tempPath); }
+                catch (Exception ex) { Trace.TraceWarning("[SpiritualPivot] 清理扫描临时文件失败：{0}，原因：{1}", tempPath, ex.Message); }
+            }
         }
 
         return OpenStore(filePath);

@@ -43,15 +43,17 @@ public sealed record ChannelState(Guid ChannelId)
 
     public ChannelState Request(ChannelTarget target, DateTimeOffset now)
     {
+        ArgumentNullException.ThrowIfNull(target);
         if (target.ChannelId != ChannelId) throw new ArgumentException("目标不属于该通道。", nameof(target));
         return this with { Target = target, TargetAt = now, Rejection = null };
     }
 
     public ChannelState Apply(ChannelReport report)
     {
+        ArgumentNullException.ThrowIfNull(report);
         if (report.ChannelId != ChannelId) throw new ArgumentException("报告不属于该通道。", nameof(report));
         if (report is ChannelRejected rejection)
-            return rejection.At < TargetAt ? this : this with { Rejection = rejection };
+            return Target is null || rejection.At < TargetAt ? this : this with { Rejection = rejection };
         if (Last is { } last && report.At < last.At) return this;
         return report is ChannelSample sample
             ? this with { Last = sample, LastSample = sample }
@@ -61,7 +63,7 @@ public sealed record ChannelState(Guid ChannelId)
     /// <summary>按目标下达后的最新有效回读推导阶段。</summary>
     public ChannelPhase GetPhase(DateTimeOffset now, TimeSpan staleAfter, TimeSpan settleWithin)
     {
-        if (Last is null) return ChannelPhase.Unknown;
+        if (Last is null) return Target is not null && Rejection is not null ? ChannelPhase.Rejected : ChannelPhase.Unknown;
         if (Last is not ChannelSample sample || now - sample.At > staleAfter) return ChannelPhase.Lost;
         if (Target is null) return sample.OutputOn == true ? ChannelPhase.Running : ChannelPhase.Idle;
         if (Rejection is not null) return ChannelPhase.Rejected;

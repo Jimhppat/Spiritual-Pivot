@@ -6,31 +6,44 @@ namespace SpiritualPivot.Desktop.ViewModels;
 /// <summary>定时读取一类参数，每台 PLC 各读各的。</summary>
 /// <param name="label">参数的类别，用于日志。</param>
 /// <param name="report">读取状态变化时回报，正常时为空。</param>
-internal sealed class ParameterMonitor(ConnectionPageViewModel connections, string label, Action<string?> report)
+internal sealed class ParameterMonitor(ConnectionPageViewModel connections, string label, Action<string?> report) : IDisposable
 {
     private static readonly TimeSpan Interval = TimeSpan.FromSeconds(1);
     private readonly Dictionary<Guid, string> _errors = [];
+    private IReadOnlyList<(DeviceDefinition Device, IReadOnlyList<PointItem> Items)> _groups = [];
     private CancellationTokenSource? _stop;
+    private int _generation;
 
     /// <summary>换成新的点位重新开始。</summary>
     public void Start(IReadOnlyList<(DeviceDefinition Device, IReadOnlyList<PointItem> Items)> groups)
     {
         Stop();
+        if (groups.Count == 0) return;
+        _groups = groups;
         var stop = _stop = new CancellationTokenSource();
-        foreach (var (device, items) in groups) _ = WatchAsync(device, items, stop.Token);
+        var gen = _generation;
+        int[] remaining = [groups.Count];
+        foreach (var (device, items) in groups) _ = WatchAsync(device, items, stop, gen, remaining);
     }
 
     public void Stop()
     {
+        _generation++;
         _stop?.Cancel();
         _stop = null;
+        foreach (var (_, items) in _groups) Clear(items);
+        _groups = [];
         _errors.Clear();
         report(null);
     }
 
+    public void Dispose() => Stop();
+
     // 一台 PLC 出错只影响自己的点位，恢复后自动继续。
-    private async Task WatchAsync(DeviceDefinition device, IReadOnlyList<PointItem> items, CancellationToken token)
+    private async Task WatchAsync(DeviceDefinition device, IReadOnlyList<PointItem> items,
+        CancellationTokenSource stop, int gen, int[] remaining)
     {
+        var token = stop.Token;
         string? last = null;
         try
         {
@@ -46,11 +59,12 @@ internal sealed class ParameterMonitor(ConnectionPageViewModel connections, stri
         catch (Exception ex)
         {
             AppLog.Failure("连接", $"读取模块“{device.Name}”的{label}已停止", ex);
-            if (!token.IsCancellationRequested) Show(device, "读取已停止，详见日志。");
+            if (!token.IsCancellationRequested && gen == _generation) Show(device, "读取已停止，详见日志。");
         }
         finally
         {
-            Clear(items);
+            if (gen == _generation) Clear(items);
+            if (Interlocked.Decrement(ref remaining[0]) == 0) stop.Dispose();
         }
     }
 

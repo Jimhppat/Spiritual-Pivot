@@ -8,6 +8,7 @@ using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.VisualTree;
+using SpiritualPivot.Desktop.Logging;
 using SpiritualPivot.Desktop.ViewModels.Steps;
 
 namespace SpiritualPivot.Desktop.Controls;
@@ -31,6 +32,7 @@ public sealed class StepTable : UserControl
     private readonly DragTrigger _drag = new();
     private FlowEditorViewModel? _editor;
     private Border? _activeDropLine;
+    private bool _subscribed;
 
     public StepTable()
     {
@@ -65,14 +67,37 @@ public sealed class StepTable : UserControl
         _list.AddHandler(KeyDownEvent, OnListKeyDown, RoutingStrategies.Tunnel);
     }
 
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        SetEditorSubscription(true);
+        if (_editor is not null) ShowRows();
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        SetEditorSubscription(false);
+        _drag.Cancel();
+        ClearDropIndicator();
+        base.OnDetachedFromVisualTree(e);
+    }
+
     protected override void OnDataContextChanged(EventArgs e)
     {
         base.OnDataContextChanged(e);
-        if (_editor is not null) _editor.PropertyChanged -= OnEditorChanged;
+        SetEditorSubscription(false);
         _editor = DataContext as FlowEditorViewModel;
         if (_editor is null) return;
-        _editor.PropertyChanged += OnEditorChanged;
+        if (this.IsAttachedToVisualTree()) SetEditorSubscription(true);
         ShowRows();
+    }
+
+    private void SetEditorSubscription(bool subscribe)
+    {
+        if (_editor is null || _subscribed == subscribe) return;
+        if (subscribe) _editor.PropertyChanged += OnEditorChanged;
+        else _editor.PropertyChanged -= OnEditorChanged;
+        _subscribed = subscribe;
     }
 
     private void OnEditorChanged(object? sender, PropertyChangedEventArgs e)
@@ -126,6 +151,8 @@ public sealed class StepTable : UserControl
         {
             await FlowDragData.BeginAsync(trigger, new MoveDragPayload(editor, items), DragDropEffects.Move);
         }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) { AppLog.Failure("流程", "拖拽移动步骤失败", ex); }
         finally
         {
             _drag.Finish();

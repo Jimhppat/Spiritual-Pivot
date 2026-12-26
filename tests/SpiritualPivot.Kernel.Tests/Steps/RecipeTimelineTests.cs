@@ -167,6 +167,41 @@ public sealed class RecipeTimelineTests
         Assert.All(overflow.Stages, s => Assert.True(double.IsFinite(s.StartSeconds) && double.IsFinite(s.EndSeconds)));
     }
 
+    [Fact]
+    public void ExtremeGroupTargetsZeroProgressAndOuterCapWithOverflow_DegradeSafely()
+    {
+        var pack = new RecipeParameterPack(Guid.CreateVersion7(), "参数1");
+
+        // 两个 1e308 秒目标组串联导致 groupStart + gt 溢出时不得抛出异常或死循环。
+        var hugeA = new RecipeScheduleGroup(Guid.CreateVersion7(), "超大A",
+            [new RecipeStage(pack.Id, StepParamValue.FromNumber(1e308), "s")],
+            TotalDuration: new(StepParamValue.FromNumber(1e308), "s"));
+        var hugeB = new RecipeScheduleGroup(Guid.CreateVersion7(), "超大B",
+            [new RecipeStage(pack.Id, StepParamValue.FromNumber(1e308), "s")],
+            TotalDuration: new(StepParamValue.FromNumber(1e308), "s"));
+        var huge = RecipeTimeline.Build(null, [pack], [hugeA, hugeB]);
+        Assert.True(huge.IsTruncated);
+        Assert.All(huge.Stages, s => Assert.True(double.IsFinite(s.StartSeconds) && double.IsFinite(s.EndSeconds)));
+
+        // 极小步长 1e-13s 在组内回绕无进展时应置位 IsTruncated 并退出。
+        var tinyGroup = new RecipeScheduleGroup(Guid.CreateVersion7(), "微步",
+            [new RecipeStage(pack.Id, StepParamValue.FromNumber(1e-13), "s")],
+            TotalDuration: new(StepParamValue.FromNumber(10), "s"));
+        var tiny = RecipeTimeline.Build(null, [pack], [tinyGroup]);
+        Assert.True(tiny.IsTruncated);
+
+        // 后续组溢出导致 recipeCycle 溢出时，外层 totalDuration 仍应截断展开上限。
+        var normalGroup = Group("正常组", new RecipeStage(pack.Id, StepParamValue.FromNumber(6), "s"));
+        var overflowGroup = Group("溢出组",
+            new RecipeStage(pack.Id, StepParamValue.FromNumber(double.MaxValue / 2), "s"),
+            new RecipeStage(pack.Id, StepParamValue.FromNumber(double.MaxValue / 2), "s"),
+            new RecipeStage(pack.Id, StepParamValue.FromNumber(double.MaxValue / 2), "s"));
+        var capped = RecipeTimeline.Build(null, [pack], [normalGroup, overflowGroup],
+            totalDuration: new(StepParamValue.FromNumber(10), "s"));
+        Assert.True(capped.ExpandedDurationSeconds <= 10d + 1e-6);
+        Assert.All(capped.Stages, s => Assert.True(s.EndSeconds <= 10d + 1e-6));
+    }
+
     private static RecipeScheduleGroup Group(string name, params RecipeScheduleItem[] items) =>
         new(Guid.CreateVersion7(), name, items);
 }

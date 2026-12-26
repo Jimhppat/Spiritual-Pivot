@@ -545,6 +545,44 @@ public sealed class PointTableTests : IDisposable
         Assert.Contains(reason, error);
     }
 
+    [Fact]
+    public void PointTableFile_Write_OverwritesAtomicallyWithoutLeavingTempFiles()
+    {
+        var first = Sample(Plc)[..2];
+        var second = Sample(Plc)[2..4];
+        PointTableFile.Write(FilePath, first, Areas);
+        PointTableFile.Write(FilePath, second, Areas);
+
+        Assert.Equal(second.Select(p => p.Address), Import().Points.Select(p => p.Address));
+        Assert.Empty(Directory.GetFiles(_directory, "*.tmp"));
+    }
+
+    [Fact]
+    public void Parse_InvalidBindingRow_DoesNotCauseFalseDuplicateOnFollowingRow()
+    {
+        var bad = new PointRow(2, "D100", "温度", "16位整数", "读写", "")
+        {
+            Owner = new(PointOwnerKind.TemperatureZone, Guid.CreateVersion7()),
+            Role = PointRole.TemperatureActual
+        };
+        var good = new PointRow(3, "D100", "电流", "16位整数", "只读", "");
+
+        var result = PointTable.Parse(Plc, [bad, good], Areas);
+        var error = Assert.Single(result.Errors);
+        Assert.Contains("实际温度须为只读", error);
+        Assert.DoesNotContain("重复", error);
+        var valid = Assert.Single(result.Points);
+        Assert.Equal(("D100", "电流"), (valid.Address, valid.Name));
+    }
+
+    [Fact]
+    public void PointReading_Plan_WithStaleStepOneOnSpacedArea_ComputesCountFromAreaStep()
+    {
+        var stalePoint = new PlcPoint(Plc, "VW", 100, "温度", PointType.Int16, false, "", Step: 1);
+        var block = Assert.Single(PointReading.Plan([stalePoint], [TestDevices.Vw], 125));
+        Assert.Equal((100, 1), (block.Start, block.Count));
+    }
+
     private static PlcPoint[] Sample(Guid device) =>
     [
         new(device, "D", 200, "计数", PointType.Int16, false, ""), new(device, "D", 100, "电压", PointType.Float, false, "单位 V", 0.001m),

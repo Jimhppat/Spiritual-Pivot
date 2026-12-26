@@ -11,6 +11,8 @@ public partial class ProbeDialog : Window
     private readonly CancellationTokenSource _closed = new();
     private readonly Func<PointArea, int, int, CancellationToken, Task<ProbeResult>> _read = null!;
     private readonly IReadOnlyList<PointArea> _areas = [];
+    private int _inFlight;
+    private bool _isClosed;
 
     public ProbeDialog() => InitializeComponent();
 
@@ -23,11 +25,18 @@ public partial class ProbeDialog : Window
         Title = $"读取测试  ·  {item.Name}  ·  {item.Slot}";
         Opened += (_, _) => Start.Focus();
         // 关闭窗口即停止等待，总线随之释放。
-        Closed += (_, _) => _closed.Cancel();
+        Closed += (_, _) =>
+        {
+            _isClosed = true;
+            _closed.Cancel();
+            if (_inFlight == 0) _closed.Dispose();
+        };
     }
 
     private async void OnReadClick(object? sender, RoutedEventArgs e)
     {
+        if (_isClosed) return;
+        _inFlight++;
         ReadButton.IsEnabled = false;
         var area = _areas[Area.SelectedIndex];
         Show("读取中…", area, 0, []);
@@ -39,8 +48,13 @@ public partial class ProbeDialog : Window
             Show(result.Error ?? $"已应答，用时 {result.Elapsed.TotalMilliseconds:F0} ms", area, start, result.Values);
         }
         catch (OperationCanceledException) when (_closed.IsCancellationRequested) { }
-        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException) { Show(ex.Message, area, 0, []); }
-        finally { ReadButton.IsEnabled = true; }
+        catch (Exception ex) { Show(ex.Message, area, 0, []); }
+        finally
+        {
+            _inFlight--;
+            if (_isClosed && _inFlight == 0) _closed.Dispose();
+            else ReadButton.IsEnabled = true;
+        }
     }
 
     // 字按有符号 16 位数显示，另附十六进制原值。

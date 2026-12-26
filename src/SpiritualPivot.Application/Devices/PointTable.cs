@@ -134,7 +134,7 @@ public static class PointTable
 
     private static PlcPoint? ParseRow(Guid deviceId, PointRow row, IReadOnlyList<PointArea> areas, List<string> reasons)
     {
-        var address = row.Address.Trim().ToUpperInvariant();
+        var address = (row.Address ?? "").Trim().ToUpperInvariant();
         var digits = address.AsSpan().TrimStart("ABCDEFGHIJKLMNOPQRSTUVWXYZ");
         var area = address[..^digits.Length];
         var number = 0;
@@ -142,36 +142,46 @@ public static class PointTable
         else if (area.Length == 0 || !int.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out number))
             reasons.Add($"点位“{address}”格式不对，应类似 D100。");
 
-        var name = row.Name.Trim();
+        var name = (row.Name ?? "").Trim();
         if (name.Length == 0) reasons.Add("缺少名称。");
 
-        var typeText = row.Type.Trim();
+        var typeText = (row.Type ?? "").Trim();
         var type = Types.FirstOrDefault(item => item.Text == typeText);
         if (type.Text is null) reasons.Add(Unknown("数据类型", typeText, Types.Select(item => item.Text)));
 
-        if (!TryParseScale(row.Scale, out var scale)) reasons.Add($"倍数“{row.Scale.Trim()}”不对，应为大于 0 的数字。");
+        var scaleText = row.Scale ?? "";
+        var presetsText = row.Presets ?? "";
+        if (!TryParseScale(scaleText, out var scale)) reasons.Add($"倍数“{scaleText.Trim()}”不对，应为大于 0 的数字。");
         else if (scale != 1 && type is { Text: not null, Type: PointType.Bit }) reasons.Add("“位”不用填倍数。");
-        else if (scale != 1 && !string.IsNullOrWhiteSpace(row.Presets)) reasons.Add("配置了点表的点位不用填倍数。");
+        else if (scale != 1 && !string.IsNullOrWhiteSpace(presetsText)) reasons.Add("配置了点表的点位不用填倍数。");
 
         var presets = PresetTable.Empty;
-        if (type.Text is not null && PointPresets.TryParse(row.Presets, type.Type, out presets) is { } wrong) reasons.Add(wrong);
+        if (type.Text is not null && PointPresets.TryParse(presetsText, type.Type, out presets) is { } wrong) reasons.Add(wrong);
 
-        var access = row.Access.Trim();
+        var access = (row.Access ?? "").Trim();
         if (access is not (ReadOnly or ReadWrite)) reasons.Add(Unknown("读写", access, [ReadOnly, ReadWrite]));
 
         var functionText = row.Function?.Trim() is { Length: > 0 } text ? text : PointFunctions.TextOf(PointFunction.None);
         var function = PointFunctions.All.FirstOrDefault(item => item.Text == functionText);
         if (function.Text is null) reasons.Add(Unknown("功能", functionText, PointFunctions.All.Select(item => item.Text)));
-        Guid? identity = null;
-        if (!string.IsNullOrWhiteSpace(row.Identity))
-        {
-            if (Guid.TryParse(row.Identity, out var id) && TopologyTree.IsValidNodeId(id)) identity = id;
-            else reasons.Add("点位标识应为 UUID v7。");
-        }
+        var identity = ParseIdentity(row.Identity, reasons);
         if (reasons.Count > 0) return null;
 
-        var point = new PlcPoint(deviceId, area, number, name, type.Type, access == ReadWrite, row.Note.Trim(), scale,
+        var point = new PlcPoint(deviceId, area, number, name, type.Type, access == ReadWrite, (row.Note ?? "").Trim(), scale,
             presets.Text, areas.FirstOrDefault(item => item.Name == area)?.Step ?? 1, function.Function) { PointId = identity };
+        return ValidateBindings(point, row, identity, reasons);
+    }
+
+    private static Guid? ParseIdentity(string? text, List<string> reasons)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return null;
+        if (Guid.TryParse(text, out var id) && TopologyTree.IsValidNodeId(id)) return id;
+        reasons.Add("点位标识应为 UUID v7。");
+        return null;
+    }
+
+    private static PlcPoint? ValidateBindings(PlcPoint point, PointRow row, Guid? identity, List<string> reasons)
+    {
         if (row.Owner is not null || row.Role != PointRole.None)
         {
             point = point.Bind(row.Owner, row.Role);
@@ -180,9 +190,8 @@ public static class PointTable
             try { PointBindings.Validate(point); }
             catch (InvalidOperationException ex) { reasons.Add(ex.Message); }
         }
-        if (PointFunctions.Misfit(point) is not { } reason) return point;
-        reasons.Add(reason);
-        return null;
+        if (PointFunctions.Misfit(point) is { } reason) reasons.Add(reason);
+        return reasons.Count == 0 ? point : null;
     }
 
     private static string Unknown(string column, string text, IEnumerable<string> allowed) =>

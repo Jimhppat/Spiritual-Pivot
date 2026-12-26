@@ -28,6 +28,7 @@ public sealed class TransportFactory : ITransportFactory
         try
         {
             await client.ConnectAsync(address, tcp.Port, cancellationToken).ConfigureAwait(false);
+            client.NoDelay = true;
             return new TransportOpenResult(new TcpPipe(client));
         }
         catch (SocketException ex)
@@ -88,19 +89,29 @@ public sealed class TransportFactory : ITransportFactory
     private abstract class TransportPipe : IBytePipe
     {
         private readonly CancellationTokenSource _closed = new();
+        private readonly SemaphoreSlim _closeGate = new(1, 1);
         private bool _disposed;
-        public CancellationToken Closed => _closed.Token;
+
+        protected TransportPipe() => Closed = _closed.Token;
+
+        public CancellationToken Closed { get; }
         public abstract ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken);
         public abstract ValueTask WriteAsync(ReadOnlyMemory<byte> data, CancellationToken cancellationToken);
         protected abstract ValueTask CloseAsync();
 
         public async ValueTask DisposeAsync()
         {
-            if (_disposed) return;
-            _closed.Cancel();
-            await CloseAsync().ConfigureAwait(false);
-            _disposed = true;
-            _closed.Dispose();
+            if (Volatile.Read(ref _disposed)) return;
+            await _closeGate.WaitAsync().ConfigureAwait(false);
+            try
+            {
+                if (_disposed) return;
+                if (!_closed.IsCancellationRequested) _closed.Cancel();
+                await CloseAsync().ConfigureAwait(false);
+                Volatile.Write(ref _disposed, true);
+                _closed.Dispose();
+            }
+            finally { _closeGate.Release(); }
         }
     }
 
