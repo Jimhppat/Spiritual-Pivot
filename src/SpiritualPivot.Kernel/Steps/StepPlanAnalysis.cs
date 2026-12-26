@@ -17,6 +17,7 @@ public sealed class StepPlanAnalysis
     private readonly Dictionary<PlanStep, PlanStep> _partners = [];
     private readonly Dictionary<string, PlanStep> _open = new(StringComparer.Ordinal);
     private readonly HashSet<Guid> _seenIds = [];
+    private bool _hasHold;
 
     private StepPlanAnalysis() { }
 
@@ -53,12 +54,12 @@ public sealed class StepPlanAnalysis
             var (index, before) = (_moments.Count, Snapshot());
             _moments.Add(new(item, depth, before, before));
             if (item is PlanLoop loop) WalkLoop(loop, depth, before);
-            else Step((PlanStep)item);
+            else Step((PlanStep)item, depth);
             _moments[index] = _moments[index] with { After = Snapshot() };
         }
     }
 
-    private void Step(PlanStep step)
+    private void Step(PlanStep step, int depth)
     {
         if (step.StepId == Guid.Empty) Add(step, "步骤标识不能为空。");
         else if (!_seenIds.Add(step.StepId)) Add(step, "步骤标识重复。");
@@ -71,9 +72,13 @@ public sealed class StepPlanAnalysis
         if (!function.IsPair)
         {
             if (step.IsEnd) Add(step, $"“{function.Name}”是单个功能，没有后一半。");
+            else if (FlowFunctions.IsTiming(function.Code)) ValidateDelay(step);
+            else if (FlowFunctions.IsHold(function.Code)) ValidateHold(step, depth);
+            else if (step.Delay is not null) Add(step, $"“{function.Name}”不能设置延时时长。");
             return;
         }
 
+        if (step.Delay is not null) Add(step, $"“{function.TextOf(step.IsEnd)}”不能设置延时时长。");
         var isOpen = _open.ContainsKey(function.Code);
         if (!step.IsEnd)
         {
@@ -86,6 +91,32 @@ public sealed class StepPlanAnalysis
             _open.Remove(function.Code, out var start);
             (_partners[step], _partners[start!]) = (start!, step);
         }
+    }
+
+    private void ValidateHold(PlanStep step, int depth)
+    {
+        if (step.Delay is not null) Add(step, "“保持运行”不能设置延时时长。");
+        if (depth > 0) Add(step, "“保持运行”只能放在流程顶层，不能放入循环内。");
+        if (_hasHold) Add(step, "每个测试流程最多只能包含一个“保持运行”节点。");
+        else _hasHold = true;
+    }
+
+    private void ValidateDelay(PlanStep step)
+    {
+        if (step.Delay is not { } delay)
+        {
+            Add(step, "请填写延时时长。");
+            return;
+        }
+        var numOk = delay.Duration is { IsNumber: true, IsInvalidNumber: false, Number: { } num }
+            && double.IsFinite(num) && num > 0;
+        if (!numOk) Add(step, "延时时长须为大于 0 的数值。");
+
+        var unitOk = StepParameters.IsValidDelayUnit(delay.Unit);
+        if (!unitOk) Add(step, $"不支持的时间单位“{delay.Unit}”。");
+
+        if (numOk && unitOk && !StepParameters.TryConvertDelaySeconds(delay.Duration, delay.Unit, out _))
+            Add(step, "延时时长换算后超出可计算范围。");
     }
 
     private void WalkLoop(PlanLoop loop, int depth, IReadOnlySet<string> before)

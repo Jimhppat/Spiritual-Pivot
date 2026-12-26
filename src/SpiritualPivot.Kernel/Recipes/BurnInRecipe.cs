@@ -25,7 +25,7 @@ public sealed record RecipeParameterPack
     public IReadOnlyDictionary<Guid, IReadOnlyDictionary<string, StepParamValue>> StepParams { get; init; }
 }
 
-/// <summary>带单位的配方时长值，用于外部总测试时长配置。</summary>
+/// <summary>带单位的配方时长值，用于时序组总时长与外部配方总时长。</summary>
 public sealed record RecipeDuration(StepParamValue Duration, string Unit);
 
 /// <summary>配方时序树中的一项：单个运行阶段或循环容器。</summary>
@@ -43,13 +43,20 @@ public sealed record RecipeStageLoop(
     int Count,
     IReadOnlyList<RecipeScheduleItem> Items) : RecipeScheduleItem;
 
-/// <summary>老化测试配方：适用产品、绑定测试流程、模块参数包与时序配置。</summary>
+/// <summary>串行执行的时序组：本组全部完成（或跑满组总时长）后才进入下一组。</summary>
+public sealed record RecipeScheduleGroup(
+    Guid Id,
+    string Name,
+    IReadOnlyList<RecipeScheduleItem> Items,
+    RecipeDuration? TotalDuration = null)
+{
+    public const int MaxNameLength = 64;
+}
+
+/// <summary>老化测试配方：适用产品、绑定测试流程、模块参数包与串行时序组。</summary>
 public sealed record BurnInRecipe
 {
     public const int MaxNameLength = 128;
-
-    private static readonly IReadOnlyDictionary<Guid, IReadOnlyDictionary<string, StepParamValue>> EmptyStepTimings =
-        new Dictionary<Guid, IReadOnlyDictionary<string, StepParamValue>>();
 
     public BurnInRecipe(string name, string productName)
     {
@@ -85,21 +92,14 @@ public sealed record BurnInRecipe
         init => field = value ?? [];
     } = [];
 
-    /// <summary>按流程时间步骤标识索引的时长参数表，独立于参数包。</summary>
-    public IReadOnlyDictionary<Guid, IReadOnlyDictionary<string, StepParamValue>> StepTimings
-    {
-        get;
-        init => field = value ?? EmptyStepTimings;
-    } = EmptyStepTimings;
-
-    /// <summary>按顺序执行的运行时序项列表（阶段与嵌套循环）。</summary>
-    public IReadOnlyList<RecipeScheduleItem> Stages
+    /// <summary>严格按顺序串行执行的时序组列表。</summary>
+    public IReadOnlyList<RecipeScheduleGroup> ScheduleGroups
     {
         get;
         init => field = value ?? [];
     } = [];
 
-    /// <summary>可选外部总测试时长，设置后时序按轮回绕直至耗尽。</summary>
+    /// <summary>可选外部配方总测试时长，设置后全部时序组按大轮回绕直至耗尽。</summary>
     public RecipeDuration? TotalDuration { get; init; }
 
     private static string Normalize(string? value, string label, string paramName)

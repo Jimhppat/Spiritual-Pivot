@@ -97,12 +97,40 @@ internal static class StepFlowRowFactory
             Padding = new(6, 1), VerticalAlignment = VerticalAlignment.Center,
             Child = new TextBlock { Text = row.Number, FontFamily = new("Consolas"), FontWeight = FontWeight.Bold, FontSize = 12 }
         };
-        var grid = new Grid { ColumnDefinitions = new("Auto,Auto,Auto,*"), ColumnSpacing = 8 };
+        var grid = new Grid { ColumnDefinitions = new(step.IsTiming ? "Auto,Auto,Auto,Auto,*" : "Auto,Auto,Auto,*"), ColumnSpacing = 8 };
         Place(grid, CreateHandle(), 0);
         Place(grid, number, 1);
         Place(grid, CreateTag(step), 2);
-        Place(grid, CreateProblemText(), 3);
-        return new Border { Classes = { "flowCard" }, Child = grid };
+        if (step.IsTiming)
+        {
+            Place(grid, CreateDelayEditor(step), 3);
+            Place(grid, CreateProblemText(), 4);
+        }
+        else Place(grid, CreateProblemText(), 3);
+        if (!step.IsHold) return new Border { Classes = { "flowCard" }, Child = grid };
+
+        grid.Margin = new(10, 6);
+        var accent = new Border { Width = 6, Background = BrutalTheme.Signal, BorderBrush = BrutalTheme.Ink, BorderThickness = new(0, 0, 2, 0) };
+        var layout = new Grid { ColumnDefinitions = new("Auto,*") };
+        Place(layout, accent, 0);
+        Place(layout, grid, 1);
+        return new Border { Classes = { "flowCard" }, Padding = new(0), Child = layout };
+    }
+
+    private static StackPanel CreateDelayEditor(StepEdit step)
+    {
+        var box = new TextBox { DataContext = step, Classes = { "number" }, Width = 68, VerticalAlignment = VerticalAlignment.Center };
+        box.Bind(TextBox.TextProperty, new Binding(nameof(StepEdit.DelayText)) { Mode = BindingMode.TwoWay });
+        box.BindClass("invalid", new Binding(nameof(StepEdit.IsDelayInvalid)), null!);
+        AutomationProperties.SetName(box, "延时时长");
+
+        var unit = new ComboBox { DataContext = step, Classes = { "paramChoice" }, Width = 72, VerticalAlignment = VerticalAlignment.Center };
+        unit.Bind(ItemsControl.ItemsSourceProperty, new Binding(nameof(StepEdit.DelayUnitLabels)));
+        unit.Bind(Avalonia.Controls.Primitives.SelectingItemsControl.SelectedIndexProperty,
+            new Binding(nameof(StepEdit.DelayUnitIndex)) { Mode = BindingMode.TwoWay });
+        AutomationProperties.SetName(unit, "延时单位");
+
+        return new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center, Children = { box, unit } };
     }
 
     private static Border CreateLoopCard(LoopEdit loop)
@@ -161,13 +189,29 @@ internal static class StepFlowRowFactory
             Foreground = isStart ? BrutalTheme.White : BrutalTheme.Ink
         };
         var background = step.IsUnknown ? UnknownBg
+            : step.IsHold ? BrutalTheme.Acid
             : isStart ? BrutalTheme.Ink
             : step.IsPair ? BrutalTheme.White : BrutalTheme.Bone;
+        Control content = step.IsTiming || step.IsHold
+            ? new StackPanel
+            {
+                Orientation = Orientation.Horizontal, Spacing = 5, VerticalAlignment = VerticalAlignment.Center,
+                Children =
+                {
+                    new MaterialIcon
+                    {
+                        Kind = step.IsHold ? MaterialIconKind.PlayPause : MaterialIconKind.TimerOutline,
+                        Width = 14, Height = 14, Foreground = BrutalTheme.Ink, VerticalAlignment = VerticalAlignment.Center
+                    },
+                    name
+                }
+            }
+            : name;
         return new Border
         {
             BorderBrush = step.IsUnknown ? Danger : BrutalTheme.Ink,
             BorderThickness = new(2), Padding = new(10, 1), VerticalAlignment = VerticalAlignment.Center,
-            Background = background, Child = name
+            Background = background, Child = content
         };
     }
 

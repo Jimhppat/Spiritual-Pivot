@@ -13,13 +13,18 @@ public sealed class FlowFunctionsTests
             [
                 ("power", "电源", "上电", "下电"),
                 ("load", "电子负载", "拉载", "卸载"),
-                ("wait", "时间", "保持 / 延时", null)
+                ("wait", "流程控制", "延时", null),
+                ("hold", "流程控制", "保持运行", null)
             ],
             FlowFunctions.All.Select(item => (item.Code, item.Category, item.Name, item.PairName)));
 
         Assert.Same(FlowFunctions.Power, FlowFunctions.Find("power"));
         Assert.Same(FlowFunctions.Load, FlowFunctions.Find("load"));
         Assert.Same(FlowFunctions.Wait, FlowFunctions.Find("wait"));
+        Assert.Same(FlowFunctions.Hold, FlowFunctions.Find("hold"));
+        Assert.True(FlowFunctions.IsHold("hold"));
+        Assert.False(FlowFunctions.IsHold("wait"));
+        Assert.Empty(StepParameters.Of("hold", isEnd: false));
         Assert.Null(FlowFunctions.Find("POWER"));
         Assert.Null(FlowFunctions.Find("reset"));
         Assert.Null(FlowFunctions.Find("charge"));
@@ -29,8 +34,10 @@ public sealed class FlowFunctionsTests
         Assert.Equal("下电", FlowFunctions.Power.TextOf(isEnd: true));
         Assert.Equal("拉载", FlowFunctions.Load.TextOf(isEnd: false));
         Assert.Equal("卸载", FlowFunctions.Load.TextOf(isEnd: true));
-        Assert.Equal("保持 / 延时", FlowFunctions.Wait.TextOf(isEnd: false));
+        Assert.Equal("延时", FlowFunctions.Wait.TextOf(isEnd: false));
         Assert.False(FlowFunctions.Wait.IsPair);
+        Assert.Equal("保持运行", FlowFunctions.Hold.TextOf(isEnd: false));
+        Assert.False(FlowFunctions.Hold.IsPair);
     }
 
     [Fact]

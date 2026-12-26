@@ -107,27 +107,65 @@ public sealed class StepPlanTests
         Expect("步骤标识不能为空。", new PlanStep(Guid.Empty, "power"), Close(FlowFunctions.Power));
         Expect("步骤标识重复。", new PlanStep(dupId, "power"), new PlanStep(dupId, "power", isEnd: true));
 
-        PlanStep p1 = Open(FlowFunctions.Power), w1 = Open(FlowFunctions.Wait), l1 = Open(FlowFunctions.Load),
-            w2 = Open(FlowFunctions.Wait), l2 = Close(FlowFunctions.Load), p2 = Close(FlowFunctions.Power);
+        // 无延时步骤的纯功能流程完全合法（延时步骤按需插入）。
+        Assert.Empty(Run(Open(FlowFunctions.Power), Open(FlowFunctions.Load), Close(FlowFunctions.Load), Close(FlowFunctions.Power)).Problems);
+
+        PlanStep p1 = Open(FlowFunctions.Power),
+            w1 = new("wait", delay: new(StepParamValue.FromNumber(500), "ms")),
+            l1 = Open(FlowFunctions.Load),
+            w2 = new("wait", delay: new(StepParamValue.FromNumber(2), "s")),
+            l2 = Close(FlowFunctions.Load), p2 = Close(FlowFunctions.Power);
         var plan = new StepPlan([p1, w1, new PlanLoop(3, [l1, w2, l2]), p2]);
         Assert.Empty(StepPlanAnalysis.Run(plan).Problems);
+
+        // ParameterSteps 仅返回硬件模块步骤（不包含 wait，因为延时归测试流程直接持有）。
         var paramSteps = plan.ParameterSteps();
         Assert.Equal(
             [
                 (p1.StepId, "1", "power", "上电"),
-                (w1.StepId, "2", "wait", "保持 / 延时"),
-                (l1.StepId, "3", "load", "拉载"),
-                (w2.StepId, "4", "wait", "保持 / 延时")
+                (l1.StepId, "3", "load", "拉载")
             ],
             paramSteps.Select(item => (item.StepId, item.StepNumber, item.FunctionCode, item.DisplayName)));
-        Assert.Equal(
-            [(p1.StepId, "1", "power"), (l1.StepId, "3", "load")],
-            plan.ModuleParameterSteps().Select(item => (item.StepId, item.StepNumber, item.FunctionCode)));
-        Assert.Equal(
-            [(w1.StepId, "2", "wait"), (w2.StepId, "4", "wait")],
-            plan.TimingSteps().Select(item => (item.StepId, item.StepNumber, item.FunctionCode)));
 
-        Expect("“保持 / 延时”是单个功能，没有后一半。", new PlanStep("wait", isEnd: true));
+        Expect("“延时”是单个功能，没有后一半。", new PlanStep("wait", isEnd: true));
+        Expect("请填写延时时长。", new PlanStep("wait"));
+        Expect("延时时长须为大于 0 的数值。", new PlanStep("wait", delay: new(StepParamValue.FromNumber(0), "ms")));
+        Expect("延时时长须为大于 0 的数值。", new PlanStep("wait", delay: new(StepParamValue.FromNumber(-3), "s")));
+        Expect("延时时长须为大于 0 的数值。", new PlanStep("wait", delay: new(StepParamValue.InvalidNumber("abc"), "ms")));
+        Expect("不支持的时间单位“us”。", new PlanStep("wait", delay: new(StepParamValue.FromNumber(5), "us")));
+        Expect("延时时长换算后超出可计算范围。", new PlanStep("wait", delay: new(StepParamValue.FromNumber(double.MaxValue), "h")));
+        Expect("“上电”不能设置延时时长。", new PlanStep("power", delay: new(StepParamValue.FromNumber(500), "ms")), Close(FlowFunctions.Power));
+    }
+
+    [Fact]
+    public void HoldAnchor_SplitsStartupHoldTeardown_AndEnforcesSingleTopLevelRule()
+    {
+        PlanStep pOn = Open(FlowFunctions.Power), d1 = new("wait", delay: StepDelay.Default),
+            lOn = Open(FlowFunctions.Load), hold = Open(FlowFunctions.Hold),
+            lOff = Close(FlowFunctions.Load), d2 = new("wait", delay: new(StepParamValue.FromNumber(200), "ms")),
+            pOff = Close(FlowFunctions.Power);
+        var plan = new StepPlan([pOn, d1, lOn, hold, lOff, d2, pOff]);
+        Assert.Empty(StepPlanAnalysis.Run(plan).Problems);
+        Assert.Equal([pOn.StepId, lOn.StepId], plan.ParameterSteps().Select(s => s.StepId));
+
+        var phases = plan.SplitPhases();
+        Assert.Equal([pOn, d1, lOn], phases.Startup);
+        Assert.Same(hold, phases.Hold);
+        Assert.Equal([lOff, d2, pOff], phases.Teardown);
+
+        // 无保持运行锚点时返回 Hold = null 且全部项归于 Startup。
+        var noHold = new StepPlan([pOn, pOff]);
+        Assert.Empty(StepPlanAnalysis.Run(noHold).Problems);
+        var noHoldPhases = noHold.SplitPhases();
+        Assert.Null(noHoldPhases.Hold);
+        Assert.Equal([pOn, pOff], noHoldPhases.Startup);
+        Assert.Empty(noHoldPhases.Teardown);
+
+        // 严格拦截重复、放进循环、isEnd 与携带延时。
+        Expect("每个测试流程最多只能包含一个“保持运行”节点。", Open(FlowFunctions.Power), Open(FlowFunctions.Hold), Open(FlowFunctions.Hold), Close(FlowFunctions.Power));
+        Expect("“保持运行”只能放在流程顶层，不能放入循环内。", Open(FlowFunctions.Power), new PlanLoop(2, [Open(FlowFunctions.Hold)]), Close(FlowFunctions.Power));
+        Expect("“保持运行”是单个功能，没有后一半。", new PlanStep("hold", isEnd: true));
+        Expect("“保持运行”不能设置延时时长。", new PlanStep("hold", delay: StepDelay.Default));
     }
 
     private static PlanStep Open(FlowFunction function) => new(function.Code);

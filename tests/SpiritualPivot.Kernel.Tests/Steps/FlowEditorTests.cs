@@ -114,6 +114,98 @@ public sealed class FlowEditorTests
         Assert.Equal([(LoopEdit)emptyLoopEditor.Plan.Items[0]], emptyLoopEditor.Rows[0].ClosingLoops);
     }
 
+    [Fact]
+    public void WaitStep_DefaultsTo500Ms_SupportsSwitchingUnitsLegacyConversionAndCloning()
+    {
+        TestFlow? saved = null;
+        var editor = new FlowEditorViewModel(
+            new("delay.flow", new TestFlow(Guid.CreateVersion7(), "含延时流程", new StepPlan([])), default),
+            next => { saved = next; return new("delay.flow", next, default); });
+
+        editor.Add(FlowFunctions.Power, isEnd: false);
+        editor.Add(FlowFunctions.Wait, isEnd: false);
+        editor.Add(FlowFunctions.Power, isEnd: true);
+
+        // 新插入的延时步骤默认 500 ms，开箱即合法，可直接保存。
+        var wait = Assert.IsType<StepEdit>(editor.Plan.Items[1]);
+        Assert.True(wait.IsTiming);
+        Assert.Equal(("500", 0, "ms", false), (wait.DelayText, wait.DelayUnitIndex, wait.DelayUnitCode, wait.IsDelayInvalid));
+        Assert.True(editor.Save());
+        Assert.Equal((500d, "ms"), (((PlanStep)saved!.Plan.Items[1]).Delay!.Duration.Number, ((PlanStep)saved.Plan.Items[1]).Delay!.Unit));
+
+        wait.DelayText = "0";
+        Assert.True(wait.IsDelayInvalid);
+        Assert.False(editor.Save());
+
+        wait.DelayText = "2";
+        wait.DelayUnitIndex = 1; // s
+        Assert.False(wait.IsDelayInvalid);
+        Assert.Equal("s", wait.DelayUnitCode);
+
+        // 复制延时步骤时保留时长与单位，并分配新的 StepId。
+        editor.Select(wait);
+        editor.Copy();
+        var copied = Assert.IsType<StepEdit>(editor.Plan.Items[2]);
+        Assert.NotEqual(wait.StepId, copied.StepId);
+        Assert.Equal(("2", 1), (copied.DelayText, copied.DelayUnitIndex));
+
+        Assert.True(editor.Save());
+        var savedWait = Assert.IsType<PlanStep>(saved.Plan.Items[1]);
+        Assert.Equal((2d, "s"), (savedWait.Delay!.Duration.Number, savedWait.Delay.Unit));
+
+        // 兼容打开旧版 min 单位延时：自动无损换算为秒。
+        var legacyFlow = new StepPlan([
+            new PlanStep("power"),
+            new PlanStep("wait", delay: new(StepParamValue.FromNumber(2), "min")),
+            new PlanStep("power", isEnd: true)
+        ]);
+        var legacyEditor = Open(legacyFlow);
+        var legacyWait = Assert.IsType<StepEdit>(legacyEditor.Plan.Items[1]);
+        Assert.Equal(("120", 1, "s", false), (legacyWait.DelayText, legacyWait.DelayUnitIndex, legacyWait.DelayUnitCode, legacyWait.IsDelayInvalid));
+    }
+
+    [Fact]
+    public void HoldAnchor_EnforcesSingleTopLevelInPaletteDragGroupCopyAndReEnablesOnDelete()
+    {
+        var editor = Open("+P (+L -L)2 -P");
+        var loop = (LoopEdit)editor.Plan.Items[1];
+        var holdBlock = editor.Blocks.Single(b => b.Code == FlowFunctions.Hold.Code);
+
+        // 顶层可插入保持运行，循环内不可插入。
+        Assert.True(holdBlock.CanOpen);
+        Assert.True(editor.CanInsertAt(FlowFunctions.Hold, false, new(editor.Plan, 1)));
+        Assert.False(editor.CanInsertAt(FlowFunctions.Hold, false, new(loop, 0)));
+
+        // 选中循环内部步骤时，积木栏保持运行按钮自动禁用。
+        editor.Select(loop.Items[0]);
+        Assert.False(holdBlock.CanOpen);
+
+        // 回到顶层插入保持运行后：HasHold 为真，禁止重复插入、复制、设为循环与拖入循环，允许顶层重排。
+        editor.Select(editor.Plan.Items[0]);
+        Assert.True(holdBlock.CanOpen);
+        editor.Add(FlowFunctions.Hold, isEnd: false);
+        var holdStep = Assert.IsType<StepEdit>(editor.Plan.Items[1]);
+        Assert.True(holdStep.IsHold);
+        Assert.True(editor.HasHold);
+        Assert.False(holdBlock.CanOpen);
+        Assert.False(editor.CanInsertAt(FlowFunctions.Hold, false, new(editor.Plan, 0)));
+        Assert.False(editor.CanGroup);
+        Assert.False(editor.CanCopy);
+
+        editor.Group();
+        editor.Copy();
+        Assert.Equal(1, editor.Plan.AllSteps().Count(s => s.IsHold));
+        Assert.False(editor.CanMoveTo([holdStep], new(loop, 0)));
+        Assert.True(editor.MoveTo([holdStep], new(editor.Plan, 3)));
+        Assert.True(editor.Check());
+
+        // 删除保持运行后，积木栏自动恢复可插入。
+        editor.Select(holdStep);
+        editor.Delete();
+        Assert.False(editor.HasHold);
+        Assert.True(holdBlock.CanOpen);
+    }
+
     private static FlowEditorViewModel Open(string shape) => Open(new StepPlan(Parse(shape)));
 
     private static FlowEditorViewModel Open(StepPlan plan) =>

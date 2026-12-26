@@ -3,13 +3,15 @@ using SpiritualPivot.Kernel.Steps;
 
 namespace SpiritualPivot.Persistence;
 
-/// <summary>流程步骤结构与步骤参数映射表的 JSON 读写。</summary>
+/// <summary>流程步骤结构（含流程级延时）与步骤参数映射表的 JSON 读写。</summary>
 internal static class StepPlanFormat
 {
     public const string StepsField = "steps";
     private const string IdField = "id";
     private const string FunctionField = "function";
     private const string EndField = "end";
+    private const string DurationField = "duration";
+    private const string UnitField = "unit";
     private const string RepeatField = "repeat";
     private const string ItemsField = "items";
 
@@ -22,9 +24,7 @@ internal static class StepPlanFormat
         [StepParameters.VoltageMinKey] = 4,
         [StepParameters.VoltageMaxKey] = 5,
         [StepParameters.CurrentMinKey] = 6,
-        [StepParameters.CurrentMaxKey] = 7,
-        [StepParameters.DurationKey] = 8,
-        [StepParameters.DurationUnitKey] = 9
+        [StepParameters.CurrentMaxKey] = 7
     };
 
     public static void Write(Utf8JsonWriter writer, StepPlan plan) => WriteItems(writer, StepsField, plan.Items);
@@ -51,6 +51,13 @@ internal static class StepPlanFormat
         writer.WriteString(IdField, step.StepId.ToString("D"));
         writer.WriteString(FunctionField, step.FunctionCode);
         if (step.IsEnd) writer.WriteBoolean(EndField, true);
+        if (step.Delay is not { } delay) return;
+        if (!FlowFunctions.IsTiming(step.FunctionCode))
+            throw new InvalidDataException($"步骤“{step.FunctionCode}”不能保存延时时长。");
+        if (!StepParameters.TryConvertDelaySeconds(delay.Duration, delay.Unit, out _))
+            throw new InvalidDataException("流程步骤的延时时长或单位无效。");
+        writer.WriteNumber(DurationField, delay.Duration.Number!.Value);
+        writer.WriteString(UnitField, delay.Unit);
     }
 
     public static StepPlan Read(JsonFields owner) => new(ReadItems(owner, StepsField));
@@ -65,13 +72,29 @@ internal static class StepPlanFormat
 
     private static PlanStep ReadStep(JsonElement element)
     {
-        var step = new JsonFields(element, "步骤", IdField, FunctionField, EndField);
+        var step = new JsonFields(element, "步骤", IdField, FunctionField, EndField, DurationField, UnitField);
         var id = step.Id(IdField);
         var code = step.Text(FunctionField);
         if (string.IsNullOrWhiteSpace(code) || code.Any(char.IsControl))
             throw new InvalidDataException("步骤字段“function”不能为空或包含控制字符。");
         var isEnd = step.Has(EndField) && step.Flag(EndField);
-        return new(id, code, isEnd);
+        StepDelay? delay = null;
+        if (step.Has(DurationField) || step.Has(UnitField))
+        {
+            if (!FlowFunctions.IsTiming(code))
+                throw new InvalidDataException($"步骤“{code}”不支持延时字段。");
+            var duration = step.Number(DurationField);
+            if (duration <= 0)
+                throw new InvalidDataException("延时步骤字段“duration”必须大于 0。");
+            var unit = step.Has(UnitField) ? step.Text(UnitField) : "s";
+            if (!StepParameters.IsValidDelayUnit(unit))
+                throw new InvalidDataException($"延时步骤不支持的时间单位“{unit}”。");
+            var value = StepParamValue.FromNumber(duration);
+            if (!StepParameters.TryConvertDelaySeconds(value, unit, out _))
+                throw new InvalidDataException("延时步骤的延时时长换算后超出可计算范围。");
+            delay = new(value, unit);
+        }
+        return new(id, code, isEnd, delay);
     }
 
     public static void WriteParamMap(Utf8JsonWriter writer, string propertyName, IReadOnlyDictionary<string, StepParamValue> values)

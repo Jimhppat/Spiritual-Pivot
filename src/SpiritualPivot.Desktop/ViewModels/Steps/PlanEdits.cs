@@ -27,18 +27,105 @@ public abstract class ItemEdit : EditNode
     internal abstract ItemEdit Clone();
 }
 
-/// <summary>流程中带稳定标识的一个步骤。</summary>
-public sealed class StepEdit(Guid stepId, string functionCode, bool isEnd) : ItemEdit
+/// <summary>流程中带稳定标识的一个步骤，时间步骤内联编辑固定延时。</summary>
+public sealed class StepEdit : ItemEdit
 {
-    public Guid StepId { get; } = stepId;
-    public string FunctionCode { get; } = functionCode;
-    public bool IsEnd { get; } = isEnd;
-    public FlowFunction? Function { get; } = FlowFunctions.Find(functionCode);
+    private static readonly IReadOnlyList<string> DefaultUnitLabels =
+        [.. StepParameters.DelayUnitChoices.Select(choice => choice.Label)];
+
+    private readonly PlanEdit _plan;
+    private string? _delayText;
+    private int _delayUnitIndex;
+
+    internal StepEdit(PlanEdit plan, Guid stepId, string functionCode, bool isEnd, StepDelay? delay = null)
+    {
+        (_plan, StepId, FunctionCode, IsEnd) = (plan, stepId, functionCode, isEnd);
+        Function = FlowFunctions.Find(functionCode);
+        if (delay is null) return;
+        var idx = StepParameters.DelayUnitChoices.Index()
+            .FirstOrDefault(item => item.Item.Code == delay.Unit, (-1, null!)).Index;
+        if (idx >= 0)
+        {
+            _delayUnitIndex = idx;
+            _delayText = FormatRawDelay(delay.Duration);
+        }
+        else if (StepParameters.TryConvertDelaySeconds(delay.Duration, delay.Unit, out var sec))
+        {
+            // 兼容旧版 min/h 单位，无损换算为秒。
+            _delayUnitIndex = 1;
+            _delayText = sec.ToString("G", CultureInfo.InvariantCulture);
+        }
+        else
+        {
+            _delayText = FormatRawDelay(delay.Duration);
+        }
+    }
+
+    private static string? FormatRawDelay(StepParamValue duration) =>
+        duration.IsInvalidNumber
+            ? duration.Text
+            : duration.Number?.ToString("G", CultureInfo.InvariantCulture) ?? duration.Text;
+
+    public Guid StepId { get; }
+    public string FunctionCode { get; }
+    public bool IsEnd { get; }
+    public FlowFunction? Function { get; }
     public bool IsPair => Function?.IsPair == true;
+    public bool IsTiming => FlowFunctions.IsTiming(FunctionCode) && !IsEnd;
+    public bool IsHold => FlowFunctions.IsHold(FunctionCode) && !IsEnd;
     public bool IsUnknown => Function is null;
     public string DisplayName => Function?.TextOf(IsEnd) ?? FunctionCode;
+    public IReadOnlyList<string> DelayUnitLabels => DefaultUnitLabels;
+    public string DelayUnitCode => StepParameters.DelayUnitChoices[_delayUnitIndex].Code;
 
-    internal override ItemEdit Clone() => new StepEdit(Guid.CreateVersion7(), FunctionCode, IsEnd);
+    public string? DelayText
+    {
+        get => _delayText;
+        set
+        {
+            if (_delayText == value) return;
+            _delayText = value;
+            Notify(nameof(DelayText), nameof(IsDelayInvalid));
+            _plan.OnEdited();
+        }
+    }
+
+    /// <summary>切换内容时下拉框会短暂写入 -1，忽略。</summary>
+    public int DelayUnitIndex
+    {
+        get => _delayUnitIndex;
+        set
+        {
+            if (value < 0 || value >= DelayUnitLabels.Count || _delayUnitIndex == value) return;
+            _delayUnitIndex = value;
+            Notify(nameof(DelayUnitIndex), nameof(DelayUnitCode), nameof(IsDelayInvalid));
+            _plan.OnEdited();
+        }
+    }
+
+    public bool IsDelayInvalid => IsTiming && (BuildDelay() is not { } delay
+        || !StepParameters.TryConvertDelaySeconds(delay.Duration, delay.Unit, out _));
+
+    internal StepDelay? BuildDelay()
+    {
+        if (!IsTiming && string.IsNullOrWhiteSpace(_delayText)) return null;
+        var trimmed = _delayText?.Trim() ?? "";
+        if (trimmed.Length == 0) return null;
+        var value = double.TryParse(trimmed, NumberStyles.Float, CultureInfo.InvariantCulture, out var number) && double.IsFinite(number)
+            ? StepParamValue.FromNumber(number)
+            : StepParamValue.InvalidNumber(trimmed);
+        return new(value, DelayUnitCode);
+    }
+
+    internal override ItemEdit Clone()
+    {
+        var copy = new StepEdit(_plan, Guid.CreateVersion7(), FunctionCode, IsEnd)
+        {
+            _delayText = _delayText,
+            _delayUnitIndex = _delayUnitIndex
+        };
+        return copy;
+    }
 }
 
 public sealed class LoopEdit(PlanEdit plan, string count) : ItemEdit, IItemContainer
@@ -72,14 +159,14 @@ public sealed class LoopEdit(PlanEdit plan, string count) : ItemEdit, IItemConta
     }
 }
 
-/// <summary>正在编辑的纯流程结构编排，允许暂时有错误。</summary>
+/// <summary>正在编辑的流程编排，允许暂时有错误。</summary>
 public sealed class PlanEdit : IItemContainer
 {
     private bool _isQuiet;
 
     public List<ItemEdit> Items { get; } = [];
 
-    /// <summary>循环次数变化，行没有增减。</summary>
+    /// <summary>循环次数或步骤延时变化，行没有增减。</summary>
     internal event Action? Edited;
 
     /// <summary>步骤或循环有增减或移动。</summary>
@@ -122,7 +209,7 @@ public sealed class PlanEdit : IItemContainer
 
         ItemEdit[] ReadItems(IReadOnlyList<PlanItem> items) => [.. items.Select(ItemEdit (item) =>
         {
-            if (item is PlanStep step) return new StepEdit(step.StepId, step.FunctionCode, step.IsEnd);
+            if (item is PlanStep step) return new StepEdit(edit, step.StepId, step.FunctionCode, step.IsEnd, step.Delay);
             var loop = new LoopEdit(edit, ((PlanLoop)item).Count.ToString(CultureInfo.InvariantCulture));
             Insert(loop, 0, ReadItems(((PlanLoop)item).Items));
             return loop;
@@ -139,7 +226,7 @@ public sealed class PlanEdit : IItemContainer
         {
             PlanItem result = item is LoopEdit loop
                 ? new PlanLoop(loop.Count, BuildItems(loop))
-                : new PlanStep(((StepEdit)item).StepId, ((StepEdit)item).FunctionCode, ((StepEdit)item).IsEnd);
+                : new PlanStep(((StepEdit)item).StepId, ((StepEdit)item).FunctionCode, ((StepEdit)item).IsEnd, ((StepEdit)item).BuildDelay());
             sources.Add(result, item);
             return result;
         })];

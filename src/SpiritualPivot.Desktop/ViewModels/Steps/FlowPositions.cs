@@ -26,6 +26,10 @@ public static class FlowPlanOps
         return false;
     }
 
+    /// <summary>判断集合中（含嵌套循环内）是否包含保持运行节点。</summary>
+    public static bool ContainsHold(IEnumerable<ItemEdit> items) =>
+        items.Any(item => item is StepEdit step ? step.IsHold : item is LoopEdit loop && ContainsHold(loop.Items));
+
     /// <summary>按当前选中项计算默认插入槽位（选中项之后，无选中时末尾）。</summary>
     public static FlowSlot ResolveInsertSlot(PlanEdit plan, IReadOnlyList<ItemEdit> marked) =>
         marked is [.., var last] ? new(last.Parent, IndexOf(last) + 1) : new(plan, plan.Items.Count);
@@ -39,6 +43,7 @@ public static class FlowPlanOps
         if (sourceIndex < 0 || !AreContiguous(items, source, sourceIndex)) return false;
         if (ReferenceEquals(source, target.Container) && target.Index >= sourceIndex && target.Index <= sourceIndex + items.Count)
             return false;
+        if (target.Container is LoopEdit && ContainsHold(items)) return false;
         return !items.Any(item => Contains(item, target.Container));
     }
 

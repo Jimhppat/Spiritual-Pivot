@@ -97,7 +97,7 @@ public sealed class BurnInRecipeTests : IDisposable
     [InlineData("""{"version":1,"productName":"B"}""", "name")]
     [InlineData("""{"version":1,"name":"A"}""", "productName")]
     [InlineData("""{"version":0,"name":"A","productName":"B"}""", "版本")]
-    [InlineData("""{"version":3,"name":"A","productName":"B","other":1}""", "升级软件")]
+    [InlineData("""{"version":4,"name":"A","productName":"B","other":1}""", "升级软件")]
     [InlineData("""{"version":1,"name":"A","productName":"B","voltage":12}""", "未知字段")]
     [InlineData("[\n  1, 2\n]", "JSON 对象")]
     [InlineData("{\n  \"version\": 1,\n  \"name\": @invalid\n}", "第 3 行")]
@@ -239,7 +239,9 @@ public sealed class BurnInRecipeTests : IDisposable
             savedPack.StepParams[powerOn.StepId]["voltage"].Number,
             savedPack.StepParams[powerOn.StepId]["voltageMin"].Number,
             savedPack.StepParams[powerOn.StepId]["voltageMax"].Number));
-        var savedStage = Assert.IsType<RecipeStage>(Assert.Single(saved.Stages));
+        var savedGroup = Assert.Single(saved.ScheduleGroups);
+        Assert.Equal("时序组 1", savedGroup.Name);
+        var savedStage = Assert.IsType<RecipeStage>(Assert.Single(savedGroup.Items));
         Assert.Equal((pack.Id, 10d, "min", 1), (savedStage.PackId, savedStage.Duration.Number!.Value, savedStage.Unit, savedStage.RepeatCount));
         Assert.Single(vm.Items);
         Assert.False(vm.HasErrors);

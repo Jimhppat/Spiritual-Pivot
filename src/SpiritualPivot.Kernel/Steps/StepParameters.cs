@@ -33,7 +33,7 @@ public sealed record StepParamValue
     public static StepParamValue InvalidNumber(string raw) => new(null, raw, isNumber: true, isInvalidNumber: true);
 }
 
-/// <summary>源、载与时间步骤的参数定义、校验与摘要格式化。</summary>
+/// <summary>源与载模块参数定义、时长/延时单位换算与摘要格式化。</summary>
 public static class StepParameters
 {
     public const string VoltageKey = "voltage";
@@ -44,8 +44,6 @@ public static class StepParameters
     public const string VoltageMaxKey = "voltageMax";
     public const string CurrentMinKey = "currentMin";
     public const string CurrentMaxKey = "currentMax";
-    public const string DurationKey = "duration";
-    public const string DurationUnitKey = "unit";
 
     public static IReadOnlyList<StepParamChoice> LoadChoices { get; } =
     [
@@ -61,6 +59,12 @@ public static class StepParameters
         new("s", "秒", "s"),
         new("min", "分钟", "min"),
         new("h", "小时", "h")
+    ];
+
+    public static IReadOnlyList<StepParamChoice> DelayUnitChoices { get; } =
+    [
+        new("ms", "毫秒", "ms"),
+        new("s", "秒", "s")
     ];
 
     private static readonly StepParamSpec[] LimitSpecs =
@@ -85,64 +89,42 @@ public static class StepParameters
         .. LimitSpecs
     ];
 
-    private static readonly IReadOnlyList<StepParamSpec> WaitSpecs =
-    [
-        new(DurationKey, "时长", StepParamKind.Number),
-        new(DurationUnitKey, "单位", StepParamKind.Choice, Choices: DurationUnitChoices)
-    ];
-
-    /// <summary>返回指定步骤允许的参数定义，闭合步骤无参数。</summary>
+    /// <summary>返回指定硬件模块步骤允许的参数定义，闭合步骤与延时步骤无模块参数。</summary>
     public static IReadOnlyList<StepParamSpec> Of(string functionCode, bool isEnd) => isEnd ? []
         : functionCode == FlowFunctions.Power.Code ? PowerSpecs
         : functionCode == FlowFunctions.Load.Code ? LoadSpecs
-        : functionCode == FlowFunctions.Wait.Code ? WaitSpecs
         : [];
 
-    /// <summary>解析参数当前显示的单位，拉载设定值与时长随选项变化。</summary>
-    public static string UnitOf(string functionCode, StepParamSpec spec, string? modeCode)
-    {
-        if (spec.Key == LoadValueKey && functionCode == FlowFunctions.Load.Code)
-            return LoadChoices.FirstOrDefault(choice => choice.Code == modeCode)?.ValueUnit ?? "";
-        if (spec.Key == DurationKey && functionCode == FlowFunctions.Wait.Code)
-            return DurationUnitChoices.FirstOrDefault(choice => choice.Code == modeCode)?.ValueUnit ?? "";
-        return spec.Unit;
-    }
+    /// <summary>解析参数当前显示的单位，拉载设定值随模式变化。</summary>
+    public static string UnitOf(string functionCode, StepParamSpec spec, string? modeCode) =>
+        spec.Key == LoadValueKey && functionCode == FlowFunctions.Load.Code
+            ? LoadChoices.FirstOrDefault(choice => choice.Code == modeCode)?.ValueUnit ?? ""
+            : spec.Unit;
 
-    /// <summary>判断时间单位码是否为 s / min / h。</summary>
+    /// <summary>判断配方阶段时间单位码是否为 s / min / h。</summary>
     public static bool IsValidDurationUnit(string? unit) => TryDurationMultiplier(unit, out _);
 
-    /// <summary>将时长数值与单位码换算为有限正秒数。</summary>
-    public static bool TryConvertDurationSeconds(StepParamValue? duration, string? unit, out double seconds)
-    {
-        seconds = 0;
-        if (duration is not { IsNumber: true, IsInvalidNumber: false, Number: { } raw }
-            || !double.IsFinite(raw) || raw <= 0)
-            return false;
-        if (!TryDurationMultiplier(unit, out var multiplier)) return false;
-        var result = raw * multiplier;
-        if (!double.IsFinite(result) || result <= 0) return false;
-        seconds = result;
-        return true;
-    }
+    /// <summary>判断流程延时单位码是否为 ms / s（兼容旧版 min / h）。</summary>
+    public static bool IsValidDelayUnit(string? unit) => TryDelayMultiplier(unit, out _);
 
-    /// <summary>解析时间步骤的秒数，缺省单位按秒计算。</summary>
-    public static bool TryGetDurationSeconds(IReadOnlyDictionary<string, StepParamValue> values, out double seconds)
-    {
-        seconds = 0;
-        if (!values.TryGetValue(DurationKey, out var duration)) return false;
-        var unit = "s";
-        if (values.TryGetValue(DurationUnitKey, out var unitValue))
-        {
-            if (unitValue.IsNumber || unitValue.Text is null) return false;
-            unit = unitValue.Text;
-        }
-        return TryConvertDurationSeconds(duration, unit, out seconds);
-    }
+    /// <summary>将配方时长数值与单位码换算为有限正秒数。</summary>
+    public static bool TryConvertDurationSeconds(StepParamValue? duration, string? unit, out double seconds) =>
+        TryConvertSeconds(duration, unit, TryDurationMultiplier, out seconds);
 
-    /// <summary>将秒数格式化为紧凑可读时长（如 30s、1m 30s、1h 30m）。</summary>
+    /// <summary>将流程延时数值与单位码（支持 ms/s 及旧版 min/h）换算为有限正秒数。</summary>
+    public static bool TryConvertDelaySeconds(StepParamValue? duration, string? unit, out double seconds) =>
+        TryConvertSeconds(duration, unit, TryDelayMultiplier, out seconds);
+
+    /// <summary>将秒数格式化为紧凑可读时长（如 500ms、30s、1m 30s、1h 30m）。</summary>
     public static string FormatDuration(double seconds)
     {
         if (!double.IsFinite(seconds) || seconds <= 0) return "0s";
+        if (seconds < 1)
+        {
+            var ms = Math.Round(seconds * 1000d, 3);
+            if (ms >= 1000) return "1s";
+            return ms > 0 ? $"{Fmt(ms)}ms" : $"{Fmt(seconds * 1000d)}ms";
+        }
         if (seconds < 60)
         {
             var rounded = Math.Round(seconds, 3);
@@ -193,21 +175,34 @@ public static class StepParameters
         if (function.Code == FlowFunctions.Load.Code && parameters.ContainsKey(LoadValueKey) && !parameters.ContainsKey(LoadModeKey))
             report("设置“设定值”前须先选择“模式”。", LoadModeKey);
 
-        if (function.Code == FlowFunctions.Wait.Code && TryValidNumber(parameters, DurationKey, allowZero: false, out _))
-        {
-            var unitValid = !parameters.TryGetValue(DurationUnitKey, out var unitVal)
-                || (!unitVal.IsNumber && TryDurationMultiplier(unitVal.Text, out _));
-            if (unitValid && !TryGetDurationSeconds(parameters, out _))
-                report("“时长”换算后超出可计算范围。", DurationKey);
-        }
-
         ValidateRange(parameters, VoltageMinKey, VoltageMaxKey, "电压下限", "电压上限", report);
         ValidateRange(parameters, CurrentMinKey, CurrentMaxKey, "电流下限", "电流上限", report);
+    }
+
+    private delegate bool UnitMultiplier(string? code, out double multiplier);
+
+    private static bool TryConvertSeconds(StepParamValue? duration, string? unit, UnitMultiplier lookup, out double seconds)
+    {
+        seconds = 0;
+        if (duration is not { IsNumber: true, IsInvalidNumber: false, Number: { } raw }
+            || !double.IsFinite(raw) || raw <= 0)
+            return false;
+        if (!lookup(unit, out var multiplier)) return false;
+        var result = raw * multiplier;
+        if (!double.IsFinite(result) || result <= 0) return false;
+        seconds = result;
+        return true;
     }
 
     private static bool TryDurationMultiplier(string? code, out double multiplier)
     {
         multiplier = code switch { "s" => 1d, "min" => 60d, "h" => 3600d, _ => 0d };
+        return multiplier > 0;
+    }
+
+    private static bool TryDelayMultiplier(string? code, out double multiplier)
+    {
+        multiplier = code switch { "ms" => 0.001d, "s" => 1d, "min" => 60d, "h" => 3600d, _ => 0d };
         return multiplier > 0;
     }
 
@@ -251,11 +246,6 @@ public static class StepParameters
         {
             if (TryValidNumber(values, VoltageKey, false, out var v)) parts.Add($"{Fmt(v)} V");
             if (TryValidNumber(values, CurrentLimitKey, false, out var c)) parts.Add($"{Fmt(c)} A");
-            return;
-        }
-        if (functionCode == FlowFunctions.Wait.Code)
-        {
-            if (TryGetDurationSeconds(values, out var sec)) parts.Add(FormatDuration(sec));
             return;
         }
         if (functionCode != FlowFunctions.Load.Code) return;

@@ -98,7 +98,8 @@ public sealed class StepTable : UserControl
     private void OnListPointerPressed(object? sender, PointerPressedEventArgs e)
     {
         if (!e.GetCurrentPoint(_list).Properties.IsLeftButtonPressed) return;
-        if ((e.Source as Visual)?.FindAncestorOfType<TextBox>(includeSelf: true) is not null) return;
+        if ((e.Source as Visual)?.FindAncestorOfType<TextBox>(includeSelf: true) is not null
+            || (e.Source as Visual)?.FindAncestorOfType<ComboBox>(includeSelf: true) is not null) return;
         if ((e.Source as Visual)?.FindAncestorOfType<ListBoxItem>(includeSelf: true) is not { DataContext: StepRow row } item) return;
 
         if (e.KeyModifiers.HasFlag(KeyModifiers.Shift))
@@ -228,7 +229,8 @@ public sealed class StepTable : UserControl
 
     private void OnListKeyDown(object? sender, KeyEventArgs e)
     {
-        if (_editor is null || (e.Source as Visual)?.FindAncestorOfType<TextBox>(includeSelf: true) is not null) return;
+        if (_editor is null || (e.Source as Visual)?.FindAncestorOfType<TextBox>(includeSelf: true) is not null
+            || (e.Source as Visual)?.FindAncestorOfType<ComboBox>(includeSelf: true) is not null) return;
         var offset = e.Key switch { Key.Up => -1, Key.Down => 1, _ => 0 };
         if (e.Key == Key.Delete && e.KeyModifiers == KeyModifiers.None) _editor.Delete();
         else if (offset != 0 && e.KeyModifiers == KeyModifiers.Alt) _editor.Move(offset);

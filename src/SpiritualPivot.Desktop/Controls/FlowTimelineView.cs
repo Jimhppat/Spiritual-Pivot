@@ -15,6 +15,7 @@ public sealed class FlowTimelineView : Control
 
     private const double LabelWidth = 84;
     private const double RulerHeight = 24;
+    private const double GroupRowHeight = 26;
     private const double StageRowHeight = 28;
     private const double RailRowHeight = 26;
     private const double RowGap = 4;
@@ -41,7 +42,8 @@ public sealed class FlowTimelineView : Control
     protected override Size MeasureOverride(Size availableSize)
     {
         if (Timeline is not { HasContent: true } timeline) return default;
-        var rowsHeight = (StageRowHeight + RowGap) + timeline.Rails.Count * (RailRowHeight + RowGap);
+        var groupsHeight = timeline.Groups.Count > 0 ? GroupRowHeight + RowGap : 0;
+        var rowsHeight = groupsHeight + (StageRowHeight + RowGap) + timeline.Rails.Count * (RailRowHeight + RowGap);
         var height = OuterPad * 2 + RulerHeight + rowsHeight;
         var width = double.IsInfinity(availableSize.Width) ? 640 : availableSize.Width;
         return new Size(width, height);
@@ -66,6 +68,11 @@ public sealed class FlowTimelineView : Control
         DrawRuler(context, plotLeft, plotRight, totalHeight, span);
 
         var y = OuterPad + RulerHeight;
+        if (timeline.Groups.Count > 0)
+        {
+            DrawGroupsRow(context, timeline.Groups, y, plotLeft, plotWidth, span);
+            y += GroupRowHeight + RowGap;
+        }
         DrawStagesRow(context, timeline.Stages, y, plotLeft, plotWidth, span);
         y += StageRowHeight + RowGap;
 
@@ -103,6 +110,43 @@ public sealed class FlowTimelineView : Control
         }
     }
 
+    private static void DrawGroupsRow(
+        DrawingContext context,
+        IReadOnlyList<RecipeTimelineGroup> groups,
+        double y,
+        double plotLeft,
+        double plotWidth,
+        double span)
+    {
+        DrawRowLabel(context, "时序组", y, GroupRowHeight, plotLeft + plotWidth + OuterPad - 1);
+        var top = y + 3;
+        var height = GroupRowHeight - 6;
+        for (var i = 0; i < groups.Count; i++)
+        {
+            var group = groups[i];
+            var x1 = MapX(group.StartSeconds, span, plotLeft, plotWidth);
+            var x2 = MapX(group.EndSeconds, span, plotLeft, plotWidth);
+            var width = x2 - x1;
+            if (span > 0 && group.DurationSeconds > 0 && width >= 2)
+            {
+                var dark = i % 2 == 0;
+                var fill = dark ? BrutalTheme.Ink : BrutalTheme.Deck;
+                var fg = dark ? BrutalTheme.Acid : BrutalTheme.Ink;
+                context.DrawRectangle(fill, InkBorder, new Rect(x1, top, width, height));
+                if (group.IsClipped)
+                    context.DrawRectangle(fg, null, new Rect(Math.Max(x1, x2 - 3), top, 3, height));
+                DrawCenteredFit(context, x1, top, width, height, fg,
+                    $"#{group.Index} {group.GroupName} · {StepParameters.FormatDuration(group.DurationSeconds)}",
+                    $"#{group.Index} {group.GroupName}",
+                    $"#{group.Index}");
+            }
+            else
+            {
+                context.DrawRectangle(BrutalTheme.Ink, null, new Rect(Math.Min(x1, plotLeft + plotWidth - 3), top, 3, height));
+            }
+        }
+    }
+
     private static void DrawStagesRow(
         DrawingContext context,
         IReadOnlyList<RecipeTimelineStage> stages,
@@ -126,7 +170,7 @@ public sealed class FlowTimelineView : Control
                 context.DrawRectangle(fill, ThinInk, new Rect(x1, top, width, height));
                 if (stage.IsClipped)
                     context.DrawRectangle(BrutalTheme.Ink, null, new Rect(Math.Max(x1, x2 - 3), top, 3, height));
-                DrawCenteredFit(context, x1, top, width, height,
+                DrawCenteredFit(context, x1, top, width, height, BrutalTheme.Ink,
                     $"#{stage.Index} {stage.PackName} · {StepParameters.FormatDuration(stage.DurationSeconds)}",
                     $"#{stage.Index} {stage.PackName}",
                     $"#{stage.Index}");
@@ -162,7 +206,7 @@ public sealed class FlowTimelineView : Control
                 if (stage.IsClipped)
                     context.DrawRectangle(BrutalTheme.Ink, null, new Rect(Math.Max(x1, x2 - 3), top, 3, height));
                 if (stage.RailSummaries.TryGetValue(rail.FunctionCode, out var summary) && width >= 36)
-                    DrawCenteredFit(context, x1, top, width, height, summary);
+                    DrawCenteredFit(context, x1, top, width, height, BrutalTheme.Ink, summary);
             }
             else
             {
@@ -171,11 +215,18 @@ public sealed class FlowTimelineView : Control
         }
     }
 
-    private static void DrawCenteredFit(DrawingContext context, double x, double top, double width, double height, params string[] candidates)
+    private static void DrawCenteredFit(
+        DrawingContext context,
+        double x,
+        double top,
+        double width,
+        double height,
+        IBrush foreground,
+        params string[] candidates)
     {
         foreach (var candidate in candidates)
         {
-            var text = MakeText(candidate, MonoFace, 10, BrutalTheme.Ink);
+            var text = MakeText(candidate, MonoFace, 10, foreground);
             if (text.Width + 8 > width) continue;
             context.DrawText(text, new Point(x + (width - text.Width) * 0.5, top + (height - text.Height) * 0.5));
             return;

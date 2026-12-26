@@ -39,6 +39,9 @@ public sealed class FlowEditorViewModel : EditNode
     public string Message { get; private set; } = "";
     public IReadOnlyList<ItemEdit> Marked { get; private set; } = [];
     public bool HasMarked => Marked.Count > 0;
+    public bool HasHold => Plan.AllSteps().Any(step => step.IsHold);
+    public bool CanGroup => HasMarked && !FlowPlanOps.ContainsHold(Marked);
+    public bool CanCopy => HasMarked && !FlowPlanOps.ContainsHold(Marked);
     public bool CanUngroup => Marked is [LoopEdit];
     public bool CanMoveUp => HasMarked && FlowPlanOps.IndexOf(Marked[0]) > 0;
     public bool CanMoveDown => HasMarked && FlowPlanOps.IndexOf(Marked[^1]) < Marked[^1].Parent.Items.Count - 1;
@@ -77,14 +80,20 @@ public sealed class FlowEditorViewModel : EditNode
 
     public FlowSlot ActiveInsertSlot() => FlowPlanOps.ResolveInsertSlot(Plan, Marked);
 
-    public bool CanInsertAt(FlowFunction function, bool isEnd, FlowSlot slot) =>
-        slot.Index >= 0 && slot.Index <= slot.Container.Items.Count &&
-        FlowFunctions.CanInsert(function, isEnd, FlowPlanOps.RunningAt(slot, _moments, _analysis.Remaining));
+    public bool CanInsertAt(FlowFunction function, bool isEnd, FlowSlot slot)
+    {
+        if (slot.Index < 0 || slot.Index > slot.Container.Items.Count) return false;
+        if (FlowFunctions.IsHold(function.Code))
+            return !isEnd && ReferenceEquals(slot.Container, Plan) && !HasHold;
+        return FlowFunctions.CanInsert(function, isEnd, FlowPlanOps.RunningAt(slot, _moments, _analysis.Remaining));
+    }
 
     public void InsertAt(FlowFunction function, bool isEnd, FlowSlot slot)
     {
         if (slot.Index < 0 || slot.Index > slot.Container.Items.Count) return;
-        var step = new StepEdit(Guid.CreateVersion7(), function.Code, isEnd);
+        if (FlowFunctions.IsHold(function.Code) && !CanInsertAt(function, isEnd, slot)) return;
+        var delay = FlowFunctions.IsTiming(function.Code) && !isEnd ? StepDelay.Default : null;
+        var step = new StepEdit(Plan, Guid.CreateVersion7(), function.Code, isEnd, delay);
         Apply([step], () => PlanEdit.Insert(slot.Container, slot.Index, step));
     }
 
@@ -105,7 +114,7 @@ public sealed class FlowEditorViewModel : EditNode
 
     public void Group()
     {
-        if (!HasMarked) return;
+        if (!CanGroup) return;
         var (items, parent, index, loop) = (Marked, Marked[0].Parent, FlowPlanOps.IndexOf(Marked[0]), new LoopEdit(Plan, "2"));
         Apply([loop], () => { PlanEdit.Take(items); PlanEdit.Insert(loop, 0, items); PlanEdit.Insert(parent, index, loop); });
     }
@@ -119,7 +128,7 @@ public sealed class FlowEditorViewModel : EditNode
 
     public void Copy()
     {
-        if (!HasMarked || Marked is not [.., var last]) return;
+        if (!CanCopy || Marked is not [.., var last]) return;
         ItemEdit[] copies = [.. Marked.Select(item => item.Clone())];
         Apply(copies, () => PlanEdit.Insert(last.Parent, FlowPlanOps.IndexOf(last) + 1, copies));
     }
@@ -142,7 +151,7 @@ public sealed class FlowEditorViewModel : EditNode
     {
         if (!CanFillPairs) return;
         var steps = _analysis.Unfinished.Reverse().Select(item => (StepEdit)_items[item]).ToArray();
-        StepEdit[] ends = [.. steps.Select(step => new StepEdit(Guid.CreateVersion7(), step.FunctionCode, isEnd: true))];
+        StepEdit[] ends = [.. steps.Select(step => new StepEdit(Plan, Guid.CreateVersion7(), step.FunctionCode, isEnd: true))];
         Apply([ends[^1]], () => { foreach (var (step, end) in steps.Zip(ends)) PlanEdit.Insert(step.Parent, step.Parent.Items.Count, end); });
     }
 
@@ -212,15 +221,15 @@ public sealed class FlowEditorViewModel : EditNode
 
         foreach (var row in Rows) row.SetSelection(Marked.Contains(row.Item), row.Item == partner);
         ShowInsertable();
-        Notify(nameof(Marked), nameof(SelectedRow), nameof(HasMarked), nameof(CanUngroup), nameof(CanMoveUp), nameof(CanMoveDown));
+        Notify(nameof(Marked), nameof(SelectedRow), nameof(HasMarked), nameof(HasHold), nameof(CanGroup), nameof(CanCopy), nameof(CanUngroup), nameof(CanMoveUp), nameof(CanMoveDown));
     }
 
     private void ShowInsertable()
     {
-        var running = FlowPlanOps.RunningAt(ActiveInsertSlot(), _moments, _analysis.Remaining);
+        var slot = ActiveInsertSlot();
         foreach (var block in Blocks)
-            block.SetInsertable(FlowFunctions.CanInsert(block.Function, false, running),
-                block.IsPair && FlowFunctions.CanInsert(block.Function, true, running));
+            block.SetInsertable(CanInsertAt(block.Function, false, slot),
+                block.IsPair && CanInsertAt(block.Function, true, slot));
     }
 
     private void MarkDirty() { IsDirty = true; Notify(nameof(IsDirty)); ShowMessage(""); }

@@ -315,164 +315,176 @@
         </Border>
       </Grid>
 
-      <!-- 时序编辑器：多阶段循环排程、外部总时长与流程步骤时长配置 -->
+      <!-- 时序编辑器：串行时序组 + 组内多阶段循环排程与总时长配置 -->
       <Grid RowDefinitions="Auto,*" IsVisible="{Binding IsScheduleTab}">
         <Border Background="{StaticResource DeckBrush}" BorderBrush="{StaticResource InkBrush}" BorderThickness="0,0,0,2" Padding="16,10">
           <WrapPanel ItemSpacing="10" LineSpacing="8">
-            <Button Classes="projectAction accent" Content="添加阶段" Click="OnAddStageClick" />
-            <Button Classes="projectAction" Content="设为循环" IsEnabled="{Binding HasMarkedSchedule}" Click="OnGroupScheduleClick"
-                    ToolTip.Tip="按住 Shift 可选中相邻的几项" />
-            <Button Classes="projectAction" Content="取消循环" IsEnabled="{Binding CanUngroupSchedule}" Click="OnUngroupScheduleClick" />
-            <Button Classes="projectAction" Content="复制" IsEnabled="{Binding HasMarkedSchedule}" Click="OnDuplicateScheduleClick" />
-            <Button Classes="projectAction" Content="上移" IsEnabled="{Binding CanMoveScheduleUp}" Click="OnMoveScheduleUpClick" />
-            <Button Classes="projectAction" Content="下移" IsEnabled="{Binding CanMoveScheduleDown}" Click="OnMoveScheduleDownClick" />
-            <Button Classes="projectAction" Content="删除" IsEnabled="{Binding HasMarkedSchedule}" Click="OnDeleteScheduleClick" />
-            <Rectangle Width="2" Height="20" Fill="{StaticResource InkBrush}" VerticalAlignment="Center" />
-            <TextBlock Classes="field" Text="总时长" />
+            <TextBlock Classes="field" Text="配方总时长" />
             <TextBox Width="92" Height="36" Classes="number" Classes.invalid="{Binding HasTotalDurationError}"
                      VerticalContentAlignment="Center" Text="{Binding TotalDurationText, Mode=TwoWay}"
-                     AutomationProperties.Name="总测试时长" />
+                     AutomationProperties.Name="配方总时长" />
             <ComboBox Width="86" Height="36" Classes="paramChoice" ItemsSource="{Binding TotalDurationUnitLabels}"
-                      SelectedIndex="{Binding TotalDurationUnitIndex, Mode=TwoWay}" AutomationProperties.Name="总测试时长单位" />
+                      SelectedIndex="{Binding TotalDurationUnitIndex, Mode=TwoWay}" AutomationProperties.Name="配方总时长单位" />
             <TextBlock Classes="field" Text="{Binding TotalDurationError}" IsVisible="{Binding HasTotalDurationError}"
                        Foreground="{StaticResource LinkBadBrush}" />
           </WrapPanel>
         </Border>
-        <Grid Grid.Row="1" ColumnDefinitions="*,Auto">
-          <Panel Background="{StaticResource WorkspaceBrush}">
-            <TextBlock Text="暂无时序阶段" FontSize="18" FontWeight="ExtraBold"
-                       HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding !HasStages}" />
-            <ScrollViewer HorizontalScrollBarVisibility="Disabled" IsVisible="{Binding HasStages}">
-              <ItemsControl Margin="20,16" ItemsSource="{Binding ScheduleRows}" AutomationProperties.Name="时序阶段列表">
-                <ItemsControl.ItemsPanel>
-                  <ItemsPanelTemplate><StackPanel Spacing="10" MaxWidth="980" HorizontalAlignment="Left" /></ItemsPanelTemplate>
-                </ItemsControl.ItemsPanel>
-                <ItemsControl.DataTemplates>
-                  <DataTemplate DataType="vm:TimingLoopEdit">
-                    <Grid ColumnDefinitions="Auto,*">
-                      <ItemsControl ItemsSource="{Binding DepthRails}">
-                        <ItemsControl.ItemsPanel>
-                          <ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate>
-                        </ItemsControl.ItemsPanel>
-                        <ItemsControl.ItemTemplate>
-                          <DataTemplate x:DataType="x:Int32">
-                            <Rectangle Width="3" Fill="{StaticResource InkBrush}" Margin="10,0,12,0" VerticalAlignment="Stretch" />
-                          </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                      </ItemsControl>
-                      <Border Grid.Column="1" Classes="loopCard" Classes.selected="{Binding IsSelected}" MinWidth="460"
-                              PointerPressed="OnScheduleCardPressed">
-                        <Grid ColumnDefinitions="Auto,*">
-                          <Border Width="6" Background="{StaticResource AcidBrush}" BorderBrush="{StaticResource InkBrush}" BorderThickness="0,0,2,0" />
-                          <StackPanel Grid.Column="1" Margin="10,6" Spacing="4">
-                            <StackPanel Orientation="Horizontal" Spacing="8">
-                              <mi:MaterialIcon Kind="Repeat" Width="16" Height="16" VerticalAlignment="Center" />
-                              <TextBlock Classes="field" Text="循环" />
-                              <TextBox Width="60" Classes="number" Classes.invalid="{Binding IsCountInvalid}"
-                                       Text="{Binding CountText, Mode=TwoWay}" AutomationProperties.Name="循环次数" />
-                              <TextBlock Classes="field" Text="次" />
-                              <TextBlock Classes="field" Margin="8,0,0,0" Text="{Binding Error}" IsVisible="{Binding HasError}"
-                                         Foreground="{StaticResource LinkBadBrush}" />
-                            </StackPanel>
-                          </StackPanel>
-                        </Grid>
-                      </Border>
-                    </Grid>
-                  </DataTemplate>
-                  <DataTemplate DataType="vm:TimingStageEdit">
-                    <Grid ColumnDefinitions="Auto,*">
-                      <ItemsControl ItemsSource="{Binding DepthRails}">
-                        <ItemsControl.ItemsPanel>
-                          <ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate>
-                        </ItemsControl.ItemsPanel>
-                        <ItemsControl.ItemTemplate>
-                          <DataTemplate x:DataType="x:Int32">
-                            <Rectangle Width="3" Fill="{StaticResource InkBrush}" Margin="10,0,12,0" VerticalAlignment="Stretch" />
-                          </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                      </ItemsControl>
-                      <Border Grid.Column="1" Classes="selectableCard" Classes.selected="{Binding IsSelected}" Width="880"
-                              PointerPressed="OnScheduleCardPressed">
-                        <StackPanel Spacing="6">
-                          <Grid ColumnDefinitions="42,46,172,38,90,82,16,56,22,*" ColumnSpacing="8">
-                            <Border Classes="categoryHeader" VerticalAlignment="Center">
-                              <TextBlock Text="{Binding StageBadge}" Foreground="{StaticResource SurfaceBrush}" FontFamily="Consolas" FontWeight="ExtraBold" />
-                            </Border>
-                            <TextBlock Grid.Column="1" Classes="field" Text="参数包" />
-                            <ComboBox Grid.Column="2" Classes="paramChoice" ItemsSource="{Binding PackNames}"
-                                      SelectedIndex="{Binding SelectedPackIndex, Mode=TwoWay}" AutomationProperties.Name="参数包" />
-                            <TextBlock Grid.Column="3" Classes="field" Text="时长" />
-                            <TextBox Grid.Column="4" Classes="number" Classes.invalid="{Binding HasError}"
-                                     Text="{Binding DurationText, Mode=TwoWay}" AutomationProperties.Name="运行时长" />
-                            <ComboBox Grid.Column="5" Classes="paramChoice" ItemsSource="{Binding UnitLabels}"
-                                      SelectedIndex="{Binding UnitIndex, Mode=TwoWay}" AutomationProperties.Name="时间单位" />
-                            <TextBlock Grid.Column="6" Classes="field" Text="×" HorizontalAlignment="Center" />
-                            <TextBox Grid.Column="7" Classes="number" Classes.invalid="{Binding IsRepeatInvalid}"
-                                     Text="{Binding RepeatText, Mode=TwoWay}" AutomationProperties.Name="单段循环次数" />
-                            <TextBlock Grid.Column="8" Classes="field" Text="次" />
-                            <TextBlock Grid.Column="9" Classes="field" FontFamily="Consolas" Text="{Binding Summary}" TextTrimming="CharacterEllipsis" />
-                          </Grid>
-                          <TextBlock Text="{Binding Error}" IsVisible="{Binding HasError}" FontWeight="Bold" TextWrapping="Wrap"
-                                     Foreground="{StaticResource LinkBadBrush}" />
-                        </StackPanel>
-                      </Border>
-                    </Grid>
-                  </DataTemplate>
-                </ItemsControl.DataTemplates>
-              </ItemsControl>
-            </ScrollViewer>
-          </Panel>
-          <Border Grid.Column="1" Width="360" IsVisible="{Binding HasStepTimingCards}" Background="{StaticResource DeckBrush}"
-                  BorderBrush="{StaticResource InkBrush}" BorderThickness="2.5,0,0,0">
+        <Grid Grid.Row="1" ColumnDefinitions="240,*">
+          <Border Background="{StaticResource DeckBrush}" BorderBrush="{StaticResource InkBrush}" BorderThickness="0,0,2.5,0">
             <Grid RowDefinitions="Auto,*">
-              <Border Padding="14,12,14,8">
-                <Border Classes="categoryHeader">
-                  <TextBlock Text="流程步骤时长" Foreground="{StaticResource SurfaceBrush}" FontWeight="ExtraBold" FontSize="13" />
-                </Border>
-              </Border>
-              <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
-                <ItemsControl Margin="14,4,14,14" ItemsSource="{Binding StepTimingCards}" AutomationProperties.Name="流程步骤时长配置">
-                  <ItemsControl.ItemsPanel>
-                    <ItemsPanelTemplate><StackPanel Spacing="12" /></ItemsPanelTemplate>
-                  </ItemsControl.ItemsPanel>
-                  <ItemsControl.ItemTemplate>
-                    <DataTemplate DataType="vm:StepParamCard">
-                      <Border Classes="paramCard">
-                        <StackPanel Spacing="10">
-                          <Border Classes="categoryHeader">
-                            <TextBlock Text="{Binding StepBadge}" Foreground="{StaticResource SurfaceBrush}" FontWeight="ExtraBold" FontSize="12" />
-                          </Border>
-                          <ItemsControl ItemsSource="{Binding Setpoints}">
-                            <ItemsControl.ItemsPanel>
-                              <ItemsPanelTemplate><StackPanel Spacing="8" /></ItemsPanelTemplate>
-                            </ItemsControl.ItemsPanel>
-                            <ItemsControl.ItemTemplate>
-                              <DataTemplate DataType="vm:StepParamEdit">
-                                <StackPanel Spacing="4">
-                                  <Grid ColumnDefinitions="56,*,30" ColumnSpacing="8">
-                                    <TextBlock Classes="field" Text="{Binding Label}" />
-                                    <TextBox Grid.Column="1" Classes="number" Classes.invalid="{Binding HasError}"
-                                             Text="{Binding ValueText, Mode=TwoWay}" IsVisible="{Binding IsNumber}"
-                                             AutomationProperties.Name="{Binding Label}" />
-                                    <ComboBox Grid.Column="1" Classes="paramChoice" ItemsSource="{Binding ChoiceLabels}"
-                                              SelectedIndex="{Binding ChoiceIndex, Mode=TwoWay}" IsVisible="{Binding IsChoice}"
-                                              AutomationProperties.Name="{Binding Label}" />
-                                    <TextBlock Grid.Column="2" Classes="field" Text="{Binding Unit}" IsVisible="{Binding HasUnit}" />
-                                  </Grid>
-                                  <TextBlock Text="{Binding Error}" IsVisible="{Binding HasError}" FontWeight="Bold" TextWrapping="Wrap"
-                                             Foreground="{StaticResource LinkBadBrush}" />
-                                </StackPanel>
-                              </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                          </ItemsControl>
-                        </StackPanel>
-                      </Border>
-                    </DataTemplate>
-                  </ItemsControl.ItemTemplate>
-                </ItemsControl>
-              </ScrollViewer>
+              <WrapPanel Margin="12,10" ItemSpacing="6" LineSpacing="6">
+                <Button Classes="projectAction accent" Content="新建" Click="OnAddGroupClick" />
+                <Button Classes="projectAction" Content="复制" IsEnabled="{Binding HasSelectedGroup}" Click="OnDuplicateGroupClick" />
+                <Button Classes="projectAction" Content="上移" IsEnabled="{Binding CanMoveGroupUp}" Click="OnMoveGroupUpClick" />
+                <Button Classes="projectAction" Content="下移" IsEnabled="{Binding CanMoveGroupDown}" Click="OnMoveGroupDownClick" />
+                <Button Classes="projectAction" Content="删除" IsEnabled="{Binding HasSelectedGroup}" Click="OnDeleteGroupClick" />
+              </WrapPanel>
+              <Panel Grid.Row="1">
+                <TextBlock Text="暂无时序组" FontWeight="ExtraBold" HorizontalAlignment="Center" VerticalAlignment="Center"
+                           IsVisible="{Binding !HasScheduleGroups}" />
+                <ScrollViewer HorizontalScrollBarVisibility="Disabled" IsVisible="{Binding HasScheduleGroups}">
+                  <ItemsControl Margin="12,0,12,12" ItemsSource="{Binding ScheduleGroups}" AutomationProperties.Name="时序组列表">
+                    <ItemsControl.ItemsPanel>
+                      <ItemsPanelTemplate><StackPanel Spacing="8" /></ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate DataType="vm:ScheduleGroupItem">
+                        <Border Classes="selectableCard" Classes.selected="{Binding IsSelected}" PointerPressed="OnGroupCardPressed">
+                          <StackPanel Spacing="4">
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                              <TextBlock Text="{Binding Name}" FontWeight="ExtraBold" TextTrimming="CharacterEllipsis" />
+                              <Border Grid.Column="1" Background="{StaticResource InkBrush}" Padding="6,1" IsVisible="{Binding HasDurationBadge}">
+                                <TextBlock Text="{Binding DurationBadge}" Foreground="{StaticResource SurfaceBrush}" FontFamily="Consolas" FontSize="11" FontWeight="Bold" />
+                              </Border>
+                            </Grid>
+                            <TextBlock Text="{Binding Error}" IsVisible="{Binding HasError}" FontSize="11" FontWeight="Bold"
+                                       TextWrapping="Wrap" Foreground="{StaticResource LinkBadBrush}" />
+                          </StackPanel>
+                        </Border>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </ScrollViewer>
+              </Panel>
             </Grid>
           </Border>
+          <Grid Grid.Column="1" RowDefinitions="Auto,Auto,*">
+            <Border IsVisible="{Binding HasSelectedGroup}" Background="{StaticResource SurfaceBrush}"
+                    BorderBrush="{StaticResource InkBrush}" BorderThickness="0,0,0,2" Padding="16,10">
+              <WrapPanel ItemSpacing="10" LineSpacing="8">
+                <TextBlock Classes="field" Text="组名称" />
+                <TextBox Width="180" Height="36" VerticalContentAlignment="Center" Text="{Binding SelectedGroup.Name, Mode=TwoWay}"
+                         AutomationProperties.Name="时序组名称" />
+                <Rectangle Width="2" Height="20" Fill="{StaticResource InkBrush}" VerticalAlignment="Center" />
+                <TextBlock Classes="field" Text="组总时长" />
+                <TextBox Width="92" Height="36" Classes="number" Classes.invalid="{Binding SelectedGroup.HasTotalDurationError}"
+                         VerticalContentAlignment="Center" Text="{Binding SelectedGroup.TotalDurationText, Mode=TwoWay}"
+                         AutomationProperties.Name="时序组总时长" />
+                <ComboBox Width="86" Height="36" Classes="paramChoice" ItemsSource="{Binding SelectedGroup.DurationUnitLabels}"
+                          SelectedIndex="{Binding SelectedGroup.TotalDurationUnitIndex, Mode=TwoWay}" AutomationProperties.Name="时序组总时长单位" />
+                <TextBlock Classes="field" Text="{Binding SelectedGroup.Error}" IsVisible="{Binding SelectedGroup.HasError}"
+                           Foreground="{StaticResource LinkBadBrush}" />
+                <TextBlock Classes="field" Text="{Binding SelectedGroup.TotalDurationError}" IsVisible="{Binding SelectedGroup.HasTotalDurationError}"
+                           Foreground="{StaticResource LinkBadBrush}" />
+              </WrapPanel>
+            </Border>
+            <Border Grid.Row="1" IsVisible="{Binding HasSelectedGroup}" Background="{StaticResource DeckBrush}"
+                    BorderBrush="{StaticResource InkBrush}" BorderThickness="0,0,0,2" Padding="16,10">
+              <WrapPanel ItemSpacing="10" LineSpacing="8">
+                <Button Classes="projectAction accent" Content="添加阶段" Click="OnAddStageClick" />
+                <Button Classes="projectAction" Content="设为循环" IsEnabled="{Binding HasMarkedSchedule}" Click="OnGroupScheduleClick"
+                        ToolTip.Tip="按住 Shift 可选中相邻的几项" />
+                <Button Classes="projectAction" Content="取消循环" IsEnabled="{Binding CanUngroupSchedule}" Click="OnUngroupScheduleClick" />
+                <Button Classes="projectAction" Content="复制" IsEnabled="{Binding HasMarkedSchedule}" Click="OnDuplicateScheduleClick" />
+                <Button Classes="projectAction" Content="上移" IsEnabled="{Binding CanMoveScheduleUp}" Click="OnMoveScheduleUpClick" />
+                <Button Classes="projectAction" Content="下移" IsEnabled="{Binding CanMoveScheduleDown}" Click="OnMoveScheduleDownClick" />
+                <Button Classes="projectAction" Content="删除" IsEnabled="{Binding HasMarkedSchedule}" Click="OnDeleteScheduleClick" />
+              </WrapPanel>
+            </Border>
+            <Panel Grid.Row="2" Background="{StaticResource WorkspaceBrush}">
+              <TextBlock Text="{Binding EmptyScheduleMessage}" FontSize="18" FontWeight="ExtraBold"
+                         HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding !HasStages}" />
+              <ScrollViewer HorizontalScrollBarVisibility="Disabled" IsVisible="{Binding HasStages}">
+                <ItemsControl Margin="20,16" ItemsSource="{Binding ScheduleRows}" AutomationProperties.Name="时序阶段列表">
+                  <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate><StackPanel Spacing="10" MaxWidth="980" HorizontalAlignment="Left" /></ItemsPanelTemplate>
+                  </ItemsControl.ItemsPanel>
+                  <ItemsControl.DataTemplates>
+                    <DataTemplate DataType="vm:TimingLoopEdit">
+                      <Grid ColumnDefinitions="Auto,*">
+                        <ItemsControl ItemsSource="{Binding DepthRails}">
+                          <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate>
+                          </ItemsControl.ItemsPanel>
+                          <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="x:Int32">
+                              <Rectangle Width="3" Fill="{StaticResource InkBrush}" Margin="10,0,12,0" VerticalAlignment="Stretch" />
+                            </DataTemplate>
+                          </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <Border Grid.Column="1" Classes="loopCard" Classes.selected="{Binding IsSelected}" MinWidth="460"
+                                PointerPressed="OnScheduleCardPressed">
+                          <Grid ColumnDefinitions="Auto,*">
+                            <Border Width="6" Background="{StaticResource AcidBrush}" BorderBrush="{StaticResource InkBrush}" BorderThickness="0,0,2,0" />
+                            <StackPanel Grid.Column="1" Margin="10,6" Spacing="4">
+                              <StackPanel Orientation="Horizontal" Spacing="8">
+                                <mi:MaterialIcon Kind="Repeat" Width="16" Height="16" VerticalAlignment="Center" />
+                                <TextBlock Classes="field" Text="循环" />
+                                <TextBox Width="60" Classes="number" Classes.invalid="{Binding IsCountInvalid}"
+                                         Text="{Binding CountText, Mode=TwoWay}" AutomationProperties.Name="循环次数" />
+                                <TextBlock Classes="field" Text="次" />
+                                <TextBlock Classes="field" Margin="8,0,0,0" Text="{Binding Error}" IsVisible="{Binding HasError}"
+                                           Foreground="{StaticResource LinkBadBrush}" />
+                              </StackPanel>
+                            </StackPanel>
+                          </Grid>
+                        </Border>
+                      </Grid>
+                    </DataTemplate>
+                    <DataTemplate DataType="vm:TimingStageEdit">
+                      <Grid ColumnDefinitions="Auto,*">
+                        <ItemsControl ItemsSource="{Binding DepthRails}">
+                          <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate>
+                          </ItemsControl.ItemsPanel>
+                          <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="x:Int32">
+                              <Rectangle Width="3" Fill="{StaticResource InkBrush}" Margin="10,0,12,0" VerticalAlignment="Stretch" />
+                            </DataTemplate>
+                          </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <Border Grid.Column="1" Classes="selectableCard" Classes.selected="{Binding IsSelected}" Width="880"
+                                PointerPressed="OnScheduleCardPressed">
+                          <StackPanel Spacing="6">
+                            <Grid ColumnDefinitions="42,46,172,38,90,82,16,56,22,*" ColumnSpacing="8">
+                              <Border Classes="categoryHeader" VerticalAlignment="Center">
+                                <TextBlock Text="{Binding StageBadge}" Foreground="{StaticResource SurfaceBrush}" FontFamily="Consolas" FontWeight="ExtraBold" />
+                              </Border>
+                              <TextBlock Grid.Column="1" Classes="field" Text="参数包" />
+                              <ComboBox Grid.Column="2" Classes="paramChoice" ItemsSource="{Binding PackNames}"
+                                        SelectedIndex="{Binding SelectedPackIndex, Mode=TwoWay}" AutomationProperties.Name="参数包" />
+                              <TextBlock Grid.Column="3" Classes="field" Text="时长" />
+                              <TextBox Grid.Column="4" Classes="number" Classes.invalid="{Binding HasError}"
+                                       Text="{Binding DurationText, Mode=TwoWay}" AutomationProperties.Name="运行时长" />
+                              <ComboBox Grid.Column="5" Classes="paramChoice" ItemsSource="{Binding UnitLabels}"
+                                        SelectedIndex="{Binding UnitIndex, Mode=TwoWay}" AutomationProperties.Name="时间单位" />
+                              <TextBlock Grid.Column="6" Classes="field" Text="×" HorizontalAlignment="Center" />
+                              <TextBox Grid.Column="7" Classes="number" Classes.invalid="{Binding IsRepeatInvalid}"
+                                       Text="{Binding RepeatText, Mode=TwoWay}" AutomationProperties.Name="单段循环次数" />
+                              <TextBlock Grid.Column="8" Classes="field" Text="次" />
+                              <TextBlock Grid.Column="9" Classes="field" FontFamily="Consolas" Text="{Binding Summary}" TextTrimming="CharacterEllipsis" />
+                            </Grid>
+                            <TextBlock Text="{Binding Error}" IsVisible="{Binding HasError}" FontWeight="Bold" TextWrapping="Wrap"
+                                       Foreground="{StaticResource LinkBadBrush}" />
+                          </StackPanel>
+                        </Border>
+                      </Grid>
+                    </DataTemplate>
+                  </ItemsControl.DataTemplates>
+                </ItemsControl>
+              </ScrollViewer>
+            </Panel>
+          </Grid>
         </Grid>
       </Grid>
     </Panel>

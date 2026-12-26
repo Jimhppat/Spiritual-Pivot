@@ -114,6 +114,11 @@
       <Setter Property="BorderBrush" Value="{StaticResource LinkBadBrush}" />
       <Setter Property="Background" Value="{StaticResource PowerOffLockedBrush}" />
     </Style>
+    <Style Selector="ComboBox.paramChoice">
+      <Setter Property="CornerRadius" Value="0" />
+      <Setter Property="BorderBrush" Value="{StaticResource InkBrush}" />
+      <Setter Property="BorderThickness" Value="2" />
+    </Style>
   </UserControl.Styles>
 
   <Grid RowDefinitions="Auto,*">
@@ -123,10 +128,10 @@
           <Button Classes="projectAction" Content="返回" Click="OnBackClick" />
           <Button Classes="projectAction accent" Content="保存" IsEnabled="{Binding IsDirty}" Click="OnSaveClick" />
           <Rectangle Width="2" Height="20" Fill="{StaticResource InkBrush}" VerticalAlignment="Center" />
-          <Button Classes="projectAction" Content="设为循环" IsEnabled="{Binding HasMarked}" Click="OnGroupClick"
+          <Button Classes="projectAction" Content="设为循环" IsEnabled="{Binding CanGroup}" Click="OnGroupClick"
                   ToolTip.Tip="按住 Shift 可选中相邻的几步" />
           <Button Classes="projectAction" Content="取消循环" IsEnabled="{Binding CanUngroup}" Click="OnUngroupClick" />
-          <Button Classes="projectAction" Content="复制" IsEnabled="{Binding HasMarked}" Click="OnCopyClick" />
+          <Button Classes="projectAction" Content="复制" IsEnabled="{Binding CanCopy}" Click="OnCopyClick" />
           <Button Classes="projectAction" Content="上移" IsEnabled="{Binding CanMoveUp}" Click="OnMoveUpClick" ToolTip.Tip="Alt + ↑" />
           <Button Classes="projectAction" Content="下移" IsEnabled="{Binding CanMoveDown}" Click="OnMoveDownClick" ToolTip.Tip="Alt + ↓" />
           <Button Classes="projectAction" Content="删除" IsEnabled="{Binding HasMarked}" Click="OnDeleteClick" />

@@ -43,13 +43,7 @@ public sealed class StepParamEdit : EditNode
     public string? ValueText
     {
         get => _valueText;
-        set
-        {
-            if (_valueText == value) return;
-            _valueText = value;
-            Notify(nameof(ValueText));
-            _onEdited(this);
-        }
+        set { if (_valueText == value) return; _valueText = value; Notify(nameof(ValueText)); _onEdited(this); }
     }
 
     /// <summary>切换内容时下拉框会短暂写入 -1，忽略。</summary>
@@ -87,13 +81,7 @@ public sealed class StepParamEdit : EditNode
         Notify(nameof(ChoiceIndex), nameof(ChoiceCode));
     }
 
-    internal void SetError(string error)
-    {
-        if (Error == error) return;
-        Error = error;
-        Notify(nameof(Error), nameof(HasError));
-    }
-
+    internal void SetError(string error) { if (Error == error) return; Error = error; Notify(nameof(Error), nameof(HasError)); }
     internal void NotifyUnitChanged() => Notify(nameof(Unit), nameof(HasUnit));
 }
 
@@ -104,7 +92,7 @@ public sealed record StepLimitEdits(
     StepParamEdit CurrentMin,
     StepParamEdit CurrentMax);
 
-/// <summary>测试配方中单个流程步骤的参数配置卡片。</summary>
+/// <summary>测试配方中单个硬件模块步骤的参数配置卡片。</summary>
 public sealed class StepParamCard(
     Guid stepId,
     string stepNumber,
@@ -138,15 +126,10 @@ public sealed class FlowPreviewRow(Guid? stepId, string number, int depth, bool 
     public bool IsLoop { get; } = isLoop;
     public string Summary { get; private set; } = summary;
 
-    internal void SetSummary(string text)
-    {
-        if (Summary == text) return;
-        Summary = text;
-        Notify(nameof(Summary));
-    }
+    internal void SetSummary(string text) { if (Summary == text) return; Summary = text; Notify(nameof(Summary)); }
 }
 
-/// <summary>构建模块/时间卡片、动态单位联动、只读流程预览与时序摘要。</summary>
+/// <summary>构建模块参数卡片、动态单位联动、只读流程预览与时序总时长摘要。</summary>
 internal static class FlowPreviewBuilder
 {
     public static IReadOnlyList<StepParamCard> BuildModuleCards(
@@ -156,17 +139,7 @@ internal static class FlowPreviewBuilder
         Action<StepParamCard, StepParamEdit> onEdited)
     {
         extraParams.Clear();
-        return [.. plan.ModuleParameterSteps().Select(step => BuildCard(step, paramStore, extraParams, onEdited))];
-    }
-
-    public static IReadOnlyList<StepParamCard> BuildTimingCards(
-        StepPlan plan,
-        Dictionary<Guid, Dictionary<string, StepParamValue>> timingStore,
-        Dictionary<Guid, Dictionary<string, StepParamValue>> extraTimings,
-        Action<StepParamCard, StepParamEdit> onEdited)
-    {
-        extraTimings.Clear();
-        return [.. plan.TimingSteps().Select(step => BuildCard(step, timingStore, extraTimings, onEdited))];
+        return [.. plan.ParameterSteps().Select(step => BuildCard(step, paramStore, extraParams, onEdited))];
     }
 
     private static StepParamCard BuildCard(
@@ -184,12 +157,9 @@ internal static class FlowPreviewBuilder
             if (extra.Count > 0) extraParams[step.StepId] = extra;
         }
 
-        var choiceKey = FlowFunctions.IsTiming(step.FunctionCode)
-            ? StepParameters.DurationUnitKey
-            : StepParameters.LoadModeKey;
         List<StepParamEdit> edits = [];
         StepParamCard? card = null;
-        string? GetMode() => edits.FirstOrDefault(item => item.Key == choiceKey)?.ChoiceCode;
+        string? GetMode() => edits.FirstOrDefault(item => item.Key == StepParameters.LoadModeKey)?.ChoiceCode;
         void Edited(StepParamEdit edit) => onEdited(card!, edit);
         foreach (var spec in specs)
             edits.Add(new StepParamEdit(step.FunctionCode, spec, stored?.GetValueOrDefault(spec.Key), GetMode, Edited));
@@ -199,34 +169,25 @@ internal static class FlowPreviewBuilder
 
     public static void SyncDynamicUnit(StepParamCard card, StepParamEdit edited)
     {
-        if (card.FunctionCode == FlowFunctions.Load.Code)
-            SyncChoiceAndValue(card, edited, StepParameters.LoadModeKey, StepParameters.LoadValueKey, "CC");
-        else if (FlowFunctions.IsTiming(card.FunctionCode))
-            SyncChoiceAndValue(card, edited, StepParameters.DurationUnitKey, StepParameters.DurationKey, "s");
-    }
-
-    private static void SyncChoiceAndValue(
-        StepParamCard card, StepParamEdit edited, string choiceKey, string valueKey, string defaultChoice)
-    {
-        if (edited.Key == valueKey && !string.IsNullOrWhiteSpace(edited.ValueText))
+        if (card.FunctionCode != FlowFunctions.Load.Code) return;
+        if (edited.Key == StepParameters.LoadValueKey && !string.IsNullOrWhiteSpace(edited.ValueText))
         {
-            var choice = card.Params.FirstOrDefault(param => param.Key == choiceKey);
-            if (choice is not null && choice.ChoiceCode is null)
+            var mode = card.Params.FirstOrDefault(param => param.Key == StepParameters.LoadModeKey);
+            if (mode is not null && mode.ChoiceCode is null)
             {
-                choice.SetChoiceCodeQuiet(defaultChoice);
+                mode.SetChoiceCodeQuiet("CC");
                 edited.NotifyUnitChanged();
             }
         }
-        else if (edited.Key == choiceKey)
+        else if (edited.Key == StepParameters.LoadModeKey)
         {
-            card.Params.FirstOrDefault(param => param.Key == valueKey)?.NotifyUnitChanged();
+            card.Params.FirstOrDefault(param => param.Key == StepParameters.LoadValueKey)?.NotifyUnitChanged();
         }
     }
 
     public static IReadOnlyList<FlowPreviewRow> BuildPreviewRows(
         StepPlan plan,
-        IReadOnlyDictionary<Guid, Dictionary<string, StepParamValue>> moduleStore,
-        IReadOnlyDictionary<Guid, Dictionary<string, StepParamValue>> timingStore)
+        IReadOnlyDictionary<Guid, Dictionary<string, StepParamValue>> moduleStore)
     {
         var rows = new List<FlowPreviewRow>();
         var number = 0;
@@ -247,7 +208,7 @@ internal static class FlowPreviewBuilder
                 var step = (PlanStep)item;
                 var display = FlowFunctions.Find(step.FunctionCode)?.TextOf(step.IsEnd) ?? step.FunctionCode;
                 rows.Add(new(step.StepId, $"{++number}", depth, isLoop: false,
-                    FormatStepLine(indent, display, step.FunctionCode, step.IsEnd, step.StepId, moduleStore, timingStore)));
+                    FormatStepLine(indent, display, step.FunctionCode, step.IsEnd, step.StepId, step.Delay, moduleStore)));
             }
         }
     }
@@ -258,11 +219,17 @@ internal static class FlowPreviewBuilder
         string functionCode,
         bool isEnd,
         Guid stepId,
-        IReadOnlyDictionary<Guid, Dictionary<string, StepParamValue>> moduleStore,
-        IReadOnlyDictionary<Guid, Dictionary<string, StepParamValue>> timingStore)
+        StepDelay? delay,
+        IReadOnlyDictionary<Guid, Dictionary<string, StepParamValue>> moduleStore)
     {
-        var store = FlowFunctions.IsTiming(functionCode) ? timingStore : moduleStore;
-        if (isEnd || !store.TryGetValue(stepId, out var values) || values.Count == 0) return $"{indent}{display}";
+        if (FlowFunctions.IsTiming(functionCode))
+        {
+            return delay is not null && StepParameters.TryConvertDelaySeconds(delay.Duration, delay.Unit, out var sec)
+                ? $"{indent}{display} · {StepParameters.FormatDuration(sec)}"
+                : $"{indent}{display}";
+        }
+        if (FlowFunctions.IsHold(functionCode)) return $"{indent}{display} · 按时序计时";
+        if (isEnd || !moduleStore.TryGetValue(stepId, out var values) || values.Count == 0) return $"{indent}{display}";
         var summary = StepParameters.FormatSummary(functionCode, isEnd: false, values);
         return summary.Length > 0 ? $"{indent}{display} · {summary}" : $"{indent}{display}";
     }
@@ -276,11 +243,12 @@ internal static class FlowPreviewBuilder
                 ? $"总时长：{StepParameters.FormatDuration(target)}（单轮 {(timeline.IsOverflow ? "溢出" : StepParameters.FormatDuration(timeline.CycleDurationSeconds))}）"
                 : $"总时长：{StepParameters.FormatDuration(timeline.TotalDurationSeconds)}";
         var parts = new List<string>(5) { totalText };
+        if (timeline.Groups.Count > 0) parts.Add($"{timeline.Groups.Count} 组");
         if (timeline.IsTruncated)
             parts.Add($"仅展开前 {StepParameters.FormatDuration(timeline.ExpandedDurationSeconds)}");
-        if (timeline.IsFlowStepOverflow) parts.Add("步骤时长溢出");
+        if (timeline.IsFlowStepOverflow) parts.Add("流程延时溢出");
         else if (timeline.FlowStepDurationSeconds > 0)
-            parts.Add($"单次步骤时长 {StepParameters.FormatDuration(timeline.FlowStepDurationSeconds)}");
+            parts.Add($"单次流程延时 {StepParameters.FormatDuration(timeline.FlowStepDurationSeconds)}");
         if (timeline.InvalidStageCount > 0) parts.Add($"{timeline.InvalidStageCount} 处待完善");
         return string.Join(" · ", parts);
     }

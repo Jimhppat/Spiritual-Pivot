@@ -4,11 +4,11 @@ using Xunit;
 
 namespace SpiritualPivot.Kernel.Tests.Steps;
 
-/// <summary>配方多阶段参数包时序、单段重复、嵌套循环与外部总时长回绕截断测试。</summary>
+/// <summary>配方串行时序组、单段重复、嵌套循环、组总时长与外部总时长回绕截断测试。</summary>
 public sealed class RecipeTimelineTests
 {
     [Fact]
-    public void MultiStageSchedule_ProjectsIntervalsRailSummaries_AndReusesPacks()
+    public void MultiStageSchedule_ProjectsIntervalsRailSummaries_AndFlowOwnedDelay()
     {
         PlanStep pOn = new("power"), lOn = new("load");
         var flow = new TestFlow(Guid.CreateVersion7(), "标准流程", new StepPlan([
@@ -25,35 +25,64 @@ public sealed class RecipeTimelineTests
             [lOn.StepId] = new Dictionary<string, StepParamValue> { ["mode"] = StepParamValue.FromText("CP"), ["value"] = StepParamValue.FromNumber(60) }
         });
 
-        RecipeScheduleItem[] stages =
-        [
+        var g1 = Group("时序组 1",
             new RecipeStage(pack1.Id, StepParamValue.FromNumber(10), "min"),
             new RecipeStage(pack2.Id, StepParamValue.FromNumber(20), "min"),
-            new RecipeStage(pack1.Id, StepParamValue.FromNumber(15), "min")
-        ];
+            new RecipeStage(pack1.Id, StepParamValue.FromNumber(15), "min"));
 
-        var timeline = RecipeTimeline.Build(flow, [pack1, pack2], stages);
+        var timeline = RecipeTimeline.Build(flow, [pack1, pack2], [g1]);
         Assert.Equal((2700d, 2700d, false, 0, true), (
             timeline.TotalDurationSeconds, timeline.CycleDurationSeconds,
             timeline.IsOverflow, timeline.InvalidStageCount, timeline.HasContent));
         Assert.Equal(["power", "load"], timeline.Rails.Select(r => r.FunctionCode));
+        var groupBar = Assert.Single(timeline.Groups);
+        Assert.Equal((1, "时序组 1", 0d, 2700d, false), (groupBar.Index, groupBar.GroupName, groupBar.StartSeconds, groupBar.EndSeconds, groupBar.IsClipped));
         Assert.Equal(
-            [(1, "参数1", 0d, 600d, true), (2, "参数2", 600d, 1800d, true), (3, "参数1", 1800d, 2700d, true)],
-            timeline.Stages.Select(s => (s.Index, s.PackName, s.StartSeconds, s.EndSeconds, s.IsValid)));
+            [(1, 1, "参数1", 0d, 600d, true), (1, 2, "参数2", 600d, 1800d, true), (1, 3, "参数1", 1800d, 2700d, true)],
+            timeline.Stages.Select(s => (s.GroupIndex, s.Index, s.PackName, s.StartSeconds, s.EndSeconds, s.IsValid)));
 
         Assert.Equal("12 V · 5 A", timeline.Stages[0].RailSummaries["power"]);
         Assert.Equal("恒流 2 A", timeline.Stages[0].RailSummaries["load"]);
         Assert.Equal("24 V · 8 A", timeline.Stages[1].RailSummaries["power"]);
         Assert.Equal("恒功率 60 W", timeline.Stages[1].RailSummaries["load"]);
 
-        PlanStep waitStep = new("wait");
+        // 流程固定延时由 TestFlow 的 wait 步骤直接计算（支持毫秒精度），不混入阶段时长。
+        var waitStep = new PlanStep("wait", delay: new(StepParamValue.FromNumber(500), "ms"));
         var timedFlow = new TestFlow(Guid.CreateVersion7(), "含延时流程", new StepPlan([pOn, waitStep, new PlanStep("power", true)]));
-        var timings = new Dictionary<Guid, IReadOnlyDictionary<string, StepParamValue>>
-        {
-            [waitStep.StepId] = new Dictionary<string, StepParamValue> { ["duration"] = StepParamValue.FromNumber(45), ["unit"] = StepParamValue.FromText("s") }
-        };
-        var withTimings = RecipeTimeline.Build(timedFlow, [pack1], stages[..1], timings);
-        Assert.Equal((600d, 45d, false), (withTimings.TotalDurationSeconds, withTimings.FlowStepDurationSeconds, withTimings.IsFlowStepOverflow));
+        var withFlowDelay = RecipeTimeline.Build(timedFlow, [pack1], [Group("组1", new RecipeStage(pack1.Id, StepParamValue.FromNumber(10), "min"))]);
+        Assert.Equal((600d, 0.5d, false), (withFlowDelay.TotalDurationSeconds, withFlowDelay.FlowStepDurationSeconds, withFlowDelay.IsFlowStepOverflow));
+    }
+
+    [Fact]
+    public void SequentialGroups_EnforceBarrier_PerGroupWrap_AndOuterRecipeWrapWithClipping()
+    {
+        var p1 = new RecipeParameterPack(Guid.CreateVersion7(), "低压");
+        var p2 = new RecipeParameterPack(Guid.CreateVersion7(), "高压");
+
+        // 组1（重复2次 × 10m = 20m）必须全部执行完，组2（15m，开启组总时长 40m -> 回绕 15+15+10 截断）才开始。
+        var g1 = new RecipeScheduleGroup(Guid.CreateVersion7(), "预热组",
+            [new RecipeStage(p1.Id, StepParamValue.FromNumber(10), "min", RepeatCount: 2)]);
+        var g2 = new RecipeScheduleGroup(Guid.CreateVersion7(), "高压老化组",
+            [new RecipeStage(p2.Id, StepParamValue.FromNumber(15), "min")],
+            TotalDuration: new(StepParamValue.FromNumber(40), "min"));
+
+        var seq = RecipeTimeline.Build(null, [p1, p2], [g1, g2]);
+        Assert.Equal((3600d, 3600d, false), (seq.CycleDurationSeconds, seq.TotalDurationSeconds, seq.IsTruncated));
+        Assert.Equal(
+            [(1, "预热组", 0d, 1200d, false), (2, "高压老化组", 1200d, 3600d, false)],
+            seq.Groups.Select(g => (g.Index, g.GroupName, g.StartSeconds, g.EndSeconds, g.IsClipped)));
+        Assert.Equal(
+            [(1, 0d, 600d, false), (1, 600d, 1200d, false), (2, 1200d, 2100d, false), (2, 2100d, 3000d, false), (2, 3000d, 3600d, true)],
+            seq.Stages.Select(s => (s.GroupIndex, s.StartSeconds, s.EndSeconds, s.IsClipped)));
+
+        // 外层配方总时长 90m（单大轮 = 60m -> 跑完组1+组2后回卷到组1 20m + 组2 10m，同时截断组2与末尾阶段）。
+        var outerWrap = RecipeTimeline.Build(null, [p1, p2], [g1, g2], totalDuration: new(StepParamValue.FromNumber(90), "min"));
+        Assert.Equal((3600d, 5400d, 5400d, false), (
+            outerWrap.CycleDurationSeconds, outerWrap.TargetDurationSeconds, outerWrap.TotalDurationSeconds, outerWrap.IsTruncated));
+        Assert.Equal(
+            [(1, 0d, 1200d, false), (2, 1200d, 3600d, false), (1, 3600d, 4800d, false), (2, 4800d, 5400d, true)],
+            outerWrap.Groups.Select(g => (g.Index, g.StartSeconds, g.EndSeconds, g.IsClipped)));
+        Assert.Equal((4800d, 5400d, true), (outerWrap.Stages[^1].StartSeconds, outerWrap.Stages[^1].EndSeconds, outerWrap.Stages[^1].IsClipped));
     }
 
     [Fact]
@@ -62,52 +91,35 @@ public sealed class RecipeTimelineTests
         var p1 = new RecipeParameterPack(Guid.CreateVersion7(), "参数1");
         var p2 = new RecipeParameterPack(Guid.CreateVersion7(), "参数2");
 
-        // 阶段1 重复 5 次（每次 10m = 50m）+ 阶段2 1 次（20m）= 70m（4200s）。
-        RecipeScheduleItem[] singleRepeat =
-        [
+        var repeated = RecipeTimeline.Build(null, [p1, p2], [Group("组1",
             new RecipeStage(p1.Id, StepParamValue.FromNumber(10), "min", RepeatCount: 5),
-            new RecipeStage(p2.Id, StepParamValue.FromNumber(20), "min")
-        ];
-        var repeated = RecipeTimeline.Build(null, [p1, p2], singleRepeat);
+            new RecipeStage(p2.Id, StepParamValue.FromNumber(20), "min"))]);
         Assert.Equal((4200d, 4200d, 6), (repeated.TotalDurationSeconds, repeated.ExpandedDurationSeconds, repeated.Stages.Count));
         Assert.Equal([1, 1, 1, 1, 1, 2], repeated.Stages.Select(s => s.Index));
 
-        // 多阶段嵌套循环：(阶段1 10m + 阶段2 20m) × 2 = 60m（3600s）。
-        RecipeScheduleItem[] looped =
-        [
+        var loopTimeline = RecipeTimeline.Build(null, [p1, p2], [Group("组1",
             new RecipeStageLoop(2, [
                 new RecipeStage(p1.Id, StepParamValue.FromNumber(10), "min"),
                 new RecipeStage(p2.Id, StepParamValue.FromNumber(20), "min")
-            ])
-        ];
-        var loopTimeline = RecipeTimeline.Build(null, [p1, p2], looped);
+            ]))]);
         Assert.Equal((3600d, 4), (loopTimeline.TotalDurationSeconds, loopTimeline.Stages.Count));
 
-        // 外部总时长回绕与末尾截断：单轮 30m，外部总时长 75m -> 展开 10,20,10,20,10,5（最后一段 IsClipped = true）。
-        RecipeScheduleItem[] cycle30 =
-        [
+        var cycleGroup = Group("组1",
             new RecipeStage(p1.Id, StepParamValue.FromNumber(10), "min"),
-            new RecipeStage(p2.Id, StepParamValue.FromNumber(20), "min")
-        ];
-        var wrap = RecipeTimeline.Build(null, [p1, p2], cycle30, totalDuration: new(StepParamValue.FromNumber(75), "min"));
-        Assert.Equal((1800d, 4500d, 4500d, 4500d, false), (
-            wrap.CycleDurationSeconds, wrap.TargetDurationSeconds, wrap.TotalDurationSeconds,
-            wrap.ExpandedDurationSeconds, wrap.IsTruncated));
+            new RecipeStage(p2.Id, StepParamValue.FromNumber(20), "min"));
+        var wrap = RecipeTimeline.Build(null, [p1, p2], [cycleGroup], totalDuration: new(StepParamValue.FromNumber(75), "min"));
         Assert.Equal([600d, 1200d, 600d, 1200d, 600d, 300d], wrap.Stages.Select(s => s.DurationSeconds));
         Assert.Equal([false, false, false, false, false, true], wrap.Stages.Select(s => s.IsClipped));
 
-        // 恰好整除（60m = 2 轮）：无截断标志。
-        var exact = RecipeTimeline.Build(null, [p1, p2], cycle30, totalDuration: new(StepParamValue.FromNumber(60), "min"));
+        var exact = RecipeTimeline.Build(null, [p1, p2], [cycleGroup], totalDuration: new(StepParamValue.FromNumber(60), "min"));
         Assert.Equal(4, exact.Stages.Count);
         Assert.All(exact.Stages, s => Assert.False(s.IsClipped));
 
-        // 外部总时长短于单轮（5m < 30m）：第一段即截断。
-        var earlyClip = RecipeTimeline.Build(null, [p1, p2], cycle30, totalDuration: new(StepParamValue.FromNumber(5), "min"));
+        var earlyClip = RecipeTimeline.Build(null, [p1, p2], [cycleGroup], totalDuration: new(StepParamValue.FromNumber(5), "min"));
         var only = Assert.Single(earlyClip.Stages);
         Assert.Equal((0d, 300d, true), (only.StartSeconds, only.EndSeconds, only.IsClipped));
 
-        // 超大回绕次数受限于展开上限，IsTruncated = true 且总时长保持精确。
-        var capped = RecipeTimeline.Build(null, [p1, p2], cycle30,
+        var capped = RecipeTimeline.Build(null, [p1, p2], [cycleGroup],
             totalDuration: new(StepParamValue.FromNumber(1000), "h"), maxExpandedSegments: 20);
         Assert.True(capped.IsTruncated);
         Assert.Equal(3_600_000d, capped.TotalDurationSeconds);
@@ -115,33 +127,37 @@ public sealed class RecipeTimelineTests
     }
 
     [Fact]
-    public void EmptyInvalidZeroCycleAndOverflowStages_DegradeGracefullyWithoutHangOrNaN()
+    public void EmptyInvalidZeroCycleAndOverflowGroups_DegradeGracefullyWithoutHangOrNaN()
     {
         var empty = RecipeTimeline.Build(null, [], []);
         Assert.Equal((0d, false, 0, false), (empty.TotalDurationSeconds, empty.IsOverflow, empty.InvalidStageCount, empty.HasContent));
 
         var pack = new RecipeParameterPack(Guid.CreateVersion7(), "参数1");
-        // 零时长周期配合外部总时长时不得死循环。
-        var zeroCycleWithTarget = RecipeTimeline.Build(null, [pack],
+        // 零时长周期配合组/外层总时长时不得死循环。
+        var zeroGroup = new RecipeScheduleGroup(Guid.CreateVersion7(), "零组",
             [new RecipeStage(pack.Id, StepParamValue.InvalidNumber("bad"), "min")],
-            totalDuration: new(StepParamValue.FromNumber(10), "min"));
-        Assert.Equal((0d, 600d, 1), (zeroCycleWithTarget.CycleDurationSeconds, zeroCycleWithTarget.TotalDurationSeconds, zeroCycleWithTarget.Stages.Count));
+            TotalDuration: new(StepParamValue.FromNumber(10), "min"));
+        var zeroCycleWithTarget = RecipeTimeline.Build(null, [pack], [zeroGroup],
+            totalDuration: new(StepParamValue.FromNumber(30), "min"));
+        Assert.Equal((600d, 1800d), (zeroCycleWithTarget.CycleDurationSeconds, zeroCycleWithTarget.TotalDurationSeconds));
+        Assert.True(zeroCycleWithTarget.Stages.Count > 0);
 
-        var partial = RecipeTimeline.Build(null, [pack], [
+        var partial = RecipeTimeline.Build(null, [pack], [Group("组1",
             new RecipeStage(Guid.Empty, StepParamValue.FromNumber(10), "min"),
             new RecipeStage(pack.Id, StepParamValue.InvalidNumber("bad"), "min"),
-            new RecipeStage(pack.Id, StepParamValue.FromNumber(30), "s")
-        ]);
+            new RecipeStage(pack.Id, StepParamValue.FromNumber(30), "s"))]);
         Assert.Equal((630d, false, 2), (partial.TotalDurationSeconds, partial.IsOverflow, partial.InvalidStageCount));
         Assert.Equal([false, false, true], partial.Stages.Select(s => s.IsValid));
         Assert.All(partial.Stages, s => Assert.True(double.IsFinite(s.StartSeconds) && double.IsFinite(s.EndSeconds)));
 
-        var overflow = RecipeTimeline.Build(null, [pack], [
+        var overflow = RecipeTimeline.Build(null, [pack], [Group("组1",
             new RecipeStage(pack.Id, StepParamValue.FromNumber(double.MaxValue / 10), "s"),
-            new RecipeStage(pack.Id, StepParamValue.FromNumber(double.MaxValue), "s")
-        ]);
+            new RecipeStage(pack.Id, StepParamValue.FromNumber(double.MaxValue), "s"))]);
         Assert.True(overflow.IsOverflow);
         Assert.Equal(0d, overflow.TotalDurationSeconds);
         Assert.All(overflow.Stages, s => Assert.True(double.IsFinite(s.StartSeconds) && double.IsFinite(s.EndSeconds)));
     }
+
+    private static RecipeScheduleGroup Group(string name, params RecipeScheduleItem[] items) =>
+        new(Guid.CreateVersion7(), name, items);
 }

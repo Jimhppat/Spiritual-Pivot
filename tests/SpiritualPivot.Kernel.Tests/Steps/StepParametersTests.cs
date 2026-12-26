@@ -13,7 +13,7 @@ public sealed class StepParametersTests
             StepParameters.Of("power", isEnd: false).Select(s => s.Key));
         Assert.Equal(["mode", "value", "voltageMin", "voltageMax", "currentMin", "currentMax"],
             StepParameters.Of("load", isEnd: false).Select(s => s.Key));
-        Assert.Equal(["duration", "unit"], StepParameters.Of("wait", isEnd: false).Select(s => s.Key));
+        Assert.Empty(StepParameters.Of("wait", isEnd: false));
         Assert.Empty(StepParameters.Of("power", isEnd: true));
         Assert.Empty(StepParameters.Of("load", isEnd: true));
         Assert.Empty(StepParameters.Of("wait", isEnd: true));
@@ -26,17 +26,19 @@ public sealed class StepParametersTests
         Assert.Equal("A", StepParameters.UnitOf("load", valueSpec, "LED"));
         Assert.Equal("", StepParameters.UnitOf("load", valueSpec, null));
 
-        var durationSpec = StepParameters.Of("wait", isEnd: false)[0];
-        Assert.Equal("s", StepParameters.UnitOf("wait", durationSpec, "s"));
-        Assert.Equal("min", StepParameters.UnitOf("wait", durationSpec, "min"));
-        Assert.Equal("h", StepParameters.UnitOf("wait", durationSpec, "h"));
-        Assert.Equal("", StepParameters.UnitOf("wait", durationSpec, null));
-
+        Assert.Equal([("ms", "毫秒"), ("s", "秒")], StepParameters.DelayUnitChoices.Select(c => (c.Code, c.Label)));
         Assert.True(StepParameters.IsValidDurationUnit("s"));
         Assert.True(StepParameters.IsValidDurationUnit("min"));
         Assert.True(StepParameters.IsValidDurationUnit("h"));
         Assert.False(StepParameters.IsValidDurationUnit("ms"));
         Assert.False(StepParameters.IsValidDurationUnit(null));
+
+        Assert.True(StepParameters.IsValidDelayUnit("ms"));
+        Assert.True(StepParameters.IsValidDelayUnit("s"));
+        Assert.True(StepParameters.IsValidDelayUnit("min"));
+        Assert.True(StepParameters.IsValidDelayUnit("h"));
+        Assert.False(StepParameters.IsValidDelayUnit("us"));
+        Assert.False(StepParameters.IsValidDelayUnit(null));
 
         Assert.True(StepParameters.TryConvertDurationSeconds(StepParamValue.FromNumber(10), "min", out var convMin));
         Assert.Equal(600d, convMin);
@@ -44,25 +46,26 @@ public sealed class StepParametersTests
         Assert.False(StepParameters.TryConvertDurationSeconds(StepParamValue.FromNumber(10), "ms", out _));
         Assert.False(StepParameters.TryConvertDurationSeconds(StepParamValue.FromNumber(double.MaxValue), "h", out _));
 
-        Assert.True(StepParameters.TryGetDurationSeconds(new Dictionary<string, StepParamValue> { ["duration"] = StepParamValue.FromNumber(30) }, out var secDefault));
-        Assert.Equal(30d, secDefault);
-        Assert.True(StepParameters.TryGetDurationSeconds(new Dictionary<string, StepParamValue> { ["duration"] = StepParamValue.FromNumber(2.5), ["unit"] = StepParamValue.FromText("min") }, out var secMin));
-        Assert.Equal(150d, secMin);
-        Assert.True(StepParameters.TryGetDurationSeconds(new Dictionary<string, StepParamValue> { ["duration"] = StepParamValue.FromNumber(1.5), ["unit"] = StepParamValue.FromText("h") }, out var secHour));
-        Assert.Equal(5400d, secHour);
+        Assert.True(StepParameters.TryConvertDelaySeconds(StepParamValue.FromNumber(500), "ms", out var delayMs));
+        Assert.Equal(0.5d, delayMs);
+        Assert.True(StepParameters.TryConvertDelaySeconds(StepParamValue.FromNumber(2), "s", out var delaySec));
+        Assert.Equal(2d, delaySec);
+        Assert.True(StepParameters.TryConvertDelaySeconds(StepParamValue.FromNumber(1.5), "min", out var delayLegacyMin));
+        Assert.Equal(90d, delayLegacyMin);
+        Assert.False(StepParameters.TryConvertDelaySeconds(StepParamValue.FromNumber(0), "ms", out _));
+        Assert.False(StepParameters.TryConvertDelaySeconds(StepParamValue.FromNumber(10), "us", out _));
+        Assert.False(StepParameters.TryConvertDelaySeconds(StepParamValue.FromNumber(double.MaxValue), "h", out _));
 
         Assert.Equal("0s", StepParameters.FormatDuration(0));
+        Assert.Equal("200ms", StepParameters.FormatDuration(0.2));
+        Assert.Equal("500ms", StepParameters.FormatDuration(0.5));
+        Assert.Equal("1s", StepParameters.FormatDuration(0.9999999));
+        Assert.Equal("1.5s", StepParameters.FormatDuration(1.5));
         Assert.Equal("30s", StepParameters.FormatDuration(30));
         Assert.Equal("1m", StepParameters.FormatDuration(60));
         Assert.Equal("1m 30s", StepParameters.FormatDuration(90));
         Assert.Equal("1h 30m", StepParameters.FormatDuration(5400));
         Assert.Equal("1h 1m 5s", StepParameters.FormatDuration(3665));
-
-        Assert.Equal("2m 30s", StepParameters.FormatSummary("wait", false, new Dictionary<string, StepParamValue>
-        {
-            ["duration"] = StepParamValue.FromNumber(2.5),
-            ["unit"] = StepParamValue.FromText("min")
-        }));
 
         var powerParams = new Dictionary<string, StepParamValue>
         {
@@ -128,18 +131,10 @@ public sealed class StepParametersTests
         Expect(FlowFunctions.Power, true, "“下电”不能设置参数。", null,
             new() { ["voltage"] = StepParamValue.FromNumber(12) });
 
-        // 时间步骤支持缺省单位按秒计算，拦截非正数、非法单位与溢出。
-        Assert.Empty(Validate(FlowFunctions.Wait, false, new() { ["duration"] = StepParamValue.FromNumber(15) }));
-        Assert.Empty(Validate(FlowFunctions.Wait, false, new() { ["duration"] = StepParamValue.FromNumber(2), ["unit"] = StepParamValue.FromText("h") }));
-        Expect(FlowFunctions.Wait, false, "“时长”须为大于 0 的数值。", "duration",
-            new() { ["duration"] = StepParamValue.FromNumber(0) });
-        Expect(FlowFunctions.Wait, false, "“时长”须为大于 0 的数值。", "duration",
-            new() { ["duration"] = StepParamValue.FromNumber(double.NaN) });
-        Expect(FlowFunctions.Wait, false, "“单位”不支持“ms”。", "unit",
-            new() { ["duration"] = StepParamValue.FromNumber(10), ["unit"] = StepParamValue.FromText("ms") });
-        Expect(FlowFunctions.Wait, false, "“时长”换算后超出可计算范围。", "duration",
-            new() { ["duration"] = StepParamValue.FromNumber(double.MaxValue), ["unit"] = StepParamValue.FromText("h") });
-        Expect(FlowFunctions.Wait, true, "“保持 / 延时”不能设置参数。", null,
+        // 延时步骤不属于硬件模块参数，传入任何参数键均被拒绝。
+        Expect(FlowFunctions.Wait, false, "不支持的参数“duration”。", "duration",
+            new() { ["duration"] = StepParamValue.FromNumber(10) });
+        Expect(FlowFunctions.Wait, true, "“延时”不能设置参数。", null,
             new() { ["duration"] = StepParamValue.FromNumber(10) });
     }
 
