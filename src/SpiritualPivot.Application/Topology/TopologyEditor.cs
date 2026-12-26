@@ -184,8 +184,8 @@ public sealed class TopologyEditor
 
     public IReadOnlyList<ChannelTwin> GetChannels(Guid nodeId) => _channels.GetByNode(nodeId);
     public int GetChannelCount(Guid nodeId) => _channels.GetCount(nodeId);
-    public IReadOnlyList<TopologyNode> GetProductPositionsWithoutChannel(Guid scopeNodeId) =>
-        _channels.GetProductPositionsWithoutChannel(scopeNodeId);
+    public IReadOnlyList<TopologyNode> GetProductPositionsBelow(Guid scopeNodeId, int channelCount) =>
+        _channels.GetProductPositionsBelow(scopeNodeId, channelCount);
     public ChannelTwin CreateChannel(Guid nodeId, string? name = null) => Edit(() => _channels.Create(nodeId, name));
     public void RenameChannel(Guid nodeId, Guid channelId, string name) =>
         EditIfChanged(() => _channels.Rename(nodeId, channelId, name));

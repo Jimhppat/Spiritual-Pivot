@@ -26,9 +26,10 @@ internal sealed class ChannelDraft
 
     public int GetCount(Guid nodeId) => _channelsByNode.GetValueOrDefault(nodeId)?.Count ?? 0;
 
-    public IReadOnlyList<TopologyNode> GetProductPositionsWithoutChannel(Guid scopeNodeId) =>
+    /// <summary>范围内通道数不足的产品位，按物理顺序。</summary>
+    public IReadOnlyList<TopologyNode> GetProductPositionsBelow(Guid scopeNodeId, int channelCount) =>
         [.. _snapshot.EnumerateDepthFirst(scopeNodeId)
-            .Where(node => node.Type == NodeType.ProductPosition && GetCount(node.Id) == 0)];
+            .Where(node => node.Type == NodeType.ProductPosition && GetCount(node.Id) < channelCount)];
 
     public ChannelTwin Create(Guid nodeId, string? name)
     {

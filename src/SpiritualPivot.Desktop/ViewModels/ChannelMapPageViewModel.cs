@@ -36,9 +36,8 @@ public sealed class ChannelMapPageViewModel : INotifyPropertyChanged
     public bool CanMapAll { get; private set; }
     public IReadOnlyList<ChannelItem> Channels { get; private set; } = [];
 
-    /// <summary>选中节点范围内还没有通道的产品位。</summary>
-    internal IReadOnlyList<TopologyNode> PositionsWithoutChannel { get; private set; } = [];
-    public bool CanCreateMissing => PositionsWithoutChannel.Count != 0;
+    /// <summary>选中节点范围内有产品位，可以批量新增。</summary>
+    public bool CanCreateMissing { get; private set; }
 
     public TopologyNodeViewModel? SelectedNode
     {
@@ -94,10 +93,19 @@ public sealed class ChannelMapPageViewModel : INotifyPropertyChanged
         ChannelEdited(editor.CreateChannel(node.Id).Id);
     }
 
-    internal void CreateMissingChannels()
+    /// <summary>补齐到每位几个时，涉及的产品位和要新增的通道数。</summary>
+    internal (int Positions, int Channels) CountMissing(int perPosition)
+    {
+        if (SelectedNode is not { } node || _topology.Editor is not { } editor) return (0, 0);
+        var positions = editor.GetProductPositionsBelow(node.Id, perPosition);
+        return (positions.Count, positions.Sum(position => perPosition - editor.GetChannelCount(position.Id)));
+    }
+
+    internal void CreateMissingChannels(int perPosition)
     {
         if (SelectedNode is not { } node || _topology.Editor is not { } editor) return;
-        foreach (var position in PositionsWithoutChannel) editor.CreateChannel(position.Id);
+        foreach (var position in editor.GetProductPositionsBelow(node.Id, perPosition))
+            while (editor.GetChannelCount(position.Id) < perPosition) editor.CreateChannel(position.Id);
         ChannelEdited(SelectedChannel?.Channel.Id);
     }
 
@@ -146,22 +154,38 @@ public sealed class ChannelMapPageViewModel : INotifyPropertyChanged
     internal IReadOnlyList<ChannelTwin> GetScopeChannels() => SelectedNode is { } node && _topology.Editor is { } editor
         ? [.. editor.EnumerateNodes(node.Id).SelectMany(item => editor.GetChannels(item.Id))] : [];
 
-    internal MapPreview Preview(IReadOnlyList<ChannelTwin> scope, IReadOnlyList<ModuleOption> modules, Guid startDevice, int startLine)
+    internal MapPreview Preview(IReadOnlyList<ChannelTwin> scope, IReadOnlyList<ModuleOption> modules, IReadOnlyList<ChannelColumn> columns)
     {
         if (_topology.Editor is not { } editor) return new([], [], "尚未打开项目。");
+        if (columns.Count == 0) return new([], [], "请至少为一个通道选择起始模块。");
         var current = editor.GetChannelBindings();
-        var plan = ChannelBindingPlan.Create([.. scope.Select(channel => channel.Id)], [.. modules.Select(item => item.Module)], startDevice, startLine, current);
+        ChannelBindingPlan plan;
+        try { plan = ChannelBindingPlan.Create(scope, columns, [.. modules.Select(item => item.Module)], current); }
+        catch (InvalidOperationException ex) { return new([], [], ex.Message); }
+
         var before = current.ToDictionary(item => item.ChannelId);
+        var planned = plan.Bindings.ToDictionary(item => item.ChannelId);
         var names = modules.ToDictionary(item => item.DeviceId, item => item.Name);
-        var rows = plan.Bindings.Zip(scope, (binding, channel) => new MapPreviewRow(ChannelName(editor, channel), Target(binding),
-            before.TryGetValue(channel.Id, out var old) && old != binding ? $"原为 {Describe(editor, old)}" : "")).ToArray();
-        var problem = plan.Conflicts.Count > 0
-            ? $"{Target(plan.Conflicts[0])} 已被 {AllChannels(editor)[plan.Conflicts[0].ChannelId]} 使用" +
-                (plan.Conflicts.Count > 1 ? $"，共 {plan.Conflicts.Count} 路冲突。" : "。")
-            : plan.Unplaced > 0 ? $"路数不够，还差 {plan.Unplaced} 路。" : null;
-        return new(rows, plan.Bindings, problem);
+        // 按产品位显示，不按队伍显示，便于逐个产品核对。
+        var rows = scope.Where(channel => planned.ContainsKey(channel.Id)).Select(channel => new MapPreviewRow(
+            ChannelName(editor, channel), Target(planned[channel.Id]),
+            before.TryGetValue(channel.Id, out var old) && old != planned[channel.Id] ? $"原为 {Describe(editor, old)}" : "")).ToArray();
+        return new(rows, plan.Bindings, ProblemOf(plan, AllChannels(editor), Target));
 
         string Target(ChannelBinding binding) => $"{names[binding.DeviceId]} / 第 {binding.Line} 路";
+    }
+
+    private static string? ProblemOf(ChannelBindingPlan plan, Dictionary<Guid, string> channels, Func<ChannelBinding, string> target)
+    {
+        if (plan.Unplaced.Count > 0) return $"路数不够，从 {channels[plan.Unplaced[0]]} 起排不下，还差 {plan.Unplaced.Count} 路。";
+        if (plan.Overlaps is [var overlap, ..])
+        {
+            var first = plan.Bindings.First(item => (item.DeviceId, item.Line) == (overlap.DeviceId, overlap.Line));
+            return $"{target(overlap)} 同时排给了 {channels[first.ChannelId]} 和 {channels[overlap.ChannelId]}{More(plan.Overlaps.Count)}";
+        }
+        return plan.Conflicts is [var conflict, ..] ? $"{target(conflict)} 已被 {channels[conflict.ChannelId]} 使用{More(plan.Conflicts.Count)}" : null;
+
+        static string More(int count) => count > 1 ? $"，共 {count} 路冲突。" : "。";
     }
 
     /// <summary>映射结果，模块缺少驱动或没有这一路时注明。</summary>
@@ -196,13 +220,13 @@ public sealed class ChannelMapPageViewModel : INotifyPropertyChanged
 
     private void RefreshChannels(Guid? channelId)
     {
-        (Channels, PositionsWithoutChannel, CanMapAll) = ([], [], false);
+        (Channels, CanCreateMissing, CanMapAll) = ([], false, false);
         if (SelectedNode is { } node && _topology.Editor is { } editor)
         {
             var bindings = editor.GetChannelBindings().ToDictionary(item => item.ChannelId);
             Channels = [.. editor.GetChannels(node.Id).Select(channel => bindings.TryGetValue(channel.Id, out var binding)
                 ? new ChannelItem(channel, binding, Describe(editor, binding)) : new ChannelItem(channel, null, "未映射"))];
-            PositionsWithoutChannel = editor.GetProductPositionsWithoutChannel(node.Id);
+            CanCreateMissing = editor.EnumerateNodes(node.Id).Any(item => item.Type == NodeType.ProductPosition);
             CanMapAll = editor.EnumerateNodes(node.Id).Any(item => editor.GetChannelCount(item.Id) > 0);
         }
         Notify(nameof(Channels), nameof(HasChannels), nameof(CanCreateMissing), nameof(CanMapAll));

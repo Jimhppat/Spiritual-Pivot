@@ -1,0 +1,35 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="SpiritualPivot.Desktop.Views.BatchCreateDialog"
+        Title="批量新增通道" Width="480" SizeToContent="Height" CanResize="False"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False" FontFamily="Microsoft YaHei UI"
+        Background="{StaticResource SurfaceBrush}" Foreground="{StaticResource InkBrush}">
+  <Window.Styles>
+    <Style Selector="TextBlock.field">
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="FontWeight" Value="Bold" />
+    </Style>
+  </Window.Styles>
+  <Border BorderBrush="{StaticResource InkBrush}" BorderThickness="2" Background="{StaticResource SurfaceBrush}">
+    <Grid RowDefinitions="*,Auto">
+      <StackPanel Margin="22,18" Spacing="12">
+        <Grid ColumnDefinitions="140,*" MinHeight="32">
+          <TextBlock Classes="field" Text="范围" />
+          <TextBlock Grid.Column="1" x:Name="Scope" VerticalAlignment="Center" TextWrapping="Wrap" />
+        </Grid>
+        <Grid ColumnDefinitions="140,*">
+          <TextBlock Classes="field" Text="每个产品位通道数" />
+          <TextBox Grid.Column="1" x:Name="Count" Text="1" TextChanged="OnCountChanged" AutomationProperties.Name="每个产品位通道数" />
+        </Grid>
+        <TextBlock x:Name="Status" TextWrapping="Wrap" FontWeight="Bold" />
+      </StackPanel>
+      <Border Grid.Row="1" Background="{StaticResource DeckBrush}" BorderBrush="{StaticResource InkBrush}"
+              BorderThickness="0,2,0,0" Padding="22,14">
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="12">
+          <Button Classes="projectAction" Content="取消" IsCancel="True" Click="OnCancelClick" MinWidth="86" />
+          <Button x:Name="ApplyButton" Classes="projectAction accent" Content="新增" IsDefault="True" Click="OnApplyClick" MinWidth="86" />
+        </StackPanel>
+      </Border>
+    </Grid>
+  </Border>
+</Window>

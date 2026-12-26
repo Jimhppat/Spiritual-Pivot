@@ -27,10 +27,9 @@ public partial class ChannelMapPage : ContentPage
 
     private async void OnCreateMissingClick(object? sender, RoutedEventArgs e)
     {
-        if (ViewModel is not { SelectedNode: { } node, PositionsWithoutChannel: { Count: > 0 } positions } || Owner is not { } owner) return;
-        if (await ProjectDialog.ConfirmAsync(owner, "批量新增通道",
-                $"{node.Path}\n\n将为 {positions.Count} 个还没有通道的产品位各新增 1 个通道。", "新增"))
-            Run("批量新增通道失败", vm => vm.CreateMissingChannels());
+        if (ViewModel is not { SelectedNode: { } node, CanCreateMissing: true } vm || Owner is not { } owner) return;
+        if (await new BatchCreateDialog(node.Path, vm.CountMissing).ShowDialog<int?>(owner) is { } count)
+            Run("批量新增通道失败", model => model.CreateMissingChannels(count));
     }
 
     private async void OnRenameClick(object? sender, RoutedEventArgs e)
@@ -61,8 +60,7 @@ public partial class ChannelMapPage : ContentPage
     private async void OnMapAllClick(object? sender, RoutedEventArgs e)
     {
         if (ViewModel is not { SelectedNode: { } node } vm || Owner is not { } owner || !TryGetModules(out var modules)) return;
-        await new BatchMapDialog(node.Path, vm.GetScopeChannels(), modules, (scope, device, line) => vm.Preview(scope, modules, device, line),
-            vm.Map).ShowDialog(owner);
+        await new BatchMapDialog(node.Path, vm.GetScopeChannels(), modules, vm.Preview, vm.Map).ShowDialog(owner);
     }
 
     private bool TryGetModules(out IReadOnlyList<ModuleOption> modules)

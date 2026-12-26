@@ -2,7 +2,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="using:SpiritualPivot.Desktop.ViewModels"
         x:Class="SpiritualPivot.Desktop.Views.BatchMapDialog"
-        Title="批量映射" Width="760" Height="600" MinWidth="560" MinHeight="420"
+        Title="批量映射" Width="760" Height="680" MinWidth="560" MinHeight="460"
         WindowStartupLocation="CenterOwner" ShowInTaskbar="False" FontFamily="Microsoft YaHei UI"
         Background="{StaticResource SurfaceBrush}" Foreground="{StaticResource InkBrush}">
   <Window.Styles>
@@ -20,16 +20,32 @@
   <Border BorderBrush="{StaticResource InkBrush}" BorderThickness="2" Background="{StaticResource SurfaceBrush}">
     <Grid RowDefinitions="Auto,*,Auto">
       <Border Background="{StaticResource DeckBrush}" BorderBrush="{StaticResource InkBrush}" BorderThickness="0,0,0,2" Padding="22,14">
-        <Grid ColumnDefinitions="72,3*,84,2*" RowDefinitions="Auto,Auto" ColumnSpacing="10" RowSpacing="12">
-          <TextBlock Classes="field" Text="范围" />
-          <TextBlock Grid.Column="1" x:Name="Scope" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-          <TextBlock Grid.Column="2" Classes="field" Text="通道名称" />
-          <ComboBox Grid.Column="3" x:Name="ChannelFilter" AutomationProperties.Name="通道名称" />
-          <TextBlock Grid.Row="1" Classes="field" Text="起始模块" />
-          <ComboBox Grid.Row="1" Grid.Column="1" x:Name="Module" AutomationProperties.Name="起始模块" />
-          <TextBlock Grid.Row="1" Grid.Column="2" Classes="field" Text="起始路" />
-          <ComboBox Grid.Row="1" Grid.Column="3" x:Name="Line" AutomationProperties.Name="起始路" />
-        </Grid>
+        <StackPanel Spacing="12">
+          <Grid ColumnDefinitions="140,*" ColumnSpacing="10">
+            <TextBlock Classes="field" Text="范围" />
+            <TextBlock Grid.Column="1" x:Name="Scope" TextTrimming="CharacterEllipsis" />
+          </Grid>
+          <Grid ColumnDefinitions="140,3*,2*" ColumnSpacing="10">
+            <TextBlock Classes="field" Text="通道" />
+            <TextBlock Grid.Column="1" Classes="field" Text="起始模块" />
+            <TextBlock Grid.Column="2" Classes="field" Text="起始路" />
+          </Grid>
+          <ScrollViewer MaxHeight="200" HorizontalScrollBarVisibility="Disabled">
+            <ItemsControl x:Name="ColumnList" AutomationProperties.Name="各通道的起始位置">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate DataType="vm:MapColumnChoice">
+                  <Grid ColumnDefinitions="140,3*,2*" ColumnSpacing="10" Margin="0,0,0,8">
+                    <TextBlock Text="{Binding Name}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                    <ComboBox Grid.Column="1" ItemsSource="{Binding Starts}" SelectedIndex="{Binding StartIndex, Mode=TwoWay}"
+                              AutomationProperties.Name="起始模块" />
+                    <ComboBox Grid.Column="2" ItemsSource="{Binding Lines}" SelectedIndex="{Binding LineIndex, Mode=TwoWay}"
+                              IsVisible="{Binding HasLines}" AutomationProperties.Name="起始路" />
+                  </Grid>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </ScrollViewer>
+        </StackPanel>
       </Border>
       <Grid Grid.Row="1" RowDefinitions="Auto,*" Margin="22,14" RowSpacing="10">
         <TextBlock x:Name="Status" FontWeight="Bold" TextWrapping="Wrap" />

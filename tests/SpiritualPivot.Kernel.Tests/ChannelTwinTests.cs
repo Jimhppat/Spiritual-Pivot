@@ -45,7 +45,7 @@ public sealed class ChannelTwinTests : IDisposable
     }
 
     [Fact]
-    public void ProductPositionsWithoutChannel_AreLimitedToScope_AndSkipBoundOnes()
+    public void ProductPositionsBelowACount_AreLimitedToScope_AndSkipFullOnes()
     {
         var project = TopologyProject.Create(_directory, "批量新增");
         var editor = new TopologyEditor(project);
@@ -57,19 +57,20 @@ public sealed class ChannelTwinTests : IDisposable
         var existing = editor.CreateChannel(bound.Id, "已有");
         editor.CreateChannel(cabinets[0].Id);
 
-        Assert.Equal(5, editor.GetProductPositionsWithoutChannel(editor.Root.Id).Count);
-        var missing = editor.GetProductPositionsWithoutChannel(cabinets[0].Id);
+        Assert.Equal(5, editor.GetProductPositionsBelow(editor.Root.Id, 1).Count);
+        var missing = editor.GetProductPositionsBelow(cabinets[0].Id, 1);
         Assert.Equal(Products(cabinets[0].Id).Except([bound]), missing);
-        Assert.Empty(editor.GetProductPositionsWithoutChannel(bound.Id));
+        Assert.Empty(editor.GetProductPositionsBelow(bound.Id, 1));
+        Assert.Equal(Products(cabinets[0].Id), editor.GetProductPositionsBelow(cabinets[0].Id, 2));
 
         foreach (var node in missing) editor.CreateChannel(node.Id);
         editor.Save();
 
         var reopened = new TopologyEditor(TopologyProject.Open(project.DatabaseFilePath));
-        Assert.Empty(reopened.GetProductPositionsWithoutChannel(cabinets[0].Id));
+        Assert.Empty(reopened.GetProductPositionsBelow(cabinets[0].Id, 1));
         Assert.All(Products(cabinets[0].Id), node => Assert.Equal(1, reopened.GetChannelCount(node.Id)));
         Assert.Equal(existing, Assert.Single(reopened.GetChannels(bound.Id)));
-        Assert.Equal(3, reopened.GetProductPositionsWithoutChannel(cabinets[1].Id).Count);
+        Assert.Equal(3, reopened.GetProductPositionsBelow(cabinets[1].Id, 1).Count);
     }
 
     [Fact]

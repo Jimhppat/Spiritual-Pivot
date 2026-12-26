@@ -158,23 +158,68 @@ public sealed class ChannelBindingTests : IDisposable
     }
 
     [Fact]
-    public void Plan_FillsLinesInOrder_AndReportsConflictsAndShortage()
+    public void Plan_OneChannelPerPosition_FillsLinesInOrder()
     {
         LineModule[] modules = [new(_devices[0], 4), new(_devices[1], 4)];
-        Guid[] ids = [.. _channels.Select(channel => channel.Id)];
-        var plan = ChannelBindingPlan.Create(ids, modules, _devices[0].Id, 3, []);
+        var plan = Plan(_channels, 0, 3);
         Assert.True(plan.CanApply);
         Assert.Equal([Bind(0, 0, 3), Bind(1, 0, 4), Bind(2, 1, 1), Bind(3, 1, 2), Bind(4, 1, 3), Bind(5, 1, 4)], plan.Bindings);
 
-        // 范围内的通道会重新排，只有范围外的才算冲突。
-        plan = ChannelBindingPlan.Create(ids[..2], modules, _devices[0].Id, 1, [Bind(0, 0, 2), Bind(5, 0, 1), Bind(4, 1, 1)]);
+        // 参与的通道会重新排，只有不参与的才算冲突。
+        plan = Plan(_channels[..2], 0, 1, Bind(0, 0, 2), Bind(5, 0, 1), Bind(4, 1, 1));
         Assert.False(plan.CanApply);
         Assert.Equal([Bind(5, 0, 1)], plan.Conflicts);
-        Assert.True(ChannelBindingPlan.Create(ids[..2], modules, _devices[0].Id, 1, [Bind(0, 0, 2), Bind(1, 0, 1)]).CanApply);
+        Assert.True(Plan(_channels[..2], 0, 1, Bind(0, 0, 2), Bind(1, 0, 1)).CanApply);
 
-        plan = ChannelBindingPlan.Create(ids, modules, _devices[1].Id, 2, []);
-        Assert.Equal((false, 3, 3), (plan.CanApply, plan.Bindings.Count, plan.Unplaced));
-        Assert.False(ChannelBindingPlan.Create([], modules, _devices[0].Id, 1, []).CanApply);
+        plan = Plan(_channels, 1, 2);
+        Assert.False(plan.CanApply);
+        Assert.Equal((3, _channels[3].Id, 3), (plan.Bindings.Count, plan.Unplaced[0], plan.Unplaced.Count));
+        Assert.False(Plan([], 0, 1).CanApply);
+
+        ChannelBindingPlan Plan(IReadOnlyList<ChannelTwin> scope, int device, int line, params ChannelBinding[] current) =>
+            ChannelBindingPlan.Create(scope, [new ChannelColumn("通道01", _devices[device].Id, line)], modules, current);
+    }
+
+    [Fact]
+    public void Plan_SeveralChannels_CanUseDifferentModules_OrShareAQueue()
+    {
+        var other = _devices[1] with { Id = Guid.CreateVersion7(), Name = "八路" };
+        LineModule[] modules = [new(_devices[0], 4), new(_devices[1], 4), new(other, 8)];
+        ChannelTwin New(int position, string name) => new(Guid.CreateVersion7(), _channels[position].NodeId, name);
+        // 第 2 个产品位没有“负载”，新增的先后也不同。
+        ChannelTwin[] input = [New(0, "输入"), New(1, "输入"), New(2, "输入")], load = [New(0, "负载"), New(2, "负载")], sense = [New(0, "采样"), New(2, "采样")];
+        ChannelTwin[] scope = [input[0], load[0], sense[0], input[1], sense[1], load[1], input[2]];
+
+        // 各接各的模块：缺少的通道不占路。
+        var plan = Create(new("输入", _devices[0].Id), new("负载", other.Id, 7), new("采样", _devices[1].Id, 4));
+        Assert.True(plan.CanApply);
+        Assert.Equal([(input[0], 0, 1), (input[1], 0, 2), (input[2], 0, 3)], Placed(plan, input));
+        Assert.Equal([(load[0], 2, 7), (load[1], 2, 8)], Placed(plan, load));
+        // 采样从四路模块的最后一路排到下一个模块。
+        Assert.Equal([(sense[0], 1, 4), (sense[1], 2, 1)], Placed(plan, sense));
+
+        // 接在上一个后面：同一产品位挨着接，按列的顺序，不按新增先后。
+        plan = Create(new("输入", _devices[0].Id), new("负载", null), new("采样", _devices[1].Id, 2));
+        Assert.Equal([(input[0], 0, 1), (load[0], 0, 2), (input[1], 0, 3), (input[2], 0, 4), (load[1], 1, 1)],
+            Placed(plan, [input[0], load[0], input[1], input[2], load[1]]));
+        Assert.True(plan.CanApply);
+
+        // 两条队伍排到同一路。
+        plan = Create(new("输入", _devices[0].Id), new("负载", _devices[0].Id, 3));
+        Assert.False(plan.CanApply);
+        Assert.Equal([new ChannelBinding(load[0].Id, _devices[0].Id, 3)], plan.Overlaps);
+        Assert.Contains("“负载”前面没有可以接的通道", Assert.Throws<InvalidOperationException>(() => Create(new ChannelColumn("负载", null))).Message);
+
+        // 不参与的通道原有映射仍然占路。
+        var taken = new ChannelBinding(load[0].Id, _devices[0].Id, 2);
+        Assert.Equal([taken], ChannelBindingPlan.Create(scope, [new("输入", _devices[0].Id)], modules, [taken]).Conflicts);
+
+        ChannelBindingPlan Create(params ChannelColumn[] columns) => ChannelBindingPlan.Create(scope, columns, modules, []);
+        IEnumerable<(ChannelTwin, int, int)> Placed(ChannelBindingPlan result, IEnumerable<ChannelTwin> channels) => channels.Select(channel =>
+        {
+            var binding = result.Bindings.Single(item => item.ChannelId == channel.Id);
+            return (channel, Array.FindIndex(modules, module => module.Device.Id == binding.DeviceId), binding.Line);
+        });
     }
 
     private ChannelBinding Bind(int channel, int device, int line) => new(_channels[channel].Id, _devices[device].Id, line);

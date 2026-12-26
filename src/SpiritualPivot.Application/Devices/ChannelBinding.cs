@@ -36,28 +36,3 @@ public sealed record ChannelBinding(Guid ChannelId, Guid DeviceId, int Line)
     public static IReadOnlyList<ChannelBinding> Sort(IEnumerable<ChannelBinding> bindings) =>
         Array.AsReadOnly(bindings.OrderBy(item => item.DeviceId).ThenBy(item => item.Line).ThenBy(item => item.ChannelId).ToArray());
 }
-
-/// <summary>可以映射的模块和它的路数。</summary>
-public sealed record LineModule(DeviceDefinition Device, int LineCount);
-
-/// <summary>批量映射的预排结果，有冲突或路数不够时不能使用。</summary>
-/// <param name="Conflicts">要用的路已被范围外的通道占用。</param>
-/// <param name="Unplaced">排不下的通道数。</param>
-public sealed record ChannelBindingPlan(IReadOnlyList<ChannelBinding> Bindings, IReadOnlyList<ChannelBinding> Conflicts, int Unplaced)
-{
-    public bool CanApply => Bindings.Count > 0 && Conflicts.Count == 0 && Unplaced == 0;
-
-    /// <summary>从起始路依次往下排，一个模块排满接下一个。</summary>
-    public static ChannelBindingPlan Create(IReadOnlyList<Guid> channels, IReadOnlyList<LineModule> modules,
-        Guid startDevice, int startLine, IEnumerable<ChannelBinding> current)
-    {
-        var slots = modules.SkipWhile(module => module.Device.Id != startDevice)
-            .SelectMany((module, index) => Enumerable.Range(1, module.LineCount)
-                .Skip(index == 0 ? startLine - 1 : 0).Select(line => (module.Device.Id, Line: line)))
-            .Take(channels.Count).ToArray();
-        var moving = channels.ToHashSet();
-        var occupied = current.Where(item => !moving.Contains(item.ChannelId)).ToDictionary(item => (item.DeviceId, item.Line));
-        return new([.. slots.Select((slot, index) => new ChannelBinding(channels[index], slot.Id, slot.Line))],
-            [.. slots.Where(occupied.ContainsKey).Select(slot => occupied[slot])], channels.Count - slots.Length);
-    }
-}
