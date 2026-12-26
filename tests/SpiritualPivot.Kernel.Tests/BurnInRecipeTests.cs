@@ -239,8 +239,8 @@ public sealed class BurnInRecipeTests : IDisposable
             savedPack.StepParams[powerOn.StepId]["voltage"].Number,
             savedPack.StepParams[powerOn.StepId]["voltageMin"].Number,
             savedPack.StepParams[powerOn.StepId]["voltageMax"].Number));
-        var savedStage = Assert.Single(saved.Stages);
-        Assert.Equal((pack.Id, 10d, "min"), (savedStage.PackId, savedStage.Duration.Number!.Value, savedStage.Unit));
+        var savedStage = Assert.IsType<RecipeStage>(Assert.Single(saved.Stages));
+        Assert.Equal((pack.Id, 10d, "min", 1), (savedStage.PackId, savedStage.Duration.Number!.Value, savedStage.Unit, savedStage.RepeatCount));
         Assert.Single(vm.Items);
         Assert.False(vm.HasErrors);
     }

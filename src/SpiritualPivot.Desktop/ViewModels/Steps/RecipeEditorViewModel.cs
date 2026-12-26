@@ -1,18 +1,23 @@
+using System.Globalization;
 using SpiritualPivot.Application.Recipes;
 using SpiritualPivot.Kernel.Recipes;
 using SpiritualPivot.Kernel.Steps;
 
 namespace SpiritualPivot.Desktop.ViewModels.Steps;
 
-/// <summary>测试配方编辑页：解耦模块参数包、时间配置与实时时间轴。</summary>
+/// <summary>测试配方编辑页：解耦模块参数包、时序循环树、外部总时长与时间轴。</summary>
 public sealed class RecipeEditorViewModel : EditNode
 {
+    private static readonly IReadOnlyList<string> DefaultDurationUnits =
+        [.. StepParameters.DurationUnitChoices.Select(choice => choice.Label)];
+
     private readonly Func<BurnInRecipe, RecipeDocument> _save;
     private readonly List<ParameterPackItem> _packs = [];
-    private readonly List<TimingStageEdit> _stages = [];
+    private readonly ScheduleTreeEdit _schedule = new();
     private readonly Dictionary<Guid, Dictionary<string, StepParamValue>> _stepTimingStore = [];
     private readonly Dictionary<Guid, Dictionary<string, StepParamValue>> _extraStepTimings = [];
-    private string? _name, _productName;
+    private string? _name, _productName, _totalDurationText;
+    private int _totalDurationUnitIndex = 1;
     private Guid? _selectedFlowId;
     private RecipeParameterAnalysis _analysis = null!;
 
@@ -29,12 +34,18 @@ public sealed class RecipeEditorViewModel : EditNode
             _packs.Add(new(pack.Id, pack.Name, pack.StepParams, OnPackNameChanged));
         foreach (var (stepId, values) in document.Recipe.StepTimings)
             if (values.Count > 0) _stepTimingStore[stepId] = new Dictionary<string, StepParamValue>(values, StringComparer.Ordinal);
-        foreach (var stage in document.Recipe.Stages)
-            _stages.Add(TimingStageEdit.FromModel(stage, OnStageEdited));
+        if (document.Recipe.TotalDuration is { } total)
+        {
+            _totalDurationText = total.Duration.IsInvalidNumber
+                ? total.Duration.Text
+                : total.Duration.Number?.ToString("G", CultureInfo.InvariantCulture) ?? total.Duration.Text;
+            var idx = StepParameters.DurationUnitChoices.Index().FirstOrDefault(c => c.Item.Code == total.Unit, (-1, null!)).Index;
+            if (idx >= 0) _totalDurationUnitIndex = idx;
+        }
 
+        _schedule.Load(document.Recipe.Stages, OnScheduleEdited);
         SyncLists();
         SelectPackInternal(_packs.FirstOrDefault());
-        SelectStageInternal(_stages.FirstOrDefault());
         RebuildPackEditor();
         RebuildTimingEditor();
         Validate();
@@ -52,12 +63,18 @@ public sealed class RecipeEditorViewModel : EditNode
     public bool HasParameterPacks => ParameterPacks.Count > 0;
     public ParameterPackItem? SelectedPack { get; private set; }
     public bool HasSelectedPack => SelectedPack is not null;
-    public IReadOnlyList<TimingStageEdit> Stages { get; private set; } = [];
-    public bool HasStages => Stages.Count > 0;
-    public TimingStageEdit? SelectedStage { get; private set; }
-    public bool HasSelectedStage => SelectedStage is not null;
-    public bool CanMoveStageUp => SelectedStage is not null && _stages.IndexOf(SelectedStage) > 0;
-    public bool CanMoveStageDown => SelectedStage is not null && _stages.IndexOf(SelectedStage) is >= 0 and var idx && idx < _stages.Count - 1;
+    public IReadOnlyList<ScheduleNodeEdit> ScheduleRows => _schedule.Rows;
+    public bool HasStages => _schedule.Rows.Count > 0;
+    public IReadOnlyList<ScheduleNodeEdit> MarkedSchedule => _schedule.Marked;
+    public bool HasMarkedSchedule => _schedule.HasMarked;
+    public TimingStageEdit? SelectedStage => _schedule.Lead as TimingStageEdit ?? _schedule.Marked.OfType<TimingStageEdit>().FirstOrDefault();
+    public bool CanUngroupSchedule => _schedule.CanUngroup;
+    public bool CanMoveScheduleUp => _schedule.CanMoveUp;
+    public bool CanMoveScheduleDown => _schedule.CanMoveDown;
+    public IReadOnlyList<string> TotalDurationUnitLabels => DefaultDurationUnits;
+    public string TotalDurationUnitCode => StepParameters.DurationUnitChoices[_totalDurationUnitIndex].Code;
+    public string TotalDurationError { get; private set; } = "";
+    public bool HasTotalDurationError => TotalDurationError.Length > 0;
     public IReadOnlyList<StepParamCard> StepParamCards { get; private set; } = [];
     public bool HasStepParamCards => StepParamCards.Count > 0;
     public IReadOnlyList<StepParamCard> StepTimingCards { get; private set; } = [];
@@ -79,6 +96,14 @@ public sealed class RecipeEditorViewModel : EditNode
     public string? Name { get => _name; set => SetText(ref _name, value, nameof(Name)); }
     public string? ProductName { get => _productName; set => SetText(ref _productName, value, nameof(ProductName)); }
 
+    public string? TotalDurationText { get => _totalDurationText; set { if (_totalDurationText == value) return; _totalDurationText = value; Notify(nameof(TotalDurationText)); Validate(); MarkDirty(); } }
+
+    public int TotalDurationUnitIndex
+    {
+        get => _totalDurationUnitIndex;
+        set { if (value < 0 || value >= TotalDurationUnitLabels.Count || _totalDurationUnitIndex == value) return; _totalDurationUnitIndex = value; Notify(nameof(TotalDurationUnitIndex), nameof(TotalDurationUnitCode)); Validate(); MarkDirty(); }
+    }
+
     public int SelectedFlowIndex
     {
         get => RecipeScheduleOps.FindFlowIndex(AvailableFlows, _selectedFlowId);
@@ -99,7 +124,6 @@ public sealed class RecipeEditorViewModel : EditNode
     }
 
     public void SelectPack(ParameterPackItem? pack) { if (ReferenceEquals(SelectedPack, pack)) return; SelectPackInternal(pack); RebuildPackEditor(); Validate(); }
-
     public ParameterPackItem AddPack() => InsertPack(_packs.Count, new(Guid.CreateVersion7(), RecipeScheduleOps.NextPackName(_packs, "参数"), null, OnPackNameChanged));
 
     public ParameterPackItem? DuplicatePack() => SelectedPack is { } source
@@ -109,7 +133,7 @@ public sealed class RecipeEditorViewModel : EditNode
     public bool DeletePack()
     {
         if (SelectedPack is not { } target) return false;
-        var refs = _stages.Where(stage => stage.PackId == target.Id).Select(stage => stage.StageBadge).ToArray();
+        var refs = _schedule.AllStages().Where(stage => stage.PackId == target.Id).Select(stage => stage.StageBadge).ToArray();
         if (refs.Length > 0) { ShowMessage($"参数包“{target.Name}”正被时序 {string.Join("、", refs)} 引用，不能删除"); return false; }
         var idx = _packs.IndexOf(target);
         _packs.RemoveAt(idx);
@@ -121,22 +145,14 @@ public sealed class RecipeEditorViewModel : EditNode
         return true;
     }
 
-    public void SelectStage(TimingStageEdit? stage) { if (!ReferenceEquals(SelectedStage, stage)) SelectStageInternal(stage); }
-    public TimingStageEdit AddStage() => InsertStage(_stages.Count, new(SelectedPack?.Id ?? _packs.FirstOrDefault()?.Id, "", "min", OnStageEdited));
-    public TimingStageEdit? DuplicateStage() => SelectedStage is { } source ? InsertStage(_stages.IndexOf(source) + 1, source.Clone()) : null;
-    public void MoveStageUp() => MoveStage(-1);
-    public void MoveStageDown() => MoveStage(1);
-
-    public void DeleteStage()
-    {
-        if (SelectedStage is not { } target) return;
-        var idx = _stages.IndexOf(target);
-        _stages.RemoveAt(idx);
-        SyncLists();
-        SelectStageInternal(_stages.Count == 0 ? null : _stages[Math.Min(idx, _stages.Count - 1)]);
-        Validate();
-        MarkDirty();
-    }
+    public void SelectSchedule(ScheduleNodeEdit item, bool extend = false) { _schedule.Select(item, extend); NotifyScheduleSelection(); }
+    public TimingStageEdit AddStage() { var stage = _schedule.AddStage(SelectedPack?.Id ?? _packs.FirstOrDefault()?.Id, OnScheduleEdited); AfterScheduleMutated(); return stage; }
+    public TimingLoopEdit? GroupSchedule() { var loop = _schedule.Group(OnScheduleEdited); if (loop is not null) AfterScheduleMutated(); return loop; }
+    public void UngroupSchedule() { if (_schedule.Ungroup()) AfterScheduleMutated(); }
+    public IReadOnlyList<ScheduleNodeEdit> DuplicateSchedule() { var copies = _schedule.Duplicate(); if (copies.Count > 0) AfterScheduleMutated(); return copies; }
+    public void MoveScheduleUp() { if (_schedule.Move(-1)) AfterScheduleMutated(); }
+    public void MoveScheduleDown() { if (_schedule.Move(1)) AfterScheduleMutated(); }
+    public void DeleteSchedule() { if (_schedule.Delete()) AfterScheduleMutated(); }
 
     public void ClearOrphanParams()
     {
@@ -172,27 +188,7 @@ public sealed class RecipeEditorViewModel : EditNode
         return pack;
     }
 
-    private TimingStageEdit InsertStage(int index, TimingStageEdit stage)
-    {
-        _stages.Insert(index, stage);
-        SyncLists();
-        SelectStageInternal(stage);
-        Validate();
-        MarkDirty();
-        return stage;
-    }
-
-    private void MoveStage(int delta)
-    {
-        if (SelectedStage is not { } current) return;
-        var (idx, next) = (_stages.IndexOf(current), _stages.IndexOf(current) + delta);
-        if (idx < 0 || next < 0 || next >= _stages.Count) return;
-        (_stages[idx], _stages[next]) = (_stages[next], _stages[idx]);
-        SyncLists();
-        NotifyStageSelection();
-        Validate();
-        MarkDirty();
-    }
+    private void AfterScheduleMutated() { SyncLists(); Validate(); MarkDirty(); }
 
     private BurnInRecipe? TryBuild()
     {
@@ -200,7 +196,7 @@ public sealed class RecipeEditorViewModel : EditNode
         string message;
         try
         {
-            recipe = BuildRecipe(Name ?? "", ProductName ?? "");
+            (recipe, _) = BuildRecipe(Name ?? "", ProductName ?? "");
             var analysis = RecipeParameterAnalysis.Run(recipe, SelectedFlow);
             message = analysis.Problems.Count > 0 ? $"有 {analysis.Problems.Count} 处问题，没有保存" : "";
         }
@@ -209,13 +205,19 @@ public sealed class RecipeEditorViewModel : EditNode
         return message.Length == 0 ? recipe : null;
     }
 
-    private BurnInRecipe BuildRecipe(string name, string productName) => new(name, productName)
+    private (BurnInRecipe Recipe, Dictionary<RecipeScheduleItem, ScheduleNodeEdit> Sources) BuildRecipe(string name, string productName)
     {
-        FlowId = _selectedFlowId,
-        ParameterPacks = [.. _packs.Select(pack => pack.ToModel())],
-        StepTimings = RecipeScheduleOps.CopyNonEmpty(_stepTimingStore),
-        Stages = [.. _stages.Select(stage => stage.ToModel())]
-    };
+        var (items, sources) = _schedule.Build();
+        var recipe = new BurnInRecipe(name, productName)
+        {
+            FlowId = _selectedFlowId,
+            ParameterPacks = [.. _packs.Select(pack => pack.ToModel())],
+            StepTimings = RecipeScheduleOps.CopyNonEmpty(_stepTimingStore),
+            Stages = items,
+            TotalDuration = RecipeScheduleOps.ParseOptionalDuration(_totalDurationText, TotalDurationUnitCode)
+        };
+        return (recipe, sources);
+    }
 
     private void RebuildPackEditor()
     {
@@ -234,8 +236,7 @@ public sealed class RecipeEditorViewModel : EditNode
     private void RebuildTimingEditor()
     {
         StepTimingCards = SelectedFlow is { } flow
-            ? FlowPreviewBuilder.BuildTimingCards(flow.Plan, _stepTimingStore, _extraStepTimings, OnTimingParamEdited)
-            : [];
+            ? FlowPreviewBuilder.BuildTimingCards(flow.Plan, _stepTimingStore, _extraStepTimings, OnTimingParamEdited) : [];
         Notify(nameof(StepTimingCards), nameof(HasStepTimingCards));
     }
 
@@ -258,35 +259,33 @@ public sealed class RecipeEditorViewModel : EditNode
         MarkDirty();
     }
 
-    private void OnPackNameChanged(ParameterPackItem _) { foreach (var stage in _stages) stage.SyncPacks(_packs); Validate(); MarkDirty(); }
-    private void OnStageEdited() { Validate(); MarkDirty(); }
+    private void OnPackNameChanged(ParameterPackItem _) { RecipeScheduleOps.SyncStages(_schedule.AllStages(), _packs); Validate(); MarkDirty(); }
+    private void OnScheduleEdited() { Validate(); MarkDirty(); }
 
     private void Validate()
     {
-        var recipe = BuildRecipe(string.IsNullOrWhiteSpace(_name) ? "临时" : _name, string.IsNullOrWhiteSpace(_productName) ? "临时" : _productName);
+        var (recipe, sources) = BuildRecipe(string.IsNullOrWhiteSpace(_name) ? "临时" : _name, string.IsNullOrWhiteSpace(_productName) ? "临时" : _productName);
         _analysis = RecipeParameterAnalysis.Run(recipe, SelectedFlow);
-        RecipeScheduleOps.ApplyErrors(_analysis, _packs, SelectedPack, StepParamCards, StepTimingCards, _stages);
+        var allStages = _schedule.AllStages();
+        TotalDurationError = RecipeScheduleOps.ApplyErrors(_analysis, _packs, SelectedPack, StepParamCards, StepTimingCards, sources, _schedule.Rows, allStages);
+        RecipeScheduleOps.UpdateStageSummaries(allStages, _packs, SelectedFlow);
 
-        Timeline = RecipeTimeline.Build(SelectedFlow, recipe.ParameterPacks, recipe.Stages, recipe.StepTimings);
+        Timeline = RecipeTimeline.Build(SelectedFlow, recipe.ParameterPacks, recipe.Stages, recipe.StepTimings, recipe.TotalDuration);
         TimelineSummary = FlowPreviewBuilder.FormatScheduleSummary(Timeline);
-        for (var i = 0; i < _stages.Count && i < Timeline.Stages.Count; i++)
-            _stages[i].SetSummary(RecipeScheduleOps.FormatStageSummary(Timeline.Stages[i]));
-
-        Notify(nameof(Timeline), nameof(HasTimeline), nameof(TimelineSummary),
+        Notify(nameof(Timeline), nameof(HasTimeline), nameof(TimelineSummary), nameof(TotalDurationError), nameof(HasTotalDurationError),
             nameof(IsFlowMissing), nameof(HasOrphanParams), nameof(OrphanNotice), nameof(MissingFlowNotice), nameof(EmptyParamsMessage));
     }
 
     private void SyncLists()
     {
         ParameterPacks = [.. _packs];
-        RecipeScheduleOps.SyncStages(_stages, _packs);
-        Stages = [.. _stages];
-        Notify(nameof(ParameterPacks), nameof(HasParameterPacks), nameof(Stages), nameof(HasStages));
+        RecipeScheduleOps.SyncStages(_schedule.AllStages(), _packs);
+        Notify(nameof(ParameterPacks), nameof(HasParameterPacks), nameof(ScheduleRows), nameof(HasStages));
+        NotifyScheduleSelection();
     }
 
     private void SelectPackInternal(ParameterPackItem? pack) { SelectedPack = pack; foreach (var item in _packs) item.SetSelected(ReferenceEquals(item, pack)); Notify(nameof(SelectedPack), nameof(HasSelectedPack)); }
-    private void SelectStageInternal(TimingStageEdit? stage) { SelectedStage = stage; foreach (var item in _stages) item.SetSelected(ReferenceEquals(item, stage)); NotifyStageSelection(); }
-    private void NotifyStageSelection() => Notify(nameof(SelectedStage), nameof(HasSelectedStage), nameof(CanMoveStageUp), nameof(CanMoveStageDown));
+    private void NotifyScheduleSelection() => Notify(nameof(MarkedSchedule), nameof(HasMarkedSchedule), nameof(SelectedStage), nameof(CanUngroupSchedule), nameof(CanMoveScheduleUp), nameof(CanMoveScheduleDown));
     private void SetText(ref string? target, string? value, string name) { if (target == value) return; target = value; Notify(name); MarkDirty(); }
     private void MarkDirty() { IsDirty = true; Notify(nameof(IsDirty)); ShowMessage(""); }
     private void ShowMessage(string text) { Message = text; Notify(nameof(Message)); }

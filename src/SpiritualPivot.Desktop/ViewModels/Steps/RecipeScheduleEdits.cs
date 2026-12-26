@@ -49,12 +49,7 @@ public sealed class ParameterPackItem : EditNode
         }
     }
 
-    internal void SetError(string error)
-    {
-        if (Error == error) return;
-        Error = error;
-        Notify(nameof(Error), nameof(HasError));
-    }
+    internal void SetError(string error) { if (Error == error) return; Error = error; Notify(nameof(Error), nameof(HasError)); }
 
     internal void SetStageRefCount(int count)
     {
@@ -63,12 +58,7 @@ public sealed class ParameterPackItem : EditNode
         Notify(nameof(StageRefCount), nameof(HasStageRefs), nameof(StageRefBadge));
     }
 
-    internal void SetSelected(bool selected)
-    {
-        if (IsSelected == selected) return;
-        IsSelected = selected;
-        Notify(nameof(IsSelected));
-    }
+    internal void SetSelected(bool selected) { if (IsSelected == selected) return; IsSelected = selected; Notify(nameof(IsSelected)); }
 
     internal RecipeParameterPack ToModel() => new(Id, _name, RecipeScheduleOps.CopyNonEmpty(ParamStore));
 
@@ -83,8 +73,8 @@ public sealed class ParameterPackItem : EditNode
     }
 }
 
-/// <summary>时序编辑器中的单个运行阶段：绑定参数包并设定运行时长。</summary>
-public sealed class TimingStageEdit : EditNode
+/// <summary>时序编辑器中的单个运行阶段：绑定参数包、时长与单段循环次数。</summary>
+public sealed class TimingStageEdit : ScheduleNodeEdit
 {
     private static readonly IReadOnlyList<string> DefaultUnitLabels =
         [.. StepParameters.DurationUnitChoices.Select(choice => choice.Label)];
@@ -93,12 +83,13 @@ public sealed class TimingStageEdit : EditNode
     private IReadOnlyList<ParameterPackItem> _packs = [];
     private int _selectedPackIndex = -1;
     private string? _durationText;
+    private string? _repeatText;
     private int _unitIndex = 1;
     private bool _syncing;
 
-    internal TimingStageEdit(Guid? packId, string? durationText, string unitCode, Action onEdited)
+    internal TimingStageEdit(Guid? packId, string? durationText, string unitCode, string? repeatText, Action onEdited)
     {
-        (PackId, _durationText, _onEdited) = (packId, durationText, onEdited);
+        (PackId, _durationText, _repeatText, _onEdited) = (packId, durationText, repeatText, onEdited);
         var idx = StepParameters.DurationUnitChoices.Index()
             .FirstOrDefault(item => item.Item.Code == unitCode, (-1, null!)).Index;
         _unitIndex = idx >= 0 ? idx : 1;
@@ -111,9 +102,6 @@ public sealed class TimingStageEdit : EditNode
     public IReadOnlyList<string> UnitLabels => DefaultUnitLabels;
     public string UnitCode => StepParameters.DurationUnitChoices[_unitIndex].Code;
     public string Summary { get; private set; } = "";
-    public string Error { get; private set; } = "";
-    public bool HasError => Error.Length > 0;
-    public bool IsSelected { get; private set; }
 
     /// <summary>刷新下拉列表时界面会短暂写入 -1，忽略。</summary>
     public int SelectedPackIndex
@@ -132,13 +120,7 @@ public sealed class TimingStageEdit : EditNode
     public string? DurationText
     {
         get => _durationText;
-        set
-        {
-            if (_durationText == value) return;
-            _durationText = value;
-            Notify(nameof(DurationText));
-            _onEdited();
-        }
+        set { if (_durationText == value) return; _durationText = value; Notify(nameof(DurationText)); _onEdited(); }
     }
 
     public int UnitIndex
@@ -153,33 +135,26 @@ public sealed class TimingStageEdit : EditNode
         }
     }
 
-    internal void SetIndex(int index)
+    public string? RepeatText
     {
-        if (Index == index) return;
-        Index = index;
-        Notify(nameof(Index), nameof(StageBadge));
+        get => _repeatText;
+        set
+        {
+            if (_repeatText == value) return;
+            _repeatText = value;
+            Notify(nameof(RepeatText), nameof(IsRepeatInvalid));
+            _onEdited();
+        }
     }
 
-    internal void SetSelected(bool selected)
-    {
-        if (IsSelected == selected) return;
-        IsSelected = selected;
-        Notify(nameof(IsSelected));
-    }
+    /// <summary>不是正整数时为 0，由校验提示。</summary>
+    internal int RepeatCount => int.TryParse(_repeatText, NumberStyles.AllowLeadingWhite | NumberStyles.AllowTrailingWhite,
+        CultureInfo.InvariantCulture, out var value) ? value : 0;
 
-    internal void SetSummary(string summary)
-    {
-        if (Summary == summary) return;
-        Summary = summary;
-        Notify(nameof(Summary));
-    }
+    public bool IsRepeatInvalid => RepeatCount < 1;
 
-    internal void SetError(string error)
-    {
-        if (Error == error) return;
-        Error = error;
-        Notify(nameof(Error), nameof(HasError));
-    }
+    internal void SetIndex(int index) { if (Index == index) return; Index = index; Notify(nameof(Index), nameof(StageBadge)); }
+    internal void SetSummary(string summary) { if (Summary == summary) return; Summary = summary; Notify(nameof(Summary)); }
 
     internal void SyncPacks(IReadOnlyList<ParameterPackItem> packs)
     {
@@ -199,9 +174,9 @@ public sealed class TimingStageEdit : EditNode
         }
     }
 
-    internal RecipeStage ToModel() => new(PackId ?? Guid.Empty, ParseDuration(), UnitCode);
+    internal RecipeStage ToModel() => new(PackId ?? Guid.Empty, ParseDuration(), UnitCode, RepeatCount);
 
-    internal TimingStageEdit Clone() => new(PackId, _durationText, UnitCode, _onEdited);
+    internal override ScheduleNodeEdit Clone() => new TimingStageEdit(PackId, _durationText, UnitCode, _repeatText, _onEdited);
 
     private StepParamValue ParseDuration()
     {
@@ -218,6 +193,38 @@ public sealed class TimingStageEdit : EditNode
         var text = stage.Duration.IsInvalidNumber
             ? stage.Duration.Text
             : stage.Duration.Number?.ToString("G", CultureInfo.InvariantCulture) ?? stage.Duration.Text;
-        return new(stage.PackId == Guid.Empty ? null : stage.PackId, text, stage.Unit, onEdited);
+        return new(stage.PackId == Guid.Empty ? null : stage.PackId, text, stage.Unit,
+            stage.RepeatCount.ToString(CultureInfo.InvariantCulture), onEdited);
+    }
+}
+
+/// <summary>时序编辑器中的循环容器，可嵌套包裹多个阶段或子循环。</summary>
+public sealed class TimingLoopEdit(string count, Action onEdited) : ScheduleNodeEdit, IScheduleContainer
+{
+    public List<ScheduleNodeEdit> Items { get; } = [];
+
+    public string? CountText
+    {
+        get;
+        set
+        {
+            if (field == value) return;
+            field = value;
+            Notify(nameof(CountText), nameof(IsCountInvalid));
+            onEdited();
+        }
+    } = count;
+
+    /// <summary>不是正整数时为 0，由校验提示。</summary>
+    internal int Count => int.TryParse(CountText, NumberStyles.AllowLeadingWhite | NumberStyles.AllowTrailingWhite,
+        CultureInfo.InvariantCulture, out var value) ? value : 0;
+
+    public bool IsCountInvalid => Count < 1;
+
+    internal override ScheduleNodeEdit Clone()
+    {
+        var copy = new TimingLoopEdit(CountText ?? "", onEdited);
+        ScheduleTreeEdit.Insert(copy, 0, [.. Items.Select(item => item.Clone())]);
+        return copy;
     }
 }

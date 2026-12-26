@@ -1,9 +1,10 @@
+using System.Globalization;
 using SpiritualPivot.Kernel.Recipes;
 using SpiritualPivot.Kernel.Steps;
 
 namespace SpiritualPivot.Desktop.ViewModels.Steps;
 
-/// <summary>参数包命名、步骤参数同步、错误映射与时序摘要辅助方法。</summary>
+/// <summary>参数包命名、步骤参数同步、时序树错误映射与摘要辅助方法。</summary>
 internal static class RecipeScheduleOps
 {
     public static IReadOnlyDictionary<Guid, IReadOnlyDictionary<string, StepParamValue>> CopyNonEmpty(
@@ -28,15 +29,27 @@ internal static class RecipeScheduleOps
         else store[card.StepId] = map;
     }
 
-    public static void ApplyErrors(
+    public static RecipeDuration? ParseOptionalDuration(string? text, string unitCode)
+    {
+        var trimmed = text?.Trim() ?? "";
+        if (trimmed.Length == 0) return null;
+        var value = double.TryParse(trimmed, NumberStyles.Float, CultureInfo.InvariantCulture, out var num) && double.IsFinite(num)
+            ? StepParamValue.FromNumber(num)
+            : StepParamValue.InvalidNumber(trimmed);
+        return new(value, unitCode);
+    }
+
+    public static string ApplyErrors(
         RecipeParameterAnalysis analysis,
         IReadOnlyList<ParameterPackItem> packs,
         ParameterPackItem? selectedPack,
         IReadOnlyList<StepParamCard> moduleCards,
         IReadOnlyList<StepParamCard> timingCards,
-        IReadOnlyList<TimingStageEdit> stages)
+        Dictionary<RecipeScheduleItem, ScheduleNodeEdit> scheduleSources,
+        IReadOnlyList<ScheduleNodeEdit> scheduleRows,
+        IReadOnlyList<TimingStageEdit> allStages)
     {
-        var refs = stages.Where(s => s.PackId is not null).GroupBy(s => s.PackId!.Value).ToDictionary(g => g.Key, g => g.Count());
+        var refs = allStages.Where(s => s.PackId is not null).GroupBy(s => s.PackId!.Value).ToDictionary(g => g.Key, g => g.Count());
         foreach (var pack in packs)
         {
             pack.SetStageRefCount(refs.GetValueOrDefault(pack.Id));
@@ -47,11 +60,13 @@ internal static class RecipeScheduleOps
 
         if (selectedPack is not null)
             MapCardErrors(analysis.Problems.Where(p => p.PackId == selectedPack.Id && p.StepId is not null), moduleCards);
+        MapCardErrors(analysis.Problems.Where(p => p.PackId is null && p.ScheduleItem is null && !p.IsTotalDuration && p.StepId is not null), timingCards);
 
-        MapCardErrors(analysis.Problems.Where(p => p.PackId is null && p.StageIndex is null && p.StepId is not null), timingCards);
+        var byNode = analysis.Problems.Where(p => p.ScheduleItem is not null && scheduleSources.ContainsKey(p.ScheduleItem))
+            .ToLookup(p => scheduleSources[p.ScheduleItem!], p => p.Message.TrimEnd('。'), ReferenceEqualityComparer.Instance);
+        foreach (var row in scheduleRows) row.SetError(string.Join("；", byNode[row]));
 
-        for (var i = 0; i < stages.Count; i++)
-            stages[i].SetError(string.Join("；", analysis.Problems.Where(p => p.StageIndex == i).Select(p => p.Message.TrimEnd('。'))));
+        return string.Join("；", analysis.Problems.Where(p => p.IsTotalDuration).Select(p => p.Message.TrimEnd('。')));
     }
 
     private static void MapCardErrors(IEnumerable<RecipeParamProblem> problems, IReadOnlyList<StepParamCard> cards)
@@ -65,8 +80,7 @@ internal static class RecipeScheduleOps
     public static string NextPackName(IReadOnlyList<ParameterPackItem> packs, string prefix)
     {
         var used = new HashSet<string>(packs.Select(p => p.Name.Trim()), StringComparer.OrdinalIgnoreCase);
-        for (var n = 1; ; n++)
-            if (!used.Contains($"{prefix}{n}")) return $"{prefix}{n}";
+        for (var n = 1; ; n++) if (!used.Contains($"{prefix}{n}")) return $"{prefix}{n}";
     }
 
     public static string NextCopyName(IReadOnlyList<ParameterPackItem> packs, string baseName)
@@ -74,16 +88,32 @@ internal static class RecipeScheduleOps
         var used = new HashSet<string>(packs.Select(p => p.Name.Trim()), StringComparer.OrdinalIgnoreCase);
         var candidate = $"{baseName} 副本";
         if (!used.Contains(candidate)) return candidate;
-        for (var n = 2; ; n++)
-            if (!used.Contains($"{candidate} {n}")) return $"{candidate} {n}";
+        for (var n = 2; ; n++) if (!used.Contains($"{candidate} {n}")) return $"{candidate} {n}";
     }
 
-    public static string FormatStageSummary(RecipeTimelineStage stage)
+    public static void UpdateStageSummaries(
+        IReadOnlyList<TimingStageEdit> stages,
+        IReadOnlyList<ParameterPackItem> packs,
+        TestFlow? flow)
     {
-        var parts = new List<string>(3) { stage.PackName };
-        if (stage.DurationSeconds > 0) parts.Add(StepParameters.FormatDuration(stage.DurationSeconds));
-        if (stage.RailSummaries.Count > 0) parts.Add(string.Join(" | ", stage.RailSummaries.Values));
-        return string.Join(" · ", parts);
+        var packMap = packs.ToDictionary(p => p.Id);
+        var moduleSteps = flow?.Plan.ModuleParameterSteps() ?? [];
+        foreach (var stage in stages)
+        {
+            var pack = stage.PackId is { } id && packMap.TryGetValue(id, out var found) ? found : null;
+            var parts = new List<string>(4) { pack is not null && !string.IsNullOrWhiteSpace(pack.Name) ? pack.Name.Trim() : "未选参数包" };
+            var model = stage.ToModel();
+            if (StepParameters.TryConvertDurationSeconds(model.Duration, model.Unit, out var sec))
+                parts.Add(stage.RepeatCount > 1 ? $"{StepParameters.FormatDuration(sec)} ×{stage.RepeatCount}" : StepParameters.FormatDuration(sec));
+            if (pack is not null && moduleSteps.Count > 0)
+            {
+                var summaries = moduleSteps.Where(s => pack.ParamStore.TryGetValue(s.StepId, out var vals) && vals.Count > 0)
+                    .Select(s => StepParameters.FormatSummary(s.FunctionCode, false, pack.ParamStore[s.StepId]))
+                    .Where(text => text.Length > 0).ToArray();
+                if (summaries.Length > 0) parts.Add(string.Join(" | ", summaries));
+            }
+            stage.SetSummary(string.Join(" · ", parts));
+        }
     }
 
     public static void RemoveOrphans(
@@ -119,8 +149,7 @@ internal static class RecipeScheduleOps
     public static int FindFlowIndex(IReadOnlyList<TestFlow> flows, Guid? selectedFlowId)
     {
         if (selectedFlowId is null) return 0;
-        for (var i = 0; i < flows.Count; i++)
-            if (flows[i].Id == selectedFlowId.Value) return i + 1;
+        for (var i = 0; i < flows.Count; i++) if (flows[i].Id == selectedFlowId.Value) return i + 1;
         return -1;
     }
 }

@@ -99,11 +99,62 @@ public sealed class StepPlanFormatTests : IDisposable
             power["currentMin"].Number, power["currentMax"].Number));
         Assert.Equal(("CC", 2.5d, 60d, "s"), (load["mode"].Text, load["value"].Number, wait["duration"].Number, wait["unit"].Text));
         Assert.Equal(
-            [(Guid.Parse(Pack1IdText), 10d, "min"), (Guid.Parse(Pack2IdText), 20d, "min"), (Guid.Parse(Pack1IdText), 15d, "min")],
-            recipe.Stages.Select(s => (s.PackId, s.Duration.Number!.Value, s.Unit)));
+            [(Guid.Parse(Pack1IdText), 10d, "min", 1), (Guid.Parse(Pack2IdText), 20d, "min", 1), (Guid.Parse(Pack1IdText), 15d, "min", 1)],
+            recipe.Stages.OfType<RecipeStage>().Select(s => (s.PackId, s.Duration.Number!.Value, s.Unit, s.RepeatCount)));
 
         var savedPath = _recipeStore.Create(_root, "r2", recipe).FilePath;
         Assert.Equal(Compact(GoodRecipeV2), Compact(File.ReadAllText(savedPath)));
+    }
+
+    [Fact]
+    public void RecipeWithStageRepeatNestedLoopsAndTotalDuration_RoundTripsAndRejectsInvalidJson()
+    {
+        var pack1Id = Guid.Parse(Pack1IdText);
+        var pack2Id = Guid.Parse(Pack2IdText);
+        var recipe = new BurnInRecipe("循环总时长配方", "PSU-Loop")
+        {
+            FlowId = Guid.Parse(FlowIdText),
+            ParameterPacks = [new(pack1Id, "参数1"), new(pack2Id, "参数2")],
+            TotalDuration = new(StepParamValue.FromNumber(4), "h"),
+            Stages =
+            [
+                new RecipeStage(pack1Id, StepParamValue.FromNumber(10), "min", RepeatCount: 5),
+                new RecipeStageLoop(3, [
+                    new RecipeStage(pack2Id, StepParamValue.FromNumber(20), "min"),
+                    new RecipeStage(pack1Id, StepParamValue.FromNumber(5), "min", RepeatCount: 2)
+                ])
+            ]
+        };
+
+        var path = _recipeStore.Create(_root, "looped", recipe).FilePath;
+        var text = File.ReadAllText(path);
+        Assert.Contains("\"totalDuration\"", text);
+        Assert.Contains("\"repeat\": 5", text);
+        Assert.Contains("\"items\"", text);
+
+        var loaded = _recipeStore.Load(path).Recipe;
+        Assert.Equal((4d, "h"), (loaded.TotalDuration!.Duration.Number, loaded.TotalDuration.Unit));
+        var first = Assert.IsType<RecipeStage>(loaded.Stages[0]);
+        Assert.Equal((pack1Id, 10d, "min", 5), (first.PackId, first.Duration.Number, first.Unit, first.RepeatCount));
+        var loop = Assert.IsType<RecipeStageLoop>(loaded.Stages[1]);
+        Assert.Equal((3, 2), (loop.Count, loop.Items.Count));
+        Assert.Equal(1, Assert.IsType<RecipeStage>(loop.Items[0]).RepeatCount);
+        Assert.Equal(2, Assert.IsType<RecipeStage>(loop.Items[1]).RepeatCount);
+
+        // 严格拒绝非法循环次数、小数 repeat、空 items、超深嵌套与非法总时长。
+        Assert.Contains("正整数", Assert.Throws<InvalidDataException>(() => LoadRecipe(text.Replace("\"repeat\": 5", "\"repeat\": 0"))).Message);
+        Assert.Contains("必须为整数", Assert.Throws<InvalidDataException>(() => LoadRecipe(text.Replace("\"repeat\": 5", "\"repeat\": 1.5"))).Message);
+        Assert.Contains("正整数", Assert.Throws<InvalidDataException>(() => LoadRecipe(text.Replace("\"repeat\": 3", "\"repeat\": 0"))).Message);
+        Assert.Contains("不能为空", Assert.Throws<InvalidDataException>(() => LoadRecipe(GoodRecipeV2.Replace(
+            $"\"{Pack1IdText}\",\"duration\":10,\"unit\":\"min\"", $"\"{Pack1IdText}\",\"duration\":10,\"unit\":\"min\"").Replace(
+            $"\"stages\": [", $"\"stages\": [{{\"repeat\":2,\"items\":[]}},"))).Message);
+        Assert.Contains("总测试时长", Assert.Throws<InvalidDataException>(() => LoadRecipe(text.Replace("\"unit\": \"h\"", "\"unit\": \"ms\""))).Message);
+
+        // 超过 10 层嵌套直接拒绝。
+        var nested = "{\"packId\":\"" + Pack1IdText + "\",\"duration\":1,\"unit\":\"min\"}";
+        for (var i = 0; i <= StepPlanAnalysis.MaxDepth; i++) nested = $"{{\"repeat\":2,\"items\":[{nested}]}}";
+        var tooDeep = $$"""{"version":2,"name":"D","productName":"P","flowId":"{{FlowIdText}}","stages":[{{nested}}]}""";
+        Assert.Contains("超过 10 层", Assert.Throws<InvalidDataException>(() => LoadRecipe(tooDeep)).Message);
     }
 
     [Fact]

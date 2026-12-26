@@ -127,12 +127,12 @@ public sealed class TestFlowAndRecipeEditorTests : IDisposable
         var s2 = editor.AddStage();
         s2.SelectedPackIndex = 1;
         s2.DurationText = "20";
-        var s3 = editor.DuplicateStage()!;
+        var s3 = Assert.IsType<TimingStageEdit>(Assert.Single(editor.DuplicateSchedule()));
         s3.SelectedPackIndex = 0;
         s3.DurationText = "15";
 
         Assert.Equal((2700d, 30d), (editor.Timeline!.TotalDurationSeconds, editor.Timeline.FlowStepDurationSeconds));
-        Assert.Equal("总时长：45m · 3 段时序 · 单次步骤时长 30s", editor.TimelineSummary);
+        Assert.Equal("总时长：45m · 单次步骤时长 30s", editor.TimelineSummary);
         Assert.Equal((2, 1), (pack1.StageRefCount, pack2.StageRefCount));
 
         // 重命名参数包后，时序下拉、摘要与时间轴即时同步。
@@ -146,18 +146,92 @@ public sealed class TestFlowAndRecipeEditorTests : IDisposable
         Assert.Contains("#1", editor.Message);
 
         // 上移/下移阶段顺序并保存落盘，核实参数包不含 wait 且 StepTimings 独立保存。
-        editor.SelectStage(s2);
-        Assert.True(editor.CanMoveStageUp);
-        editor.MoveStageUp();
-        Assert.Equal([s2, s1, s3], editor.Stages);
+        editor.SelectSchedule(s2);
+        Assert.True(editor.CanMoveScheduleUp);
+        editor.MoveScheduleUp();
+        Assert.Equal(new ScheduleNodeEdit[] { s2, s1, s3 }, editor.ScheduleRows);
         Assert.True(editor.Save());
 
         var reloaded = _recipeStore.Load(doc.FilePath).Recipe;
         Assert.Equal(["低压工况", "参数2"], reloaded.ParameterPacks.Select(p => p.Name));
         Assert.All(reloaded.ParameterPacks, p => Assert.False(p.StepParams.ContainsKey(hold.StepId)));
         Assert.Equal((30d, "s"), (reloaded.StepTimings[hold.StepId]["duration"].Number, reloaded.StepTimings[hold.StepId]["unit"].Text));
-        Assert.Equal([(pack2.Id, 20d, "min"), (pack1.Id, 10d, "min"), (pack1.Id, 15d, "min")],
-            reloaded.Stages.Select(s => (s.PackId, s.Duration.Number!.Value, s.Unit)));
+        Assert.Equal([(pack2.Id, 20d, "min", 1), (pack1.Id, 10d, "min", 1), (pack1.Id, 15d, "min", 1)],
+            reloaded.Stages.OfType<RecipeStage>().Select(s => (s.PackId, s.Duration.Number!.Value, s.Unit, s.RepeatCount)));
+    }
+
+    [Fact]
+    public void ScheduleLoops_StageRepeat_AndExternalTotalDuration_SupportGroupingValidationAndAutoClean()
+    {
+        var flowDir = Path.Combine(_root, "Flows");
+        var recipeDir = Path.Combine(_root, "Recipes");
+        var flow = new TestFlow(Guid.CreateVersion7(), "基础流程", new StepPlan([new PlanStep("power"), new PlanStep("power", true)]));
+        _flowStore.Create(flowDir, "base", flow);
+
+        var recipesVm = new RecipePageViewModel(_recipeStore, _flowStore, recipeDir, flowDir);
+        var doc = recipesVm.Create("loop-recipe", "循环总时长", "PSU-L", flow.Id);
+        recipesVm.Edit(recipesVm.Items.Single());
+        var editor = recipesVm.Editor!;
+
+        // 空时序设置外部总时长时必须拦截保存。
+        editor.TotalDurationText = "60";
+        Assert.True(editor.HasTotalDurationError);
+        Assert.False(editor.Save());
+
+        var pack1 = editor.AddPack();
+        var pack2 = editor.AddPack();
+        editor.SelectTab(RecipeEditorTab.Schedule);
+
+        // 单段循环 5 次 × 10m = 50m；第二段 20m；组合为循环 × 2 = 140m。
+        var s1 = editor.AddStage();
+        s1.SelectedPackIndex = 0;
+        s1.DurationText = "10";
+        s1.RepeatText = "0";
+        Assert.True(s1.IsRepeatInvalid);
+        Assert.False(editor.Save());
+        s1.RepeatText = "5";
+
+        var s2 = editor.AddStage();
+        s2.SelectedPackIndex = 1;
+        s2.DurationText = "20";
+
+        // Shift 连选两项并打包为循环，验证嵌套循环内参数包删除保护。
+        editor.SelectSchedule(s1);
+        editor.SelectSchedule(s2, extend: true);
+        var loop = editor.GroupSchedule()!;
+        Assert.Equal(2, loop.Count);
+        Assert.Equal([loop, s1, s2], editor.ScheduleRows);
+        Assert.Equal((0, 1, 1), (loop.Depth, s1.Depth, s2.Depth));
+        Assert.Equal(8400d, editor.Timeline!.CycleDurationSeconds);
+
+        // pack2 位于嵌套循环内，仍被保护不可删除。
+        editor.SelectPack(pack2);
+        Assert.False(editor.DeletePack());
+        Assert.Contains("#2", editor.Message);
+
+        // 外部总时长 200m（> 单轮 140m）自动回绕并截断，允许保存。
+        editor.TotalDurationText = "200";
+        Assert.False(editor.HasTotalDurationError);
+        Assert.Equal(12000d, editor.Timeline.TotalDurationSeconds);
+        Assert.Contains("单轮", editor.TimelineSummary);
+        Assert.True(editor.Save());
+
+        // 重开验证树形循环与总时长完整往返。
+        recipesVm.CloseEditor();
+        recipesVm.Edit(recipesVm.Items.Single());
+        var reopened = recipesVm.Editor!;
+        Assert.Equal("200", reopened.TotalDurationText);
+        var reopenedLoop = Assert.IsType<TimingLoopEdit>(reopened.ScheduleRows[0]);
+        Assert.Equal(2, reopenedLoop.Count);
+        Assert.Equal("5", Assert.IsType<TimingStageEdit>(reopened.ScheduleRows[1]).RepeatText);
+
+        // 删除循环内全部阶段自动清理空父循环。
+        reopened.SelectSchedule(reopened.ScheduleRows[1]);
+        reopened.SelectSchedule(reopened.ScheduleRows[2], extend: true);
+        reopened.DeleteSchedule();
+        Assert.Empty(reopened.ScheduleRows);
+        Assert.True(reopened.HasTotalDurationError);
+        _ = pack1;
     }
 
     [Fact]
@@ -185,7 +259,7 @@ public sealed class TestFlowAndRecipeEditorTests : IDisposable
                 [activeWait.StepId] = new Dictionary<string, StepParamValue> { ["duration"] = StepParamValue.FromNumber(15), ["unit"] = StepParamValue.FromText("s") },
                 [removedWait.StepId] = new Dictionary<string, StepParamValue> { ["duration"] = StepParamValue.FromNumber(5), ["unit"] = StepParamValue.FromText("s") }
             },
-            Stages = [new(p1.Id, StepParamValue.FromNumber(10), "min")]
+            Stages = [new RecipeStage(p1.Id, StepParamValue.FromNumber(10), "min")]
         };
 
         // 边界严格拦截：参数包禁止存放 wait 步骤，StepTimings 禁止存放模块步骤。

@@ -24,18 +24,21 @@ public partial class RecipeParamEditorView : UserControl
     private void OnDuplicatePackClick(object? sender, RoutedEventArgs e) => Editor?.DuplicatePack();
     private void OnDeletePackClick(object? sender, RoutedEventArgs e) => Editor?.DeletePack();
     private void OnAddStageClick(object? sender, RoutedEventArgs e) => Editor?.AddStage();
-    private void OnDuplicateStageClick(object? sender, RoutedEventArgs e) => Editor?.DuplicateStage();
-    private void OnMoveStageUpClick(object? sender, RoutedEventArgs e) => Editor?.MoveStageUp();
-    private void OnMoveStageDownClick(object? sender, RoutedEventArgs e) => Editor?.MoveStageDown();
-    private void OnDeleteStageClick(object? sender, RoutedEventArgs e) => Editor?.DeleteStage();
+    private void OnGroupScheduleClick(object? sender, RoutedEventArgs e) => Editor?.GroupSchedule();
+    private void OnUngroupScheduleClick(object? sender, RoutedEventArgs e) => Editor?.UngroupSchedule();
+    private void OnDuplicateScheduleClick(object? sender, RoutedEventArgs e) => Editor?.DuplicateSchedule();
+    private void OnMoveScheduleUpClick(object? sender, RoutedEventArgs e) => Editor?.MoveScheduleUp();
+    private void OnMoveScheduleDownClick(object? sender, RoutedEventArgs e) => Editor?.MoveScheduleDown();
+    private void OnDeleteScheduleClick(object? sender, RoutedEventArgs e) => Editor?.DeleteSchedule();
 
     private void OnPackCardPressed(object? sender, PointerPressedEventArgs e)
     {
         if (sender is Control { DataContext: ParameterPackItem pack }) Editor?.SelectPack(pack);
     }
 
-    private void OnStageCardPressed(object? sender, PointerPressedEventArgs e)
+    private void OnScheduleCardPressed(object? sender, PointerPressedEventArgs e)
     {
-        if (sender is Control { DataContext: TimingStageEdit stage }) Editor?.SelectStage(stage);
+        if (sender is Control { DataContext: ScheduleNodeEdit node })
+            Editor?.SelectSchedule(node, extend: e.KeyModifiers.HasFlag(KeyModifiers.Shift));
     }
 }

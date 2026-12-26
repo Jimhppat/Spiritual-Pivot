@@ -2,7 +2,7 @@ using SpiritualPivot.Kernel.Steps;
 
 namespace SpiritualPivot.Kernel.Recipes;
 
-/// <summary>配方内可复用的命名参数包，按流程步骤标识保存源/载设定值。</summary>
+/// <summary>配方内可复用的命名模块参数包，按流程步骤标识保存源/载设定值。</summary>
 public sealed record RecipeParameterPack
 {
     public const int MaxNameLength = 64;
@@ -25,8 +25,23 @@ public sealed record RecipeParameterPack
     public IReadOnlyDictionary<Guid, IReadOnlyDictionary<string, StepParamValue>> StepParams { get; init; }
 }
 
-/// <summary>配方时序中的单个运行阶段：引用指定参数包并设定运行时长。</summary>
-public sealed record RecipeStage(Guid PackId, StepParamValue Duration, string Unit);
+/// <summary>带单位的配方时长值，用于外部总测试时长配置。</summary>
+public sealed record RecipeDuration(StepParamValue Duration, string Unit);
+
+/// <summary>配方时序树中的一项：单个运行阶段或循环容器。</summary>
+public abstract record RecipeScheduleItem;
+
+/// <summary>配方时序中的单个运行阶段：引用指定参数包、运行时长与单段重复次数。</summary>
+public sealed record RecipeStage(
+    Guid PackId,
+    StepParamValue Duration,
+    string Unit,
+    int RepeatCount = 1) : RecipeScheduleItem;
+
+/// <summary>把一段或多段时序打包重复执行，可嵌套。</summary>
+public sealed record RecipeStageLoop(
+    int Count,
+    IReadOnlyList<RecipeScheduleItem> Items) : RecipeScheduleItem;
 
 /// <summary>老化测试配方：适用产品、绑定测试流程、模块参数包与时序配置。</summary>
 public sealed record BurnInRecipe
@@ -77,12 +92,15 @@ public sealed record BurnInRecipe
         init => field = value ?? EmptyStepTimings;
     } = EmptyStepTimings;
 
-    /// <summary>按顺序执行的运行时序阶段列表。</summary>
-    public IReadOnlyList<RecipeStage> Stages
+    /// <summary>按顺序执行的运行时序项列表（阶段与嵌套循环）。</summary>
+    public IReadOnlyList<RecipeScheduleItem> Stages
     {
         get;
         init => field = value ?? [];
     } = [];
+
+    /// <summary>可选外部总测试时长，设置后时序按轮回绕直至耗尽。</summary>
+    public RecipeDuration? TotalDuration { get; init; }
 
     private static string Normalize(string? value, string label, string paramName)
     {

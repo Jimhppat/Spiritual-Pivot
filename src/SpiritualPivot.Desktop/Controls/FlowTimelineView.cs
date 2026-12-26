@@ -62,7 +62,7 @@ public sealed class FlowTimelineView : Control
         var plotWidth = plotRight - plotLeft;
         if (plotWidth <= 4) return;
 
-        var span = timeline.TotalDurationSeconds;
+        var span = timeline.ExpandedDurationSeconds;
         DrawRuler(context, plotLeft, plotRight, totalHeight, span);
 
         var y = OuterPad + RulerHeight;
@@ -124,6 +124,8 @@ public sealed class FlowTimelineView : Control
             {
                 var fill = i % 2 == 0 ? BrutalTheme.Bone : BrutalTheme.Deck;
                 context.DrawRectangle(fill, ThinInk, new Rect(x1, top, width, height));
+                if (stage.IsClipped)
+                    context.DrawRectangle(BrutalTheme.Ink, null, new Rect(Math.Max(x1, x2 - 3), top, 3, height));
                 DrawCenteredFit(context, x1, top, width, height,
                     $"#{stage.Index} {stage.PackName} · {StepParameters.FormatDuration(stage.DurationSeconds)}",
                     $"#{stage.Index} {stage.PackName}",
@@ -157,6 +159,8 @@ public sealed class FlowTimelineView : Control
             if (span > 0 && stage.DurationSeconds > 0 && width >= 2)
             {
                 context.DrawRectangle(fill, InkBorder, new Rect(x1, top, width, height));
+                if (stage.IsClipped)
+                    context.DrawRectangle(BrutalTheme.Ink, null, new Rect(Math.Max(x1, x2 - 3), top, 3, height));
                 if (stage.RailSummaries.TryGetValue(rail.FunctionCode, out var summary) && width >= 36)
                     DrawCenteredFit(context, x1, top, width, height, summary);
             }

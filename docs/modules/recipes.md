@@ -14,7 +14,7 @@
 老化测试配方描述**被测产品（机种）引用的测试流程、可复用命名参数包及按阶段拼接的运行时序**，与描述机台结构的项目库 `<项目名>.db` 及独立测试流程 `.flow` 彻底解耦：
 
 - **参数编辑器（Parameter Packs · 纯硬件模块参数）**：只展示并编辑绑定测试流程中的硬件模块步骤（`power` 电源、`load` 电子负载），把电压/限流/负载模式与上下限打包命名为 `参数1`、`参数2` 等独立参数包，不含任何时间输入，支持新建、复制、改名与引用删除保护。
-- **时序编辑器（StepTimings + Timing Stages · 全部时间参数）**：统一收口全部时间参数——左侧编排多阶段运行序列（如“阶段 1 跑 `参数1` 10 分钟 → 阶段 2 跑 `参数2` 20 分钟 → 阶段 3 复用 `参数1` 15 分钟”），右侧当绑定流程包含 `wait`（保持 / 延时）步骤时独立配置各步骤时长（`StepTimings`，与参数包彻底解耦）；顶部常驻**运行时间轴**实时汇总阶段总时长、单次步骤时长与各轨道参数摘要。
+- **时序编辑器（StepTimings + 嵌套循环排程 + 外部总时长 · 全部时间参数）**：统一收口全部时间参数——左侧编排时序树（支持单个阶段设定 `×N` 重复次数、按住 `Shift` 连选多段打包为可嵌套循环容器、以及设置可选外部`总时长`使时序跑完后自动回到第一项循环直至时间耗尽并按边界截断），右侧当绑定流程包含 `wait` 步骤时独立配置各步骤时长（`StepTimings`）；顶部常驻**运行时间轴**实时汇总总时长、单轮时长与各轨道参数摘要。
 - **不管什么**：物理拓扑与控制组（见 [topology.md](topology.md)）、独立测试流程的步骤编排与 `.flow` 存储（见 [steps.md](steps.md)）、硬件通道运行与下发（当前尚未挂载到控制组或运行层）。
 
 ```mermaid
@@ -38,12 +38,13 @@ flowchart LR
   - `Name`（配方名称）、`ProductName`（产品名称）、`FlowId`（绑定测试流程 UUID，未绑定为空）。
   - `ParameterPacks`（`IReadOnlyList<RecipeParameterPack>`）：每个参数包携带唯一 UUID `Id`、非空唯一名称 `Name`（≤ 64 字）及仅按 `ModuleParameterSteps()` 索引的硬件模块 `StepParams`。
   - `StepTimings`（`IReadOnlyDictionary<Guid, IReadOnlyDictionary<string, StepParamValue>>`）：仅按 `TimingSteps()` 索引的流程时间步骤时长配置，独立于参数包。
-  - `Stages`（`IReadOnlyList<RecipeStage>`）：按顺序保存 `(PackId, Duration, Unit)`，同一参数包可被多个阶段重复引用。
-- **`RecipeParameterAnalysis`（严格双线边界校验）**：
+  - `Stages`（`IReadOnlyList<RecipeScheduleItem>`）：树形时序列表，包含 `RecipeStage(PackId, Duration, Unit, RepeatCount)`（单段重复次数默认 `1`）与可嵌套的 `RecipeStageLoop(Count, Items)`（最大深度 `10`）。
+  - `TotalDuration`（`RecipeDuration?`）：可选外部总测试时长；未设置时按单轮总时长跑完结束，设置后按轮回绕直至耗尽并在末尾精确截断（`IsClipped = true`）。
+- **`RecipeParameterAnalysis`（严格双线边界与循环校验）**：
   - 边界隔离：严格拦截将时间步骤（`wait`）写入 `ParameterPacks`、或将模块步骤（`power`/`load`）写入 `StepTimings` 的错位配置。
-  - 参数与时序校验：参数包名称非空唯一（不区分大小写）；设定值、上限与时长须为有限正数（`> 0`），电压/电流下限须为有限非负数（`>= 0`），同组满足 `下限 <= 上限`；每个阶段须引用已存在的参数包，单位仅允许 `s`/`min`/`h`，且单段换算与总时长不得溢出。
+  - 参数与时序校验：参数包名称非空唯一（不区分大小写）；设定值、上限与时长须为有限正数（`> 0`），电压/电流下限须为有限非负数（`>= 0`），同组满足 `下限 <= 上限`；单段与循环次数须为正整数、循环不能为空且嵌套不超过 `10` 层；设置外部 `TotalDuration` 时必须存在至少一个有效正时长时序阶段，且换算与累加不得溢出。
   - 绑定流程缺失时标记 `IsFlowMissing` 并拦截保存；流程删步骤导致任一参数包或 `StepTimings` 残留失效 `StepId` 时统一汇入 `OrphanStepIds`，支持一键清理。
-- **`RecipeTimeline`（多阶段时间轴投影）**：按时序阶段顺序累计起止秒数与总时长，并在 `电源`/`电子负载` 轨道上展示每阶段所引用参数包的紧凑参数摘要。
+- **`RecipeTimeline`（多阶段回绕与有界展开投影）**：第一遍 $O(\text{AST})$ 计算精确单轮时长与总时长，第二遍在上限（默认 500 段）内展开单段重复、嵌套循环及外部总时长回绕截断（超限时标记 `IsTruncated` 并保留精确总时长），在 `电源`/`电子负载` 轨道上展示各阶段参数摘要。
 
 ---
 
@@ -51,7 +52,7 @@ flowchart LR
 
 配方文件统一采用 `.burnin` 后缀，内部为 UTF-8 JSON：
 - 未绑定测试流程写成 **版本 1**（向后兼容旧版空配方）；
-- 绑定测试流程（`flowId`）及可选 `parameterPacks`、`stepTimings`、`stages` 写成 **版本 2**：
+- 绑定测试流程（`flowId`）及可选 `parameterPacks`、`stepTimings`、`totalDuration`、`stages`（向后兼容不含 `totalDuration`/`repeat`/`items` 的既有 v2 文件）写成 **版本 2**：
 
 ```json
 {
@@ -88,9 +89,16 @@ flowchart LR
   "stepTimings": {
     "01950000-0000-7000-8000-000000000015": { "duration": 30, "unit": "s" }
   },
+  "totalDuration": { "duration": 4, "unit": "h" },
   "stages": [
-    { "packId": "01950000-0000-7000-8000-000000000101", "duration": 10, "unit": "min" },
-    { "packId": "01950000-0000-7000-8000-000000000102", "duration": 20, "unit": "min" }
+    { "packId": "01950000-0000-7000-8000-000000000101", "duration": 10, "unit": "min", "repeat": 5 },
+    {
+      "repeat": 2,
+      "items": [
+        { "packId": "01950000-0000-7000-8000-000000000102", "duration": 20, "unit": "min" },
+        { "packId": "01950000-0000-7000-8000-000000000101", "duration": 15, "unit": "min" }
+      ]
+    }
   ]
 }
 ```

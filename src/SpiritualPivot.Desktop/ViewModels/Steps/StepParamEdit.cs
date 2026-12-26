@@ -270,17 +270,18 @@ internal static class FlowPreviewBuilder
     public static string FormatScheduleSummary(RecipeTimeline? timeline)
     {
         if (timeline is null || !timeline.HasContent) return "";
-        var parts = new List<string>(4)
-        {
-            timeline.IsOverflow
-                ? "总时长：超出可计算范围"
-                : $"总时长：{StepParameters.FormatDuration(timeline.TotalDurationSeconds)}",
-            $"{timeline.Stages.Count} 段时序"
-        };
+        var totalText = timeline.IsOverflow && timeline.TargetDurationSeconds is null
+            ? "总时长：超出可计算范围"
+            : timeline.TargetDurationSeconds is { } target
+                ? $"总时长：{StepParameters.FormatDuration(target)}（单轮 {(timeline.IsOverflow ? "溢出" : StepParameters.FormatDuration(timeline.CycleDurationSeconds))}）"
+                : $"总时长：{StepParameters.FormatDuration(timeline.TotalDurationSeconds)}";
+        var parts = new List<string>(5) { totalText };
+        if (timeline.IsTruncated)
+            parts.Add($"仅展开前 {StepParameters.FormatDuration(timeline.ExpandedDurationSeconds)}");
         if (timeline.IsFlowStepOverflow) parts.Add("步骤时长溢出");
         else if (timeline.FlowStepDurationSeconds > 0)
             parts.Add($"单次步骤时长 {StepParameters.FormatDuration(timeline.FlowStepDurationSeconds)}");
-        if (timeline.InvalidStageCount > 0) parts.Add($"{timeline.InvalidStageCount} 段待完善");
+        if (timeline.InvalidStageCount > 0) parts.Add($"{timeline.InvalidStageCount} 处待完善");
         return string.Join(" · ", parts);
     }
 }
