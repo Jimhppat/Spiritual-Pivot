@@ -1,37 +1,39 @@
 using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Media;
 using SpiritualPivot.Kernel.Recipes;
 using SpiritualPivot.Kernel.Steps;
 
 namespace SpiritualPivot.Desktop.Controls;
 
-/// <summary>配方多阶段运行时间轴控件，工业新野兽派硬框渲染。</summary>
+/// <summary>配方多阶段运行时间轴控件，工业新野兽派硬框渲染，支持交互选中高亮。</summary>
 public sealed class FlowTimelineView : Control
 {
     public static readonly StyledProperty<RecipeTimeline?> TimelineProperty =
         AvaloniaProperty.Register<FlowTimelineView, RecipeTimeline?>(nameof(Timeline));
 
-    private const double LabelWidth = 84;
-    private const double RulerHeight = 24;
-    private const double GroupRowHeight = 26;
-    private const double StageRowHeight = 28;
-    private const double RailRowHeight = 26;
-    private const double RowGap = 4;
-    private const double OuterPad = 8;
+    public static readonly StyledProperty<int> SelectedStageIndexProperty =
+        AvaloniaProperty.Register<FlowTimelineView, int>(nameof(SelectedStageIndex), defaultValue: -1);
+
+    public static readonly StyledProperty<bool> IsInteractiveProperty =
+        AvaloniaProperty.Register<FlowTimelineView, bool>(nameof(IsInteractive));
 
     private static readonly Pen InkBorder = new(BrutalTheme.Ink, 2);
     private static readonly Pen ThinInk = new(BrutalTheme.Ink, 1.5);
     private static readonly Pen GridPen = new(BrutalTheme.Separator, 1);
+    private static readonly Pen SelectPen = new(BrutalTheme.Signal, 2.5);
     private static readonly Typeface LabelFace = new(BrutalTheme.DisplayFont, FontStyle.Normal, FontWeight.ExtraBold);
     private static readonly Typeface MonoFace = new("Consolas", FontStyle.Normal, FontWeight.Bold);
 
     static FlowTimelineView()
     {
         AffectsMeasure<FlowTimelineView>(TimelineProperty);
-        AffectsRender<FlowTimelineView>(TimelineProperty);
+        AffectsRender<FlowTimelineView>(TimelineProperty, SelectedStageIndexProperty, IsInteractiveProperty);
     }
+
+    public event Action<int>? StageClicked;
 
     public RecipeTimeline? Timeline
     {
@@ -39,63 +41,93 @@ public sealed class FlowTimelineView : Control
         set => SetValue(TimelineProperty, value);
     }
 
+    public int SelectedStageIndex
+    {
+        get => GetValue(SelectedStageIndexProperty);
+        set => SetValue(SelectedStageIndexProperty, value);
+    }
+
+    public bool IsInteractive
+    {
+        get => GetValue(IsInteractiveProperty);
+        set => SetValue(IsInteractiveProperty, value);
+    }
+
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property == IsInteractiveProperty)
+            Cursor = IsInteractive ? new Cursor(StandardCursorType.Hand) : Cursor.Default;
+    }
+
+    protected override void OnPointerPressed(PointerPressedEventArgs e)
+    {
+        base.OnPointerPressed(e);
+        if (!IsInteractive || Timeline is not { HasContent: true } timeline) return;
+        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
+        var index = TimelineLayout.HitTestStageIndex(timeline, e.GetPosition(this), Bounds.Width, Bounds.Height);
+        if (index < 0) return;
+        StageClicked?.Invoke(index);
+        e.Handled = true;
+    }
+
     protected override Size MeasureOverride(Size availableSize)
     {
         if (Timeline is not { HasContent: true } timeline) return default;
-        var groupsHeight = timeline.Groups.Count > 0 ? GroupRowHeight + RowGap : 0;
-        var rowsHeight = groupsHeight + (StageRowHeight + RowGap) + timeline.Rails.Count * (RailRowHeight + RowGap);
-        var height = OuterPad * 2 + RulerHeight + rowsHeight;
         var width = double.IsInfinity(availableSize.Width) ? 640 : availableSize.Width;
-        return new Size(width, height);
+        return new Size(width, TimelineLayout.MeasureHeight(timeline));
     }
 
     public override void Render(DrawingContext context)
     {
         if (Timeline is not { HasContent: true } timeline) return;
-        var totalWidth = Bounds.Width;
-        var totalHeight = Bounds.Height;
-        if (totalWidth <= LabelWidth + OuterPad * 2 + 8 || totalHeight <= RulerHeight + 4) return;
+        var (totalWidth, totalHeight) = (Bounds.Width, Bounds.Height);
+        if (totalWidth <= TimelineLayout.LabelWidth + TimelineLayout.OuterPad * 2 + 8 || totalHeight <= TimelineLayout.RulerHeight + 4)
+            return;
 
         context.DrawRectangle(BrutalTheme.White, InkBorder, new Rect(1, 1, totalWidth - 2, totalHeight - 2));
-        context.DrawLine(InkBorder, new Point(LabelWidth, 1), new Point(LabelWidth, totalHeight - 1));
+        context.DrawLine(InkBorder, new Point(TimelineLayout.LabelWidth, 1), new Point(TimelineLayout.LabelWidth, totalHeight - 1));
 
-        var plotLeft = LabelWidth + OuterPad;
-        var plotRight = totalWidth - OuterPad;
+        var plotLeft = TimelineLayout.LabelWidth + TimelineLayout.OuterPad;
+        var plotRight = totalWidth - TimelineLayout.OuterPad;
         var plotWidth = plotRight - plotLeft;
         if (plotWidth <= 4) return;
 
         var span = timeline.ExpandedDurationSeconds;
         DrawRuler(context, plotLeft, plotRight, totalHeight, span);
 
-        var y = OuterPad + RulerHeight;
+        var y = TimelineLayout.OuterPad + TimelineLayout.RulerHeight;
         if (timeline.Groups.Count > 0)
         {
             DrawGroupsRow(context, timeline.Groups, y, plotLeft, plotWidth, span);
-            y += GroupRowHeight + RowGap;
+            y += TimelineLayout.GroupRowHeight + TimelineLayout.RowGap;
         }
+        var stagesTop = y;
         DrawStagesRow(context, timeline.Stages, y, plotLeft, plotWidth, span);
-        y += StageRowHeight + RowGap;
+        y += TimelineLayout.StageRowHeight + TimelineLayout.RowGap;
 
         foreach (var rail in timeline.Rails)
         {
             DrawRailRow(context, rail, timeline.Stages, y, plotLeft, plotWidth, span);
-            y += RailRowHeight + RowGap;
+            y += TimelineLayout.RailRowHeight + TimelineLayout.RowGap;
         }
+
+        DrawSelectionHighlight(context, timeline, stagesTop, y - TimelineLayout.RowGap, plotLeft, plotWidth, span);
     }
 
     private static void DrawRuler(DrawingContext context, double plotLeft, double plotRight, double totalHeight, double span)
     {
         var plotWidth = plotRight - plotLeft;
-        var headerBottom = OuterPad + RulerHeight - 2;
-        context.DrawLine(ThinInk, new Point(1, headerBottom), new Point(plotRight + OuterPad - 1, headerBottom));
+        var headerBottom = TimelineLayout.OuterPad + TimelineLayout.RulerHeight - 2;
+        context.DrawLine(ThinInk, new Point(1, headerBottom), new Point(plotRight + TimelineLayout.OuterPad - 1, headerBottom));
 
         var title = MakeText("轨道", LabelFace, 12, BrutalTheme.Ink);
-        context.DrawText(title, new Point(10, OuterPad + (RulerHeight - title.Height) * 0.5 - 2));
+        context.DrawText(title, new Point(10, TimelineLayout.OuterPad + (TimelineLayout.RulerHeight - title.Height) * 0.5 - 2));
 
         if (span <= 0)
         {
             var zero = MakeText("0s", MonoFace, 11, BrutalTheme.Ink);
-            context.DrawText(zero, new Point(plotLeft, OuterPad + (RulerHeight - zero.Height) * 0.5 - 2));
+            context.DrawText(zero, new Point(plotLeft, TimelineLayout.OuterPad + (TimelineLayout.RulerHeight - zero.Height) * 0.5 - 2));
             return;
         }
 
@@ -104,9 +136,9 @@ public sealed class FlowTimelineView : Control
             var ratio = i * 0.25;
             var x = plotLeft + plotWidth * ratio;
             context.DrawLine(GridPen, new Point(x, headerBottom), new Point(x, totalHeight - 2));
-            var tick = MakeText(FormatTick(span * ratio), MonoFace, 11, BrutalTheme.Ink);
+            var tick = MakeText(TimelineLayout.FormatTick(span * ratio), MonoFace, 11, BrutalTheme.Ink);
             var tx = Math.Clamp(x - tick.Width * 0.5, plotLeft, Math.Max(plotLeft, plotRight - tick.Width));
-            context.DrawText(tick, new Point(tx, OuterPad + (RulerHeight - tick.Height) * 0.5 - 2));
+            context.DrawText(tick, new Point(tx, TimelineLayout.OuterPad + (TimelineLayout.RulerHeight - tick.Height) * 0.5 - 2));
         }
     }
 
@@ -118,27 +150,25 @@ public sealed class FlowTimelineView : Control
         double plotWidth,
         double span)
     {
-        DrawRowLabel(context, "时序组", y, GroupRowHeight, plotLeft + plotWidth + OuterPad - 1);
-        var top = y + 3;
-        var height = GroupRowHeight - 6;
+        DrawRowLabel(context, "时序组", y, TimelineLayout.GroupRowHeight, plotLeft + plotWidth + TimelineLayout.OuterPad - 1);
+        var (top, height) = (y + 3, TimelineLayout.GroupRowHeight - 6);
         for (var i = 0; i < groups.Count; i++)
         {
             var group = groups[i];
-            var x1 = MapX(group.StartSeconds, span, plotLeft, plotWidth);
-            var x2 = MapX(group.EndSeconds, span, plotLeft, plotWidth);
+            var x1 = TimelineLayout.MapX(group.StartSeconds, span, plotLeft, plotWidth);
+            var x2 = TimelineLayout.MapX(group.EndSeconds, span, plotLeft, plotWidth);
             var width = x2 - x1;
             if (span > 0 && group.DurationSeconds > 0 && width >= 2)
             {
                 var dark = i % 2 == 0;
-                var fill = dark ? BrutalTheme.Ink : BrutalTheme.Deck;
-                var fg = dark ? BrutalTheme.Acid : BrutalTheme.Ink;
+                var (fill, fg) = dark ? (BrutalTheme.Ink, BrutalTheme.Acid) : (BrutalTheme.Deck, BrutalTheme.Ink);
                 context.DrawRectangle(fill, InkBorder, new Rect(x1, top, width, height));
                 if (group.IsClipped)
                     context.DrawRectangle(fg, null, new Rect(Math.Max(x1, x2 - 3), top, 3, height));
-                DrawCenteredFit(context, x1, top, width, height, fg,
-                    $"#{group.Index} {group.GroupName} · {StepParameters.FormatDuration(group.DurationSeconds)}",
-                    $"#{group.Index} {group.GroupName}",
-                    $"#{group.Index}");
+                if (width >= 32)
+                    DrawCenteredFit(context, x1, top, width, height, fg,
+                        $"#{group.Index} {group.GroupName} · {StepParameters.FormatDuration(group.DurationSeconds)}",
+                        $"#{group.Index} {group.GroupName}", $"#{group.Index}");
             }
             else
             {
@@ -155,14 +185,13 @@ public sealed class FlowTimelineView : Control
         double plotWidth,
         double span)
     {
-        DrawRowLabel(context, "时序", y, StageRowHeight, plotLeft + plotWidth + OuterPad - 1);
-        var top = y + 3;
-        var height = StageRowHeight - 6;
+        DrawRowLabel(context, "时序", y, TimelineLayout.StageRowHeight, plotLeft + plotWidth + TimelineLayout.OuterPad - 1);
+        var (top, height) = (y + 3, TimelineLayout.StageRowHeight - 6);
         for (var i = 0; i < stages.Count; i++)
         {
             var stage = stages[i];
-            var x1 = MapX(stage.StartSeconds, span, plotLeft, plotWidth);
-            var x2 = MapX(stage.EndSeconds, span, plotLeft, plotWidth);
+            var x1 = TimelineLayout.MapX(stage.StartSeconds, span, plotLeft, plotWidth);
+            var x2 = TimelineLayout.MapX(stage.EndSeconds, span, plotLeft, plotWidth);
             var width = x2 - x1;
             if (span > 0 && stage.DurationSeconds > 0 && width >= 2)
             {
@@ -170,10 +199,10 @@ public sealed class FlowTimelineView : Control
                 context.DrawRectangle(fill, ThinInk, new Rect(x1, top, width, height));
                 if (stage.IsClipped)
                     context.DrawRectangle(BrutalTheme.Ink, null, new Rect(Math.Max(x1, x2 - 3), top, 3, height));
-                DrawCenteredFit(context, x1, top, width, height, BrutalTheme.Ink,
-                    $"#{stage.Index} {stage.PackName} · {StepParameters.FormatDuration(stage.DurationSeconds)}",
-                    $"#{stage.Index} {stage.PackName}",
-                    $"#{stage.Index}");
+                if (width >= 32)
+                    DrawCenteredFit(context, x1, top, width, height, BrutalTheme.Ink,
+                        $"#{stage.Index} {stage.PackName} · {StepParameters.FormatDuration(stage.DurationSeconds)}",
+                        $"#{stage.Index} {stage.PackName}", $"#{stage.Index}");
             }
             else
             {
@@ -191,21 +220,20 @@ public sealed class FlowTimelineView : Control
         double plotWidth,
         double span)
     {
-        DrawRowLabel(context, rail.Category, y, RailRowHeight, plotLeft + plotWidth + OuterPad - 1);
+        DrawRowLabel(context, rail.Category, y, TimelineLayout.RailRowHeight, plotLeft + plotWidth + TimelineLayout.OuterPad - 1);
         var fill = TrackFill(rail.FunctionCode);
-        var top = y + 3;
-        var height = RailRowHeight - 6;
+        var (top, height) = (y + 3, TimelineLayout.RailRowHeight - 6);
         foreach (var stage in stages)
         {
-            var x1 = MapX(stage.StartSeconds, span, plotLeft, plotWidth);
-            var x2 = MapX(stage.EndSeconds, span, plotLeft, plotWidth);
+            var x1 = TimelineLayout.MapX(stage.StartSeconds, span, plotLeft, plotWidth);
+            var x2 = TimelineLayout.MapX(stage.EndSeconds, span, plotLeft, plotWidth);
             var width = x2 - x1;
             if (span > 0 && stage.DurationSeconds > 0 && width >= 2)
             {
                 context.DrawRectangle(fill, InkBorder, new Rect(x1, top, width, height));
                 if (stage.IsClipped)
                     context.DrawRectangle(BrutalTheme.Ink, null, new Rect(Math.Max(x1, x2 - 3), top, 3, height));
-                if (stage.RailSummaries.TryGetValue(rail.FunctionCode, out var summary) && width >= 36)
+                if (stage.RailSummaries.TryGetValue(rail.FunctionCode, out var summary) && width >= 48)
                     DrawCenteredFit(context, x1, top, width, height, BrutalTheme.Ink, summary);
             }
             else
@@ -215,14 +243,28 @@ public sealed class FlowTimelineView : Control
         }
     }
 
-    private static void DrawCenteredFit(
+    private void DrawSelectionHighlight(
         DrawingContext context,
-        double x,
-        double top,
-        double width,
-        double height,
-        IBrush foreground,
-        params string[] candidates)
+        RecipeTimeline timeline,
+        double stagesTop,
+        double bottom,
+        double plotLeft,
+        double plotWidth,
+        double span)
+    {
+        if (SelectedStageIndex < 0 || SelectedStageIndex >= timeline.Stages.Count) return;
+        var stage = timeline.Stages[SelectedStageIndex];
+        var x1 = TimelineLayout.MapX(stage.StartSeconds, span, plotLeft, plotWidth);
+        var x2 = TimelineLayout.MapX(stage.EndSeconds, span, plotLeft, plotWidth);
+        var width = Math.Max(4, x2 - x1);
+        var clampedX = Math.Min(x1, plotLeft + plotWidth - width);
+        var markerY = TimelineLayout.OuterPad + TimelineLayout.RulerHeight - 5;
+        context.DrawRectangle(BrutalTheme.Signal, null, new Rect(clampedX, markerY, width, 4));
+        context.DrawRectangle(null, SelectPen, new Rect(clampedX, stagesTop + 1, width, Math.Max(4, bottom - stagesTop - 2)));
+    }
+
+    private static void DrawCenteredFit(
+        DrawingContext context, double x, double top, double width, double height, IBrush foreground, params string[] candidates)
     {
         foreach (var candidate in candidates)
         {
@@ -237,24 +279,13 @@ public sealed class FlowTimelineView : Control
     {
         var label = MakeText(text, LabelFace, 12, BrutalTheme.Ink);
         context.DrawText(label, new Point(10, y + (height - label.Height) * 0.5));
-        context.DrawLine(GridPen, new Point(1, y + height + RowGap * 0.5), new Point(rightEdge, y + height + RowGap * 0.5));
+        context.DrawLine(GridPen, new Point(1, y + height + TimelineLayout.RowGap * 0.5), new Point(rightEdge, y + height + TimelineLayout.RowGap * 0.5));
     }
 
     private static IBrush TrackFill(string functionCode) =>
         functionCode == FlowFunctions.Power.Code ? BrutalTheme.Acid
         : functionCode == FlowFunctions.Load.Code ? BrutalTheme.Signal
         : BrutalTheme.Ink;
-
-    private static double MapX(double seconds, double span, double plotLeft, double plotWidth) =>
-        span <= 0 || !double.IsFinite(seconds) ? plotLeft : plotLeft + Math.Clamp(seconds / span, 0, 1) * plotWidth;
-
-    private static string FormatTick(double seconds)
-    {
-        if (!double.IsFinite(seconds) || seconds <= 0) return "0s";
-        if (seconds < 60) return $"{Math.Round(seconds, 1).ToString("G", CultureInfo.InvariantCulture)}s";
-        if (seconds < 3600) return $"{Math.Round(seconds / 60, 1).ToString("G", CultureInfo.InvariantCulture)}m";
-        return $"{Math.Round(seconds / 3600, 1).ToString("G", CultureInfo.InvariantCulture)}h";
-    }
 
     private static FormattedText MakeText(string text, Typeface typeface, double size, IBrush brush) =>
         new(text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, typeface, size, brush);

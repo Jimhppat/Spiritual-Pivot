@@ -85,6 +85,13 @@
       <Setter Property="BorderBrush" Value="{StaticResource LinkBadBrush}" />
       <Setter Property="Background" Value="{StaticResource PowerOffLockedBrush}" />
     </Style>
+    <Style Selector="Border.timelineTrigger">
+      <Setter Property="Background" Value="{StaticResource DeckBrush}" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Border.timelineTrigger:pointerover">
+      <Setter Property="Background" Value="{StaticResource SurfaceBrush}" />
+    </Style>
   </UserControl.Styles>
 
   <Grid RowDefinitions="Auto,Auto,Auto,Auto,*">
@@ -123,15 +130,19 @@
       </Border>
     </StackPanel>
 
-    <Border Grid.Row="2" IsVisible="{Binding HasTimeline}" Background="{StaticResource DeckBrush}"
-            BorderBrush="{StaticResource InkBrush}" BorderThickness="0,0,0,2.5" Padding="16,10">
+    <Border Grid.Row="2" Classes="timelineTrigger" IsVisible="{Binding HasTimeline}"
+            BorderBrush="{StaticResource InkBrush}" BorderThickness="0,0,0,2.5" Padding="16,10"
+            PointerPressed="OnTimelinePressed" AutomationProperties.Name="点击查看完整运行时间轴">
       <StackPanel Spacing="8">
-        <StackPanel Orientation="Horizontal" Spacing="12">
-          <Border Classes="categoryHeader">
-            <TextBlock Text="运行时间轴" Foreground="{StaticResource SurfaceBrush}" FontWeight="ExtraBold" FontSize="12" />
-          </Border>
-          <TextBlock Classes="field" FontFamily="Consolas" Text="{Binding TimelineSummary}" />
-        </StackPanel>
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+          <StackPanel Orientation="Horizontal" Spacing="12">
+            <Border Classes="categoryHeader">
+              <TextBlock Text="运行时间轴" Foreground="{StaticResource SurfaceBrush}" FontWeight="ExtraBold" FontSize="12" />
+            </Border>
+            <TextBlock Classes="field" FontFamily="Consolas" Text="{Binding TimelineSummary}" />
+          </StackPanel>
+          <mi:MaterialIcon Grid.Column="1" Kind="OpenInNew" Width="16" Height="16" VerticalAlignment="Center" />
+        </Grid>
         <c:FlowTimelineView Timeline="{Binding Timeline}" AutomationProperties.Name="测试运行时间轴" />
       </StackPanel>
     </Border>

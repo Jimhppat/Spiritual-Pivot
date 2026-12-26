@@ -1,0 +1,274 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:c="using:SpiritualPivot.Desktop.Controls"
+        xmlns:mi="using:Material.Icons.Avalonia"
+        xmlns:vm="using:SpiritualPivot.Desktop.ViewModels.Steps"
+        x:Class="SpiritualPivot.Desktop.Views.TimelineDetailWindow"
+        x:DataType="vm:TimelineDetailViewModel" x:CompileBindings="True"
+        Title="运行时间轴详情" Width="1160" Height="740" MinWidth="820" MinHeight="520"
+        CanResize="True" WindowStartupLocation="CenterOwner" ShowInTaskbar="True"
+        FontFamily="Microsoft YaHei UI"
+        Background="{StaticResource WorkspaceBrush}" Foreground="{StaticResource InkBrush}">
+  <Window.Styles>
+    <Style Selector="Border.categoryHeader">
+      <Setter Property="Background" Value="{StaticResource InkBrush}" />
+      <Setter Property="Padding" Value="10,4" />
+      <Setter Property="HorizontalAlignment" Value="Left" />
+    </Style>
+    <Style Selector="Border.chip">
+      <Setter Property="Background" Value="{StaticResource SurfaceBrush}" />
+      <Setter Property="BorderBrush" Value="{StaticResource InkBrush}" />
+      <Setter Property="BorderThickness" Value="2" />
+      <Setter Property="Padding" Value="8,2" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Border.statusChip">
+      <Setter Property="Background" Value="{StaticResource SignalBrush}" />
+      <Setter Property="BorderBrush" Value="{StaticResource InkBrush}" />
+      <Setter Property="BorderThickness" Value="2" />
+      <Setter Property="Padding" Value="7,1" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Border.paramCard">
+      <Setter Property="Background" Value="{StaticResource SurfaceBrush}" />
+      <Setter Property="BorderBrush" Value="{StaticResource InkBrush}" />
+      <Setter Property="BorderThickness" Value="2" />
+      <Setter Property="BoxShadow" Value="3 3 0 0 #0D0D0D" />
+      <Setter Property="Padding" Value="12" />
+    </Style>
+    <Style Selector="Border.nodeCard">
+      <Setter Property="Background" Value="{StaticResource SurfaceBrush}" />
+      <Setter Property="BorderBrush" Value="{StaticResource InkBrush}" />
+      <Setter Property="BorderThickness" Value="2" />
+      <Setter Property="BoxShadow" Value="2 2 0 0 #0D0D0D" />
+      <Setter Property="Padding" Value="10,8" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Border.nodeCard:pointerover">
+      <Setter Property="Background" Value="{StaticResource AcidBrush}" />
+    </Style>
+    <Style Selector="Border.nodeCard.selected">
+      <Setter Property="Background" Value="{StaticResource SignalBrush}" />
+    </Style>
+    <Style Selector="Border.actionRow">
+      <Setter Property="Background" Value="{StaticResource SurfaceBrush}" />
+      <Setter Property="BorderBrush" Value="{StaticResource InkBrush}" />
+      <Setter Property="BorderThickness" Value="1.5" />
+      <Setter Property="Padding" Value="10,6" />
+    </Style>
+    <Style Selector="Border.actionRow.hold">
+      <Setter Property="Background" Value="{StaticResource AcidBrush}" />
+      <Setter Property="BorderThickness" Value="2" />
+    </Style>
+    <Style Selector="Border.actionRow.delay">
+      <Setter Property="Background" Value="{StaticResource WorkspaceBrush}" />
+    </Style>
+    <Style Selector="Border.actionRow.loop">
+      <Setter Property="Background" Value="{StaticResource DeckBrush}" />
+    </Style>
+    <Style Selector="Button.toolBtn">
+      <Setter Property="Height" Value="32" />
+      <Setter Property="Padding" Value="10,0" />
+      <Setter Property="CornerRadius" Value="0" />
+      <Setter Property="BorderThickness" Value="2" />
+      <Setter Property="FontWeight" Value="ExtraBold" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Button.toolBtn /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{StaticResource SurfaceBrush}" />
+      <Setter Property="BorderBrush" Value="{StaticResource InkBrush}" />
+      <Setter Property="Foreground" Value="{StaticResource InkBrush}" />
+      <Setter Property="BoxShadow" Value="2 2 0 0 #0D0D0D" />
+    </Style>
+    <Style Selector="Button.toolBtn.active /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{StaticResource SignalBrush}" />
+      <Setter Property="BorderBrush" Value="{StaticResource InkBrush}" />
+      <Setter Property="Foreground" Value="{StaticResource SurfaceBrush}" />
+    </Style>
+    <Style Selector="Button.toolBtn:disabled /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{StaticResource DeckBrush}" />
+      <Setter Property="BorderBrush" Value="{StaticResource SubtleDividerBrush}" />
+      <Setter Property="Foreground" Value="{StaticResource SecondaryTextBrush}" />
+      <Setter Property="BoxShadow" Value="0 0 0 0 Transparent" />
+    </Style>
+  </Window.Styles>
+
+  <Grid RowDefinitions="Auto,Auto,*">
+    <Border Background="{StaticResource DeckBrush}" BorderBrush="{StaticResource InkBrush}" BorderThickness="0,0,0,2.5" Padding="16,10">
+      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+        <WrapPanel ItemSpacing="10" LineSpacing="6" VerticalAlignment="Center">
+          <Border Classes="categoryHeader">
+            <TextBlock Text="运行时间轴" Foreground="{StaticResource SurfaceBrush}" FontWeight="ExtraBold" FontSize="12" />
+          </Border>
+          <TextBlock Text="{Binding HeaderTitle}" FontWeight="ExtraBold" FontSize="15" VerticalAlignment="Center" />
+          <Border Classes="chip">
+            <TextBlock Text="{Binding FlowName}" FontWeight="Bold" FontSize="12" />
+          </Border>
+          <TextBlock Text="{Binding TimelineSummary}" FontFamily="Consolas" FontWeight="Bold" VerticalAlignment="Center" />
+        </WrapPanel>
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+          <Button Classes="toolBtn" IsEnabled="{Binding CanSelectPrevious}" Click="OnPrevClick" AutomationProperties.Name="上一个节点">
+            <mi:MaterialIcon Kind="ChevronLeft" Width="16" Height="16" />
+          </Button>
+          <Border Classes="chip">
+            <TextBlock Text="{Binding PositionBadge}" FontFamily="Consolas" FontWeight="ExtraBold" FontSize="12" />
+          </Border>
+          <Button Classes="toolBtn" IsEnabled="{Binding CanSelectNext}" Click="OnNextClick" AutomationProperties.Name="下一个节点">
+            <mi:MaterialIcon Kind="ChevronRight" Width="16" Height="16" />
+          </Button>
+          <Rectangle Width="2" Height="20" Fill="{StaticResource InkBrush}" Margin="4,0" VerticalAlignment="Center" />
+          <Button Classes="toolBtn" Classes.active="{Binding IsZoom1x}" Content="1x" Click="OnZoom1xClick" />
+          <Button Classes="toolBtn" Classes.active="{Binding IsZoom2x}" Content="2x" Click="OnZoom2xClick" />
+          <Button Classes="toolBtn" Classes.active="{Binding IsZoom4x}" Content="4x" Click="OnZoom4xClick" />
+        </StackPanel>
+      </Grid>
+    </Border>
+
+    <Border Grid.Row="1" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource InkBrush}" BorderThickness="0,0,0,2.5" Padding="14,10">
+      <ScrollViewer x:Name="TimelineScroll" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Disabled">
+        <c:FlowTimelineView x:Name="TimelineCanvas" Timeline="{Binding Timeline}"
+                            IsInteractive="True" SelectedStageIndex="{Binding SelectedNodeIndex}"
+                            AutomationProperties.Name="完整交互运行时间轴" />
+      </ScrollViewer>
+    </Border>
+
+    <Grid Grid.Row="2" ColumnDefinitions="340,*">
+      <Border Background="{StaticResource DeckBrush}" BorderBrush="{StaticResource InkBrush}" BorderThickness="0,0,2.5,0">
+        <Panel>
+          <TextBlock Text="暂无时间轴节点" FontWeight="ExtraBold" HorizontalAlignment="Center" VerticalAlignment="Center"
+                     IsVisible="{Binding !HasNodes}" />
+          <ScrollViewer HorizontalScrollBarVisibility="Disabled" IsVisible="{Binding HasNodes}">
+            <ItemsControl Margin="12" ItemsSource="{Binding Nodes}" AutomationProperties.Name="时间轴节点列表">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate><StackPanel Spacing="8" /></ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate DataType="vm:TimelineNodeDetail">
+                  <Border Classes="nodeCard" Classes.selected="{Binding IsSelected}" PointerPressed="OnNodeCardPressed">
+                    <StackPanel Spacing="4">
+                      <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="6">
+                        <Border Background="{StaticResource InkBrush}" Padding="6,1">
+                          <TextBlock Text="{Binding SequenceBadge}" Foreground="{StaticResource SurfaceBrush}" FontFamily="Consolas" FontWeight="ExtraBold" FontSize="11" />
+                        </Border>
+                        <TextBlock Grid.Column="1" Text="{Binding PackName}" FontWeight="ExtraBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                        <Border Grid.Column="2" Classes="statusChip" IsVisible="{Binding HasStatusBadge}">
+                          <TextBlock Text="{Binding StatusBadge}" Foreground="{StaticResource SurfaceBrush}" FontSize="10" FontWeight="ExtraBold" />
+                        </Border>
+                      </Grid>
+                      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                        <TextBlock Text="{Binding GroupBadge}" FontWeight="Bold" FontSize="12" TextTrimming="CharacterEllipsis" />
+                        <TextBlock Grid.Column="1" Text="{Binding StageBadge}" FontFamily="Consolas" FontWeight="Bold" FontSize="11" />
+                      </Grid>
+                      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                        <TextBlock Text="{Binding TimeRangeText}" FontFamily="Consolas" FontWeight="Bold" FontSize="11" />
+                        <TextBlock Grid.Column="1" Text="{Binding DurationText}" FontFamily="Consolas" FontWeight="ExtraBold" FontSize="11" />
+                      </Grid>
+                    </StackPanel>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </ScrollViewer>
+        </Panel>
+      </Border>
+
+      <Panel Grid.Column="1" Background="{StaticResource WorkspaceBrush}">
+        <TextBlock Text="{Binding EmptyMessage}" FontSize="18" FontWeight="ExtraBold"
+                   HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding !HasSelectedNode}" />
+        <ScrollViewer HorizontalScrollBarVisibility="Disabled" IsVisible="{Binding HasSelectedNode}">
+          <StackPanel Margin="20,16" Spacing="16">
+            <Border Classes="paramCard">
+              <StackPanel Spacing="8">
+                <WrapPanel ItemSpacing="8" LineSpacing="6">
+                  <Border Classes="categoryHeader">
+                    <TextBlock Text="{Binding SelectedNode.SequenceBadge}" Foreground="{StaticResource SurfaceBrush}" FontFamily="Consolas" FontWeight="ExtraBold" FontSize="13" />
+                  </Border>
+                  <Border Classes="chip">
+                    <TextBlock Text="{Binding SelectedNode.GroupBadge}" FontWeight="ExtraBold" FontSize="12" />
+                  </Border>
+                  <Border Classes="chip">
+                    <TextBlock Text="{Binding SelectedNode.StageBadge}" FontFamily="Consolas" FontWeight="Bold" FontSize="12" />
+                  </Border>
+                  <Border Classes="statusChip" IsVisible="{Binding SelectedNode.HasStatusBadge}">
+                    <TextBlock Text="{Binding SelectedNode.StatusBadge}" Foreground="{StaticResource SurfaceBrush}" FontWeight="ExtraBold" FontSize="12" />
+                  </Border>
+                </WrapPanel>
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                  <TextBlock Text="{Binding SelectedNode.PackName}" FontSize="18" FontWeight="ExtraBold" />
+                  <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding SelectedNode.TimeRangeText}" FontFamily="Consolas" FontWeight="Bold" FontSize="13" />
+                    <Border Background="{StaticResource AcidBrush}" BorderBrush="{StaticResource InkBrush}" BorderThickness="2" Padding="8,2">
+                      <TextBlock Text="{Binding SelectedNode.DurationText}" FontFamily="Consolas" FontWeight="ExtraBold" FontSize="13" />
+                    </Border>
+                  </StackPanel>
+                </Grid>
+              </StackPanel>
+            </Border>
+
+            <StackPanel Spacing="10" IsVisible="{Binding SelectedNode.HasModuleDetails}">
+              <Border Classes="categoryHeader">
+                <TextBlock Text="模块参数" Foreground="{StaticResource SurfaceBrush}" FontWeight="ExtraBold" FontSize="12" />
+              </Border>
+              <ItemsControl ItemsSource="{Binding SelectedNode.ModuleDetails}">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate><StackPanel Spacing="10" /></ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate DataType="vm:TimelineModuleDetail">
+                    <Border Classes="paramCard">
+                      <StackPanel Spacing="8">
+                        <Border Classes="categoryHeader">
+                          <TextBlock Text="{Binding StepBadge}" Foreground="{StaticResource SurfaceBrush}" FontWeight="ExtraBold" FontSize="12" />
+                        </Border>
+                        <TextBlock Text="未配置参数" FontWeight="Bold" IsVisible="{Binding !HasEntries}" />
+                        <ItemsControl ItemsSource="{Binding Entries}" IsVisible="{Binding HasEntries}">
+                          <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate><WrapPanel ItemSpacing="12" LineSpacing="8" /></ItemsPanelTemplate>
+                          </ItemsControl.ItemsPanel>
+                          <ItemsControl.ItemTemplate>
+                            <DataTemplate DataType="vm:TimelineParamEntry">
+                              <Border Background="{StaticResource WorkspaceBrush}" BorderBrush="{StaticResource InkBrush}" BorderThickness="1.5" Padding="10,4">
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                  <TextBlock Text="{Binding Label}" FontWeight="Bold" />
+                                  <TextBlock Text="{Binding Value}" FontFamily="Consolas" FontWeight="ExtraBold" />
+                                </StackPanel>
+                              </Border>
+                            </DataTemplate>
+                          </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                      </StackPanel>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+
+            <StackPanel Spacing="10" IsVisible="{Binding SelectedNode.HasFlowActions}">
+              <Border Classes="categoryHeader">
+                <TextBlock Text="执行动作" Foreground="{StaticResource SurfaceBrush}" FontWeight="ExtraBold" FontSize="12" />
+              </Border>
+              <ItemsControl ItemsSource="{Binding SelectedNode.FlowActions}">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate><StackPanel Spacing="6" /></ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate DataType="vm:TimelineActionStep">
+                    <Border Classes="actionRow" Classes.hold="{Binding IsHold}" Classes.delay="{Binding IsDelay}" Classes.loop="{Binding IsLoop}">
+                      <Grid ColumnDefinitions="52,28,*" ColumnSpacing="8">
+                        <Border Background="{StaticResource InkBrush}" Padding="6,1" HorizontalAlignment="Left" VerticalAlignment="Center">
+                          <TextBlock Text="{Binding Phase}" Foreground="{StaticResource SurfaceBrush}" FontSize="11" FontWeight="ExtraBold" />
+                        </Border>
+                        <TextBlock Grid.Column="1" Text="{Binding Number}" FontFamily="Consolas" FontWeight="Bold" VerticalAlignment="Center" />
+                        <TextBlock Grid.Column="2" Text="{Binding Summary}" FontWeight="Bold" TextWrapping="Wrap" VerticalAlignment="Center" />
+                      </Grid>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </StackPanel>
+        </ScrollViewer>
+      </Panel>
+    </Grid>
+  </Grid>
+</Window>
