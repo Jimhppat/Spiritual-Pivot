@@ -133,6 +133,47 @@ public sealed class BusWorkerTests
         Assert.Throws<KeyNotFoundException>(() => Create([device], [], [stub]).Submit(new ChannelTarget(_channel, false, Volts(0))));
     }
 
+    [Fact]
+    public async Task ContinuousTargets_DoNotStarveReadAsync_AndDuplicateLineIsIsolated()
+    {
+        // 1. Apply 持续不断重新提交目标时，有界上限保证 ReadAsync 依然被执行。
+        var readCount = 0;
+        var stub1 = new StubDevice("starve");
+        var dev1 = Device("电源1", stub1.Model);
+        BusWorker? worker1 = null;
+        stub1.Apply = _ => worker1?.Submit(new ChannelTarget(_channel, true, Volts(12)));
+        stub1.Read = () => { Interlocked.Increment(ref readCount); return [new LineSample(1, true, Volts(12))]; };
+        worker1 = Create([dev1], [new(_channel, dev1.Id, 1)], [stub1]);
+        worker1.Submit(new ChannelTarget(_channel, true, Volts(12)));
+        await RunAsync(worker1, () => Assert.IsType<ChannelSample>(Next<ChannelSample>()));
+        Assert.True(Volatile.Read(ref readCount) >= 1);
+
+        // 2. 驱动返回重复 Line=1 样本时，仅隔离第 1 路报失联，第 2 路保持正常且不重置连接。
+        var ch2 = Guid.CreateVersion7();
+        var stub2 = new StubDevice("dup-line")
+        {
+            Read = () =>
+            [
+                new LineSample(1, true, Volts(12)),
+                new LineSample(1, true, Volts(12)),
+                new LineSample(2, true, Volts(5))
+            ]
+        };
+        var dev2 = Device("电源2", stub2.Model);
+        var reports = new ConcurrentQueue<ChannelReport>();
+        var worker2 = Create([dev2], [new(_channel, dev2.Id, 1), new(ch2, dev2.Id, 2)], [stub2], publish: reports.Enqueue);
+        await RunAsync(worker2, () =>
+        {
+            using var limit = new CancellationTokenSource(Limit);
+            while (!reports.Any(r => r.ChannelId == _channel && r is ChannelLost) ||
+                   !reports.Any(r => r.ChannelId == ch2 && r is ChannelSample))
+                Thread.Yield();
+        });
+        Assert.Equal(1, stub2.Attached);
+        Assert.Contains(reports, r => r is ChannelLost lost && lost.ChannelId == _channel && lost.Reason.Contains("重复路号"));
+        Assert.Contains(reports, r => r is ChannelSample sample && sample.ChannelId == ch2 && sample.Values[Quantity.Voltage] == 5);
+    }
+
     private BusWorker Create(DeviceDefinition[] devices, ChannelBinding[] bindings, IDeviceDriver[] drivers,
         Action<ChannelReport>? publish = null, bool noisy = false) =>
         new(new StubPipe(noisy), devices, bindings, drivers, publish ?? _reports.Add,

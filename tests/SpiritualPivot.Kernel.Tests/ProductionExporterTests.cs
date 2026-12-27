@@ -106,6 +106,15 @@ public sealed class ProductionExporterTests : IDisposable
         Assert.Equal("a.csv", Assert.Single(_directory.GetFiles()).Name);
     }
 
+    [Fact]
+    public void CsvExport_GuardsLeadingWhitespaceAndNewlineFormulas()
+    {
+        Assert.Equal("' =1+1", FileProductionReportExporter.CsvCell(" =1+1"));
+        Assert.Equal("\"'\n=1+1\"", FileProductionReportExporter.CsvCell("\n=1+1"));
+        Assert.Equal("'  +2", FileProductionReportExporter.CsvCell("  +2"));
+        Assert.Equal("normal", FileProductionReportExporter.CsvCell("normal"));
+    }
+
     private string PathOf(string name) => Path.Combine(_directory.FullName, name);
 
     private static ProductionReport Report() => ProductionReport.Create(new(Day, Day),

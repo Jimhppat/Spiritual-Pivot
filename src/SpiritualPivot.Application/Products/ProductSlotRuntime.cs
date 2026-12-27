@@ -122,6 +122,7 @@ public sealed class ProductSlotRuntime : IAsyncDisposable
     {
         ArgumentNullException.ThrowIfNull(plan);
         var idx = SlotIndexOf(nodeId);
+        ProductSlotBoard.EnsureNodeInPlan(nodeId, plan);
         if (!plan.IsReady) throw new InvalidOperationException(plan.BlockingReason);
         return EnqueueCommand(idx, (slot, at) => slot.StartTest(plan.Recipe.Name, at, debouncePolicy));
     }
@@ -146,8 +147,7 @@ public sealed class ProductSlotRuntime : IAsyncDisposable
     public ValueTask DisposeAsync()
     {
         Task task;
-        lock (_disposeGate) _disposeTask ??= DisposeCoreAsync();
-        task = _disposeTask;
+        lock (_disposeGate) task = _disposeTask ??= DisposeCoreAsync();
         return new ValueTask(task);
     }
 
@@ -180,7 +180,7 @@ public sealed class ProductSlotRuntime : IAsyncDisposable
             if (!ReferenceEquals(previous, next))
             {
                 Volatile.Write(ref _slots[msg.SlotIndex], next);
-                ProductSlotBoard.LogTransition(previous, next);
+                LogTransitionSafe(previous, next);
                 if (_onChanged is not null && HasObservableChange(previous, next))
                     NotifyChangedSafe(previous, next);
             }
@@ -189,14 +189,26 @@ public sealed class ProductSlotRuntime : IAsyncDisposable
         catch (Exception ex)
         {
             if (msg.Completion is { } tcs) tcs.TrySetException(ex);
-            else Trace.TraceWarning("[SpiritualPivot] 产品位采样判定异常：{0}", ex.Message);
+            else TraceWarningSafe("[SpiritualPivot] 产品位采样判定异常：{0}", ex.Message);
         }
+    }
+
+    private static void LogTransitionSafe(ProductSlot previous, ProductSlot next)
+    {
+        try { ProductSlotBoard.LogTransition(previous, next); }
+        catch (Exception ex) { TraceWarningSafe("[SpiritualPivot] 产品位日志异常：{0}", ex.Message); }
+    }
+
+    private static void TraceWarningSafe(string format, string detail)
+    {
+        try { Trace.TraceWarning(format, detail); }
+        catch (Exception ex) { Debug.WriteLine(ex.Message); }
     }
 
     private void NotifyChangedSafe(ProductSlot previous, ProductSlot next)
     {
         try { _onChanged!(new ProductSlotChange(previous, next)); }
-        catch (Exception ex) { Trace.TraceError("[SpiritualPivot] 产品位变更回调异常：{0}", ex); }
+        catch (Exception ex) { TraceWarningSafe("[SpiritualPivot] 产品位变更回调异常：{0}", ex.Message); }
     }
 
     private static bool HasObservableChange(ProductSlot previous, ProductSlot next) =>
@@ -207,7 +219,8 @@ public sealed class ProductSlotRuntime : IAsyncDisposable
         || previous.Product?.State != next.Product?.State
         || previous.Product?.HasEvaluatedMeasurement != next.Product?.HasEvaluatedMeasurement
         || previous.Product?.CompletedFailCount != next.Product?.CompletedFailCount
-        || previous.Product?.EndedAt != next.Product?.EndedAt;
+        || previous.Product?.EndedAt != next.Product?.EndedAt
+        || ProductSlotBoard.BarcodesChanged(previous, next);
 
     private async Task DisposeCoreAsync()
     {

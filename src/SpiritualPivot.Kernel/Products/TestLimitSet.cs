@@ -19,7 +19,7 @@ public sealed record QuantityLimit
     public double? Min { get; }
     public double? Max { get; }
 
-    public bool Contains(double value) => !(value < Min) && !(value > Max);
+    public bool Contains(double value) => double.IsFinite(value) && !(value < Min) && !(value > Max);
 }
 
 /// <summary>单次超限的测量证据，不等于判不良。</summary>

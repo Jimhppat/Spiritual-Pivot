@@ -58,11 +58,11 @@ public sealed class ConsolePageViewModel : INotifyPropertyChanged
         get => (SelectedItem as ConsoleGroupItemViewModel)?.SelectedRecipe ?? ConsoleRecipeOption.None;
         set
         {
-            if (SelectedItem is not ConsoleGroupItemViewModel group) return;
-            var option = value ?? ConsoleRecipeOption.None;
-            if (option.FilePath is null) _selectedRecipes.Remove(group.GroupId);
-            else _selectedRecipes[group.GroupId] = option.FilePath;
-            group.SelectRecipe(option);
+            // 忽略下拉刷新写回的 null，避免清空已选配方。
+            if (value is null || SelectedItem is not ConsoleGroupItemViewModel group) return;
+            if (value.FilePath is null) _selectedRecipes.Remove(group.GroupId);
+            else _selectedRecipes[group.GroupId] = value.FilePath;
+            group.SelectRecipe(value);
             Notify(nameof(SelectedRecipe));
         }
     }

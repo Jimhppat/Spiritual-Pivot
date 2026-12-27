@@ -1,6 +1,7 @@
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Media;
+using SpiritualPivot.Desktop.Logging;
 using SpiritualPivot.Desktop.ViewModels;
 
 namespace SpiritualPivot.Desktop.Views;
@@ -36,11 +37,15 @@ public partial class MonitorPage : ContentPage
     private async void OnProductActivated(object? sender, Guid productId)
     {
         if (_isDetailOpen || ViewModel is not { } vm || TopLevel.GetTopLevel(this) is not Window owner ||
-            !vm.TryActivateProduct(productId)) return;
+            !vm.TryActivateProduct(productId) || vm.DescribeProduct(productId) is null) return;
 
         _isDetailOpen = true;
         try { await new ProductDetailWindow(vm, productId).ShowDialog(owner); }
-        catch (Exception ex) { await ProjectDialog.ShowErrorAsync(owner, "无法打开产品详情", ex); }
+        catch (Exception ex)
+        {
+            try { await ProjectDialog.ShowErrorAsync(owner, "无法打开产品详情", ex); }
+            catch (Exception dialogEx) { AppLog.Failure("产品监控", "显示产品详情错误弹窗失败", dialogEx); }
+        }
         finally { _isDetailOpen = false; }
     }
 

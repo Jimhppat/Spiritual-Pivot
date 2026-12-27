@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.Json;
 using SpiritualPivot.Kernel.Products;
 
@@ -86,33 +87,52 @@ internal sealed class StartupSettings(string filePath)
         }
     }
 
+    internal static bool SamePath(string? left, string? right)
+    {
+        if (left is null || right is null) return left is null && right is null;
+        var a = Path.IsPathFullyQualified(left) ? Path.TrimEndingDirectorySeparator(Path.GetFullPath(left)) : left.Trim();
+        var b = Path.IsPathFullyQualified(right) ? Path.TrimEndingDirectorySeparator(Path.GetFullPath(right)) : right.Trim();
+        return string.Equals(a, b, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+    }
+
     public void Save(string projectDirectory, string? projectPath, string driverDirectory, string? recipeDirectory = null,
         FailDebouncePolicy? debouncePolicy = null)
     {
         var debounce = debouncePolicy ?? DebouncePolicy;
-        var resolvedRecipes = recipeDirectory ?? RecipeDirectory;
-        Directory.CreateDirectory(Path.GetDirectoryName(filePath)!);
+        var normalizedProjects = NormalizePath(projectDirectory);
+        var normalizedDrivers = NormalizePath(driverDirectory);
+        var normalizedRecipes = NormalizePath(recipeDirectory ?? RecipeDirectory);
+        var normalizedPath = projectPath is null ? null : NormalizePath(projectPath);
+
+        if (Path.GetDirectoryName(filePath) is { Length: > 0 } dir) Directory.CreateDirectory(dir);
         var temporaryFile = $"{filePath}.{Guid.NewGuid():N}.tmp";
         try
         {
             var preferences = new Preferences(
-                projectPath,
-                projectDirectory,
-                driverDirectory == DefaultDriverDirectory ? null : driverDirectory,
-                resolvedRecipes == DefaultRecipeDirectory ? null : resolvedRecipes,
+                normalizedPath,
+                normalizedProjects,
+                SamePath(normalizedDrivers, DefaultDriverDirectory) ? null : normalizedDrivers,
+                SamePath(normalizedRecipes, DefaultRecipeDirectory) ? null : normalizedRecipes,
                 (int)debounce.ContinuousFailDuration.TotalSeconds,
                 debounce.ContinuousFailCount);
             File.WriteAllText(temporaryFile, JsonSerializer.Serialize(preferences));
             File.Move(temporaryFile, filePath, overwrite: true);
-            ProjectDirectory = projectDirectory;
-            DefaultProjectPath = projectPath;
-            DriverDirectory = driverDirectory;
-            RecipeDirectory = resolvedRecipes;
+            ProjectDirectory = normalizedProjects;
+            DefaultProjectPath = normalizedPath;
+            DriverDirectory = normalizedDrivers;
+            RecipeDirectory = normalizedRecipes;
             DebouncePolicy = debounce;
         }
         finally
         {
-            File.Delete(temporaryFile);
+            if (File.Exists(temporaryFile))
+            {
+                try { File.Delete(temporaryFile); }
+                catch (Exception ex) { Trace.TraceWarning("[SpiritualPivot] 清理临时设置文件失败：{0}", ex.Message); }
+            }
         }
     }
+
+    private static string NormalizePath(string path) =>
+        Path.IsPathFullyQualified(path) ? Path.TrimEndingDirectorySeparator(Path.GetFullPath(path)) : path;
 }

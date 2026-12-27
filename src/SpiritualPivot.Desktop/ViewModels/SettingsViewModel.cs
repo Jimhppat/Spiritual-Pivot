@@ -8,9 +8,9 @@ namespace SpiritualPivot.Desktop.ViewModels;
 internal sealed class SettingsViewModel(StartupSettings settings, string? currentProjectPath) : INotifyPropertyChanged
 {
     public string? CurrentProjectPath => currentProjectPath;
-    public bool CanResetDirectory => ProjectDirectory != StartupSettings.DefaultProjectDirectory;
+    public bool CanResetDirectory => !StartupSettings.SamePath(ProjectDirectory, StartupSettings.DefaultProjectDirectory);
     public bool HasSelection => SelectedPath is not null;
-    public bool CanUseCurrent => currentProjectPath is not null && currentProjectPath != SelectedPath;
+    public bool CanUseCurrent => currentProjectPath is not null && !StartupSettings.SamePath(currentProjectPath, SelectedPath);
 
     public string ProjectDirectory
     {
@@ -24,7 +24,7 @@ internal sealed class SettingsViewModel(StartupSettings settings, string? curren
         }
     } = settings.ProjectDirectory;
 
-    public bool CanResetDrivers => DriverDirectory != StartupSettings.DefaultDriverDirectory;
+    public bool CanResetDrivers => !StartupSettings.SamePath(DriverDirectory, StartupSettings.DefaultDriverDirectory);
 
     public string DriverDirectory
     {
@@ -38,7 +38,7 @@ internal sealed class SettingsViewModel(StartupSettings settings, string? curren
         }
     } = settings.DriverDirectory;
 
-    public bool CanResetRecipes => RecipeDirectory != StartupSettings.DefaultRecipeDirectory;
+    public bool CanResetRecipes => !StartupSettings.SamePath(RecipeDirectory, StartupSettings.DefaultRecipeDirectory);
 
     public string RecipeDirectory
     {
@@ -111,18 +111,27 @@ internal sealed class SettingsViewModel(StartupSettings settings, string? curren
         return Task.Run<(string Title, string Message)?>(() =>
         {
             // 只校验本次修改的选项，避免离线目录和失效的启动项目互相阻塞。
-            if (directory != settings.ProjectDirectory &&
+            if (!StartupSettings.SamePath(directory, settings.ProjectDirectory) &&
                 ValidateDirectory(directory, StartupSettings.DefaultProjectDirectory) is { } directoryError)
                 return ("无法设置项目存储路径", directoryError);
 
-            if (path is not null && path != settings.DefaultProjectPath &&
-                !TopologyProject.TryOpen(path, out _, out var error))
-                return ($"无法设置默认打开项目 · {Path.GetFileName(path)}", error);
+            if (path is not null && !StartupSettings.SamePath(path, settings.DefaultProjectPath))
+            {
+                if (!Path.IsPathFullyQualified(path))
+                    return ("无法设置默认打开项目", "默认打开项目必须使用完整路径。");
+                if (!TopologyProject.TryOpen(path, out _, out var error))
+                    return ($"无法设置默认打开项目 · {Path.GetFileName(path)}", error);
+            }
 
-            if (drivers != settings.DriverDirectory && drivers != StartupSettings.DefaultDriverDirectory && !Directory.Exists(drivers))
-                return ("无法设置驱动目录", "文件夹不存在或无法访问，请重新选择。");
+            if (!StartupSettings.SamePath(drivers, settings.DriverDirectory))
+            {
+                if (!Path.IsPathFullyQualified(drivers))
+                    return ("无法设置驱动目录", "请选择本地文件夹的完整路径。");
+                if (!StartupSettings.SamePath(drivers, StartupSettings.DefaultDriverDirectory) && !Directory.Exists(drivers))
+                    return ("无法设置驱动目录", "文件夹不存在或无法访问，请重新选择。");
+            }
 
-            if (recipes != settings.RecipeDirectory &&
+            if (!StartupSettings.SamePath(recipes, settings.RecipeDirectory) &&
                 ValidateDirectory(recipes, StartupSettings.DefaultRecipeDirectory) is { } recipeError)
                 return ("无法设置配方目录", recipeError);
 
@@ -148,7 +157,7 @@ internal sealed class SettingsViewModel(StartupSettings settings, string? curren
         if (!Directory.Exists(directory))
         {
             // 默认目录由首次新建时创建。
-            if (directory == defaultDirectory && !File.Exists(directory)) return null;
+            if (StartupSettings.SamePath(directory, defaultDirectory) && !File.Exists(directory)) return null;
             return "文件夹不存在或无法访问，请重新选择。";
         }
 

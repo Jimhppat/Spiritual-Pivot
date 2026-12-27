@@ -98,6 +98,17 @@ public sealed class TestLimitSetTests
         Assert.Throws<ArgumentException>(() => new QuantityLimit(2, 1));
     }
 
+    [Theory]
+    [InlineData(double.NaN)]
+    [InlineData(double.PositiveInfinity)]
+    [InlineData(double.NegativeInfinity)]
+    public void QuantityLimitContains_ReturnsFalseForNonFiniteValues(double value)
+    {
+        Assert.False(new QuantityLimit(0, 10).Contains(value));
+        Assert.False(new QuantityLimit(0, null).Contains(value));
+        Assert.False(new QuantityLimit(null, 10).Contains(value));
+    }
+
     private static TestLimitSet Limits(FlowParameterStep step, params (string Key, double Value)[] values) =>
         TestLimitSet.FromStep(Pack((step, values)), step);
 

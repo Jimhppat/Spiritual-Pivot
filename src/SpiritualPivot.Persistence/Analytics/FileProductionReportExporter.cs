@@ -14,7 +14,7 @@ public sealed class FileProductionReportExporter : IProductionReportExporter
     private const int ExcelMaxRows = 1_048_576;
     private const int ExcelMaxText = 32_767;
     private static readonly SearchValues<char> CsvSpecial = SearchValues.Create(",\"\r\n");
-    private static readonly SearchValues<char> FormulaStart = SearchValues.Create("=+-@\t\r");
+    private static readonly SearchValues<char> FormulaStart = SearchValues.Create("=+-@\t\r\n");
 
     public Task ExportAsync(ProductionReport report, string filePath, CancellationToken cancellationToken = default)
     {
@@ -53,7 +53,7 @@ public sealed class FileProductionReportExporter : IProductionReportExporter
         }
     }
 
-    private static string CsvCell(object? value)
+    internal static string CsvCell(object? value)
     {
         if (value is not string text)
         {
@@ -68,8 +68,16 @@ public sealed class FileProductionReportExporter : IProductionReportExporter
         }
 
         // 加单引号，避免被表格软件当成公式执行。
-        if (text.Length > 0 && FormulaStart.Contains(text[0])) text = "'" + text;
+        if (NeedsFormulaGuard(text)) text = "'" + text;
         return text.AsSpan().ContainsAny(CsvSpecial) ? $"\"{text.Replace("\"", "\"\"")}\"" : text;
+    }
+
+    private static bool NeedsFormulaGuard(string text)
+    {
+        if (text.Length == 0) return false;
+        if (FormulaStart.Contains(text[0])) return true;
+        var trimmed = text.AsSpan().TrimStart();
+        return !trimmed.IsEmpty && FormulaStart.Contains(trimmed[0]);
     }
 
     private static byte[] FormatExcel(ProductionReport report, CancellationToken cancellationToken)

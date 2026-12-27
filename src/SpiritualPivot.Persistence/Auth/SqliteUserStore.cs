@@ -227,7 +227,7 @@ public sealed class SqliteUserStore : IUserStore
         {
             var version = connection.ExecuteScalar<int>("PRAGMA user_version;", transaction: tx);
             var exists = SqliteDatabase.TableExists(connection, tx, "Users");
-            if (version == 0 && !exists)
+            if (version == 0 && !exists && connection.ExecuteScalar<long>("SELECT COUNT(*) FROM sqlite_master;", transaction: tx) == 0)
             {
                 connection.Execute(CreateSchemaSql, transaction: tx);
                 connection.Execute($"PRAGMA user_version = {FormatVersion};", transaction: tx);
@@ -244,12 +244,18 @@ public sealed class SqliteUserStore : IUserStore
 
     private static void SeedBuiltInDeveloper(SqliteConnection connection, SqliteTransaction tx)
     {
-        var builtIn = connection.QueryFirstOrDefault<UserRow>(
+        var matches = connection.Query<UserRow>(
             $"{SelectColumns} WHERE IsBuiltIn = 1 OR Username = @Name COLLATE NOCASE;",
-            new { Name = UserAccount.BuiltInUsername }, tx);
+            new { Name = UserAccount.BuiltInUsername }, tx).ToArray();
 
-        if (builtIn is not null)
+        if (matches.Length > 1)
+            throw new InvalidDataException("账号数据库中存在多条内置开发者账号记录。");
+        if (matches.Length == 1)
         {
+            var builtIn = matches[0];
+            if (builtIn.IsBuiltIn != 1 || !UserAccount.UsernameComparer.Equals(builtIn.Username, UserAccount.BuiltInUsername)
+                || (UserRole)builtIn.Role != UserRole.Developer)
+                throw new InvalidDataException("内置开发者账号元数据已损坏。");
             _ = ToAccount(builtIn);
             return;
         }
@@ -294,7 +300,8 @@ public sealed class SqliteUserStore : IUserStore
         if (!UserRoleInfo.IsDefined((UserRole)row.Role))
             throw new InvalidDataException($"账号“{row.Username}”的角色级别非法：{row.Role}。");
 
-        return new UserAccount(row.Id, row.Username, (UserRole)row.Role, row.IsBuiltIn != 0, hasHash);
+        try { return new UserAccount(row.Id, row.Username, (UserRole)row.Role, row.IsBuiltIn != 0, hasHash); }
+        catch (ArgumentException ex) { throw new InvalidDataException($"账号“{row.Username}”数据损坏：{ex.Message}", ex); }
     }
 
     private T WithConnection<T>(Func<SqliteConnection, T> action)

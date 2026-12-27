@@ -371,14 +371,17 @@ public partial class MainWindow : Window
             IsEnabled = false;
             _points.StopReading();
             _parameters.SetVisible(false);
-            _console.Attach(null);
+            _console.SetVisible(false);
             await _connections.DisposeAsync();
+            _console.Attach(null);
             await _run.DisposeAsync();
             _allowClose = true;
         }
         catch (Exception ex)
         {
             IsEnabled = true;
+            if (MainContent.Content is ParameterPage) _parameters.SetVisible(true);
+            else if (MainContent.Content is ConsolePage) _console.SetVisible(true);
             ProjectError.Show("释放项目连接失败", ex);
         }
         finally { _confirmingClose = false; }

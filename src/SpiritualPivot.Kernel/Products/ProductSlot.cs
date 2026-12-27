@@ -81,8 +81,14 @@ public sealed record ProductRun
     internal ImmutableDictionary<Guid, ChannelFailProgress> Progress { get; init; } =
         ImmutableDictionary<Guid, ChannelFailProgress>.Empty;
 
-    internal DateTimeOffset LastEventAt =>
-        Progress.Values.Select(static item => item.LastSeenAt).Append(StartedAt ?? LoadedAt).Max();
+    internal DateTimeOffset LastEventAt
+    {
+        get
+        {
+            var latest = Progress.Values.Select(static item => item.LastSeenAt).Append(StartedAt ?? LoadedAt).Max();
+            return EndedAt is { } ended && ended > latest ? ended : latest;
+        }
+    }
 
     // 已判不良的结论不会被结束方式改写。
     internal ProductRun End(ProductState outcome, string? reason, DateTimeOffset at) => this with

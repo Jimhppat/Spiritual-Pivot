@@ -123,6 +123,42 @@ public sealed class ChannelRuntimeTests
         await runtime.DisposeAsync();
     }
 
+    [Fact]
+    public async Task RequestDuringSlowDispose_ThrowsImmediatelyWithoutMutatingTarget()
+    {
+        var readStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseRead = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var driver = new SlowStopDriver(readStarted, releaseRead);
+        var device = new DeviceDefinition(Guid.CreateVersion7(), "慢停电源", Guid.CreateVersion7(), driver.Model, "1");
+        var second = TimeSpan.FromSeconds(5);
+
+        var runtime = new ChannelRuntime([_started],
+            publish => new BusWorker(new IdlePipe(), [device], [new(_started, device.Id, 1)], [driver], publish, TimeSpan.FromMilliseconds(10), TimeSpan.Zero),
+            staleAfter: second, settleWithin: second);
+        await readStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        var disposing = runtime.DisposeAsync().AsTask();
+        Assert.Throws<InvalidOperationException>(() => runtime.Request(new ChannelTarget(_started, true, Simulation.Setpoints)));
+        Assert.Null(runtime[_started].Target);
+
+        releaseRead.TrySetResult();
+        await disposing.WaitAsync(TimeSpan.FromSeconds(5));
+    }
+
+    private sealed class SlowStopDriver(TaskCompletionSource readStarted, TaskCompletionSource releaseRead) : IDeviceDriver, IDevice
+    {
+        public string Model => "slow-stop";
+        public int LineCount => 1;
+        public ValueTask<IDevice> AttachAsync(IBytePipe pipe, string address, CancellationToken cancellationToken) => new(this);
+        public async ValueTask<IReadOnlyList<LineSample>> ReadAsync(CancellationToken cancellationToken)
+        {
+            readStarted.TrySetResult();
+            await releaseRead.Task;
+            return [new LineSample(1, false, new Dictionary<Quantity, double> { [Quantity.Voltage] = 0 })];
+        }
+        public ValueTask ApplyAsync(LineTarget target, CancellationToken cancellationToken) => default;
+    }
+
     private sealed class IdlePipe : IBytePipe
     {
         public CancellationToken Closed => CancellationToken.None;

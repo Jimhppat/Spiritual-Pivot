@@ -112,6 +112,35 @@ public sealed class DebounceSettingsTests : IDisposable
         Assert.False(File.Exists(FilePath));
     }
 
+    [Fact]
+    public async Task Save_MatchesDefaultDirectoriesCaseInsensitively_AndRejectsRelativePathsInViewModel()
+    {
+        var settings = new StartupSettings(FilePath);
+        var upperDrivers = StartupSettings.DefaultDriverDirectory.ToUpperInvariant();
+        var upperRecipes = StartupSettings.DefaultRecipeDirectory.ToUpperInvariant();
+        settings.Save(_directory.FullName, null, upperDrivers, upperRecipes, Custom);
+
+        if (OperatingSystem.IsWindows())
+        {
+            using var json = JsonDocument.Parse(File.ReadAllText(FilePath));
+            Assert.Equal(JsonValueKind.Null, json.RootElement.GetProperty("DriverDirectory").ValueKind);
+            Assert.Equal(JsonValueKind.Null, json.RootElement.GetProperty("RecipeDirectory").ValueKind);
+        }
+
+        // 相对路径的驱动目录与默认项目路径必须被 SettingsViewModel 拦截，防止下次启动锁死。
+        var editor = Edit(settings);
+        editor.DriverDirectory = @"relative\drivers";
+        var driverErr = await editor.SaveAsync();
+        Assert.NotNull(driverErr);
+        Assert.Contains("驱动目录", driverErr.Value.Title);
+
+        editor = Edit(settings);
+        editor.SelectedPath = @"relative\demo.db";
+        var pathErr = await editor.SaveAsync();
+        Assert.NotNull(pathErr);
+        Assert.Contains("默认打开项目", pathErr.Value.Title);
+    }
+
     private static SettingsViewModel Edit(StartupSettings settings) => new(settings, null);
 
     private void Save(StartupSettings settings, FailDebouncePolicy? policy) =>

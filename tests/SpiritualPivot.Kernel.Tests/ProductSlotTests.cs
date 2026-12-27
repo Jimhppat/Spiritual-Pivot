@@ -179,6 +179,19 @@ public sealed class ProductSlotTests
         Assert.Throws<ArgumentOutOfRangeException>(() => Standby.ReportFault("过温", At(6)).ClearFault(At(5)));
     }
 
+    [Fact]
+    public void ReportFault_BeforeEndedAt_ThrowsArgumentOutOfRangeException()
+    {
+        var completed = Idle
+            .Load(["SN1"], At(1))
+            .StartTest("配方", At(2))
+            .EvaluateSample(Sample(12, 3), CreateLimits())
+            .CompleteTest(At(10));
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => completed.ReportFault("过温", At(9)));
+        Assert.Equal(ProductPositionState.Fault, completed.ReportFault("过温", At(10)).State);
+    }
+
     private static DateTimeOffset At(int minute) => T0.AddMinutes(minute);
 
     private static void Check(ProductSlot slot, ProductPositionState position, ProductState? product) =>

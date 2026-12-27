@@ -221,6 +221,27 @@ public sealed class ProductSlotRuntimeTests : IDisposable
         await Assert.ThrowsAsync<ObjectDisposedException>(() => runtime.CompleteTestAsync(pos));
     }
 
+    [Fact]
+    public async Task StartTestAsync_RejectsForeignGroupPlan_AndSameTimestampBarcodeReplaceFiresOnChanged()
+    {
+        var (tree, channels, positions, _, _, _, _) = CreateFixture("group-check", slotCount: 2);
+        var (_, _, _, _, foreignPlan, _, _) = CreateFixture("foreign-group", slotCount: 1);
+
+        var fixedTime = new DateTimeOffset(2026, 12, 27, 12, 0, 0, TimeSpan.Zero);
+        var changes = new ConcurrentQueue<ProductSlotChange>();
+        await using var runtime = new ProductSlotRuntime(tree, channels, onChanged: changes.Enqueue, clock: () => fixedTime);
+
+        var pos = positions[0];
+        await runtime.SyncScanAsync(Scanned(tree, pos, "A1", "A2"), pos);
+        await Assert.ThrowsAsync<ArgumentException>(() => runtime.StartTestAsync(pos, foreignPlan));
+
+        // 相同时间戳下替换待机产品条码仍必须触发 onChanged。
+        var beforeCount = changes.Count;
+        var replaced = await runtime.SyncScanAsync(Scanned(tree, pos, "B1", "B2"), pos);
+        Assert.Equal(["B1", "B2"], replaced.Product!.Barcodes);
+        Assert.Equal(beforeCount + 1, changes.Count);
+    }
+
     private (TopologyTree Tree, IReadOnlyList<ChannelTwin> Channels, Guid[] Positions, Guid Cabinet,
         GroupRecipePlan Plan, TestLimitSet PowerLimits, TestLimitSet LoadLimits) CreateFixture(string name, int slotCount)
     {

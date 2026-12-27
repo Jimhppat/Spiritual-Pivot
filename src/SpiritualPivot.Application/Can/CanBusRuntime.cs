@@ -52,7 +52,7 @@ public sealed class CanBusRuntime : IAsyncDisposable
         _onMessage = onMessage;
         _onUnknownFrame = onUnknownFrame;
         _time = timeProvider ?? TimeProvider.System;
-        _origin = SteadyClock.UtcNow;
+        _origin = timeProvider is null ? SteadyClock.UtcNow : _time.GetUtcNow();
         _originTimestamp = _time.GetTimestamp();
 
         _specs = [.. protocol.Messages];
@@ -134,6 +134,7 @@ public sealed class CanBusRuntime : IAsyncDisposable
         }
         finally
         {
+            waiter.Completion.TrySetCanceled();
             RemoveWaiter(waiter);
             if (waiter.Completion.Task.IsFaulted) _ = waiter.Completion.Task.Exception;
         }
@@ -143,8 +144,7 @@ public sealed class CanBusRuntime : IAsyncDisposable
     public ValueTask DisposeAsync()
     {
         Task task;
-        lock (_disposeGate) _disposeTask ??= DisposeCoreAsync();
-        task = _disposeTask;
+        lock (_disposeGate) task = _disposeTask ??= DisposeCoreAsync();
         return new ValueTask(task);
     }
 
@@ -197,13 +197,14 @@ public sealed class CanBusRuntime : IAsyncDisposable
         return waiter;
     }
 
-    private void RemoveWaiter(PendingRequest waiter) { lock (_waiterGate) _waiters.Remove(waiter); }
+    private bool RemoveWaiter(PendingRequest waiter) { lock (_waiterGate) return _waiters.Remove(waiter); }
 
     private async Task TxLoopAsync()
     {
-        using var stop = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token, _bus.Closed);
+        CancellationTokenSource? stop = null;
         try
         {
+            stop = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token, _bus.Closed);
             await foreach (var req in _txQueue.Reader.ReadAllAsync(stop.Token).ConfigureAwait(false))
             {
                 if (req.CancellationToken.IsCancellationRequested)
@@ -214,13 +215,12 @@ public sealed class CanBusRuntime : IAsyncDisposable
                 if (!await ExecuteSendAsync(req, stop.Token).ConfigureAwait(false)) break;
             }
         }
-        catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException || stop.IsCancellationRequested) { }
+        catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException || stop?.IsCancellationRequested == true) { }
         catch (Exception ex) { Trace.TraceError("[SpiritualPivot] CAN 发送循环异常停止：{0}", ex); }
         finally
         {
-            _txQueue.Writer.TryComplete();
-            var error = CreateStoppedException();
-            while (_txQueue.Reader.TryRead(out var leftover)) FailObserved(leftover.Completion, error);
+            stop?.Dispose();
+            TerminateRuntime();
         }
     }
 
@@ -252,9 +252,10 @@ public sealed class CanBusRuntime : IAsyncDisposable
 
     private async Task RxLoopAsync()
     {
-        using var stop = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token, _bus.Closed);
+        CancellationTokenSource? stop = null;
         try
         {
+            stop = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token, _bus.Closed);
             while (!stop.IsCancellationRequested)
             {
                 var frame = await _bus.ReceiveAsync(stop.Token).ConfigureAwait(false);
@@ -262,15 +263,23 @@ public sealed class CanBusRuntime : IAsyncDisposable
                 DecodeAndPublish(frame);
             }
         }
-        catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException || stop.IsCancellationRequested) { }
+        catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException || stop?.IsCancellationRequested == true) { }
         catch (Exception ex) { Trace.TraceError("[SpiritualPivot] CAN 接收循环异常停止：{0}", ex); }
         finally
         {
-            Volatile.Write(ref _ended, 1);
-            CancelStopSafe();
-            _txQueue.Writer.TryComplete();
-            FailAllWaiters(CreateStoppedException());
+            stop?.Dispose();
+            TerminateRuntime();
         }
+    }
+
+    private void TerminateRuntime()
+    {
+        Volatile.Write(ref _ended, 1);
+        CancelStopSafe();
+        _txQueue.Writer.TryComplete();
+        var error = CreateStoppedException();
+        while (_txQueue.Reader.TryRead(out var leftover)) FailObserved(leftover.Completion, error);
+        FailAllWaiters(error);
     }
 
     private void DispatchWaiters(CanFrame frame)
@@ -287,14 +296,11 @@ public sealed class CanBusRuntime : IAsyncDisposable
             try
             {
                 if (!waiter.Predicate(frame)) continue;
-                RemoveWaiter(waiter);
-                waiter.Completion.TrySetResult(frame);
-                return;
+                if (RemoveWaiter(waiter) && waiter.Completion.TrySetResult(frame)) return;
             }
             catch (Exception ex)
             {
-                RemoveWaiter(waiter);
-                FailObserved(waiter.Completion, ex);
+                if (RemoveWaiter(waiter)) FailObserved(waiter.Completion, ex);
             }
         }
     }

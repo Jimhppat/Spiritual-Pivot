@@ -12,7 +12,7 @@ public sealed class ChannelRuntime : IAsyncDisposable
 {
     private readonly record struct ChannelMessage(int Index, ChannelReport? Report, ChannelTarget? Target);
 
-    private readonly CancellationTokenSource _stop = new();
+    private readonly CancellationTokenSource _stop;
     private readonly Lock _disposeGate = new();
     private readonly FrozenDictionary<Guid, int> _index;
     private readonly ChannelState[] _states;
@@ -27,6 +27,7 @@ public sealed class ChannelRuntime : IAsyncDisposable
     private readonly Task[] _polling;
     private readonly Task[] _consumers;
     private Task? _disposeTask;
+    private int _disposing;
 
     /// <param name="channels">本次运行的全部通道。</param>
     /// <param name="connect">创建单总线调度，报告交给传入回调。</param>
@@ -59,23 +60,26 @@ public sealed class ChannelRuntime : IAsyncDisposable
         _ownerByIndex = new BusWorker?[ids.Length];
         (_staleAfter, _settleWithin, _blackBox, _onSample) = (staleAfter, settleWithin, blackBox, onSample);
 
+        _buses = [.. connectBuses(EnqueueReport)];
+        BindBusRoutes();
+        var shardCount = ids.Length == 0 ? 0 : Math.Clamp(ids.Length, 1, Environment.ProcessorCount);
+        var options = new UnboundedChannelOptions
+        {
+            SingleReader = true,
+            SingleWriter = false,
+            AllowSynchronousContinuations = false
+        };
+        _shards = [.. Enumerable.Range(0, shardCount).Select(_ => Channel.CreateUnbounded<ChannelMessage>(options))];
+        _stop = new();
         try
         {
-            _buses = [.. connectBuses(EnqueueReport)];
-            BindBusRoutes();
-            var shardCount = ids.Length == 0 ? 0 : Math.Clamp(ids.Length, 1, Environment.ProcessorCount);
-            var options = new UnboundedChannelOptions
-            {
-                SingleReader = true,
-                SingleWriter = false,
-                AllowSynchronousContinuations = false
-            };
-            _shards = [.. Enumerable.Range(0, shardCount).Select(_ => Channel.CreateUnbounded<ChannelMessage>(options))];
             _polling = [.. _buses.Select(bus => bus.RunAsync(_stop.Token))];
             _consumers = [.. Enumerable.Range(0, shardCount).Select(i => Task.Run(() => ConsumeShardAsync(_shards[i])))];
         }
         catch
         {
+            _stop.Cancel();
+            foreach (var shard in _shards) shard.Writer.TryComplete();
             _stop.Dispose();
             throw;
         }
@@ -92,7 +96,7 @@ public sealed class ChannelRuntime : IAsyncDisposable
     {
         ArgumentNullException.ThrowIfNull(target);
         var idx = IndexOf(target.ChannelId);
-        if (!_shards[idx % _shards.Length].Writer.TryWrite(new(idx, null, target)))
+        if (Volatile.Read(ref _disposing) != 0 || !_shards[idx % _shards.Length].Writer.TryWrite(new(idx, null, target)))
             throw new InvalidOperationException("运行已结束，目标未下发。");
     }
 
@@ -100,8 +104,7 @@ public sealed class ChannelRuntime : IAsyncDisposable
     public ValueTask DisposeAsync()
     {
         Task task;
-        lock (_disposeGate) _disposeTask ??= DisposeCoreAsync();
-        task = _disposeTask;
+        lock (_disposeGate) task = _disposeTask ??= DisposeCoreAsync();
         return new ValueTask(task);
     }
 
@@ -211,6 +214,7 @@ public sealed class ChannelRuntime : IAsyncDisposable
 
     private async Task DisposeCoreAsync()
     {
+        Volatile.Write(ref _disposing, 1);
         try
         {
             await _stop.CancelAsync().ConfigureAwait(false);

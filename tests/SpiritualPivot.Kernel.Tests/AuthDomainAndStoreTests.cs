@@ -147,6 +147,33 @@ public sealed class AuthDomainAndStoreTests : IDisposable
     }
 
     [Fact]
+    public void SqliteUserStore_RejectsForeignZeroVersionDatabase_AndCorruptedBuiltInRow()
+    {
+        var foreignDb = Path.Combine(_tempDir, "foreign.db");
+        using (var conn = new SqliteConnection($"Data Source={foreignDb};Pooling=False"))
+        {
+            conn.Open();
+            conn.Execute("CREATE TABLE ForeignTable (Id INTEGER PRIMARY KEY);");
+        }
+        Assert.Throws<InvalidDataException>(() => new SqliteUserStore(foreignDb));
+        using (var verify = new SqliteConnection($"Data Source={foreignDb};Pooling=False"))
+        {
+            verify.Open();
+            Assert.Equal(0, verify.ExecuteScalar<long>("PRAGMA user_version;"));
+            Assert.Equal(["ForeignTable"], verify.Query<string>("SELECT name FROM sqlite_master WHERE type='table';").ToArray());
+        }
+
+        var corruptedDb = Path.Combine(_tempDir, "corrupt-builtin.db");
+        _ = new SqliteUserStore(corruptedDb);
+        using (var conn = new SqliteConnection($"Data Source={corruptedDb};Pooling=False"))
+        {
+            conn.Open();
+            conn.Execute("UPDATE Users SET IsBuiltIn = 0 WHERE Username = 'Jimhppat';");
+        }
+        Assert.Throws<InvalidDataException>(() => new SqliteUserStore(corruptedDb));
+    }
+
+    [Fact]
     public void JsonLoginCache_RoundTripsAndClearsTokenWhenUnchecked()
     {
         var cache = new JsonLoginCache(Path.Combine(_tempDir, "login.json"));

@@ -77,8 +77,15 @@ public sealed class ProductSlotBoard
     {
         ArgumentNullException.ThrowIfNull(plan);
         var slot = GetSlot(nodeId);
+        EnsureNodeInPlan(nodeId, plan);
         if (!plan.IsReady) throw new InvalidOperationException(plan.BlockingReason);
         return Apply(slot, slot.StartTest(plan.Recipe.Name, at, debouncePolicy));
+    }
+
+    internal static void EnsureNodeInPlan(Guid nodeId, GroupRecipePlan plan)
+    {
+        if (!plan.ControlPlan.Nodes.Any(node => node.NodeId == nodeId))
+            throw new ArgumentException($"产品位 {nodeId:D} 不属于控制组“{plan.ControlPlan.Path}”。", nameof(nodeId));
     }
 
     /// <summary>把采样判给通道直属的产品位。</summary>
@@ -129,9 +136,13 @@ public sealed class ProductSlotBoard
     internal static void LogTransition(ProductSlot previous, ProductSlot next)
     {
         if (previous.State != next.State || previous.Product?.State != next.Product?.State ||
-            previous.Product?.LoadedAt != next.Product?.LoadedAt)
+            previous.Product?.LoadedAt != next.Product?.LoadedAt || BarcodesChanged(previous, next))
             Report(previous, next);
     }
+
+    internal static bool BarcodesChanged(ProductSlot previous, ProductSlot next) =>
+        previous.Product is not null && next.Product is not null &&
+        !previous.Product.Barcodes.SequenceEqual(next.Product.Barcodes, StringComparer.Ordinal);
 
     // 日志只写状态和原因，不写条码。
     private static void Report(ProductSlot previous, ProductSlot next)

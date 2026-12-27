@@ -157,6 +157,20 @@ public sealed class ProductionStoreTests : IDisposable
         Assert.False(File.Exists(DatabasePath));
     }
 
+    [Fact]
+    public async Task ForeignNonEmptyZeroVersionDatabase_IsRejectedWithoutMutation()
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(DatabasePath)!);
+        using (var conn = Open()) conn.Execute("CREATE TABLE ForeignTable (Id INTEGER PRIMARY KEY);");
+
+        await Assert.ThrowsAsync<InvalidDataException>(() => Store().QueryAsync(All));
+        await Assert.ThrowsAsync<InvalidDataException>(() => Store().AppendAsync(Record(ProductState.Pass, T0)));
+
+        using var verify = Open();
+        Assert.Equal(0, verify.ExecuteScalar<long>("PRAGMA user_version;"));
+        Assert.Equal(["ForeignTable"], verify.Query<string>("SELECT name FROM sqlite_master WHERE type='table';").ToArray());
+    }
+
     private SqliteProductionStore Store() => new(DatabasePath);
 
     private SqliteConnection Open()

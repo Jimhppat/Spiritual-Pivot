@@ -274,6 +274,29 @@ public sealed class ProductSlotBoardTests : IDisposable
         Assert.DoesNotContain(log.Lines, line => line.Contains($"{id:N}"));
     }
 
+    [Fact]
+    public void StartTest_RejectsRecipePlanFromDifferentControlGroup()
+    {
+        var otherDir = Path.Combine(_directory.FullName, "other-group");
+        var otherProject = TopologyProject.Create(otherDir, "其他组", new RegularTopologyPlan(new TopologyProfile(false, false, false), [1, 1]));
+        var editor = new TopologyEditor(otherProject);
+        var otherCab = editor.GetChildren(editor.Root.Id)[0].Id;
+        var otherPos = editor.GetChildren(otherCab)[0].Id;
+        editor.CreateChannel(otherPos, "电源");
+        var otherGroup = editor.CreateGroup(NodeGroupKind.Control, "B组");
+        editor.AddToGroup(NodeGroupKind.Control, otherGroup.Id, [otherCab]);
+        editor.Save();
+
+        var (flow, recipe) = CreateRecipe();
+        var foreignPlan = GroupRecipePlanner.Resolve(new ControlPlanner(otherProject).Resolve(otherGroup.Id), recipe, flow, otherProject.GetChannels());
+        Assert.True(foreignPlan.IsReady);
+
+        var id = _positions[0];
+        _board.SyncScan(Scanned(id, "A1", "A2"), id, At(1));
+        Assert.Throws<ArgumentException>(() => _board.StartTest(id, foreignPlan, At(2)));
+        Check(id, ProductPositionState.Standby, ProductState.Pending);
+    }
+
     private void StartScanned(Guid id)
     {
         _board.SyncScan(Scanned(id, $"{id:N}-1", $"{id:N}-2"), id, At(1));

@@ -171,6 +171,69 @@ public sealed class CanBusRuntimeTests
         Assert.False(bus.IsDisposed);
     }
 
+    [Fact]
+    public async Task DisposedBusClosedToken_AndTxFatalExit_TerminateSymmetricallyWithoutFaultingCompletion()
+    {
+        // 1. bus.Closed 直接抛 ObjectDisposedException：Completion 正常完结，不产生未处理故障。
+        var disposedBus = new DisposedClosedTokenBus();
+        await using (var runtime = new CanBusRuntime(disposedBus, Protocol))
+        {
+            await runtime.Completion.WaitAsync(TimeSpan.FromSeconds(5));
+            await Assert.ThrowsAsync<InvalidOperationException>(() => runtime.SendAsync(new CanFrame(0x100, [1])));
+        }
+
+        // 2. TX 致命退出（模拟底层关闭）：RX 联动退出，Completion 完结，TryGetLatest 返回 false。
+        var bus = new MemoryCanBus();
+        await using var txStopRuntime = new CanBusRuntime(bus, Protocol);
+        bus.PushRx(CanSignalCodec.Encode(TelemetrySpec, new Dictionary<string, double> { ["Voltage"] = 12.0 }));
+        await Until(() => txStopRuntime.TryGetLatest("Telemetry", TimeSpan.FromSeconds(5), out _));
+
+        bus.SignalClosed();
+        await txStopRuntime.Completion.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.False(txStopRuntime.TryGetLatest("Telemetry", TimeSpan.FromSeconds(5), out _));
+    }
+
+    [Fact]
+    public async Task ConcurrentWaiters_TimedOutFirstWaiterDoesNotSwallowFrameForSecondWaiter()
+    {
+        var clock = new FakeTimeProvider();
+        var bus = new MemoryCanBus();
+        await using var runtime = new CanBusRuntime(bus, Protocol, timeProvider: clock);
+
+        var pred1Entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releasePred1 = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var req1 = runtime.RequestAsync(new CanFrame(0x100, [1]), f =>
+        {
+            if (f.ArbitrationId != 0x150) return false;
+            pred1Entered.TrySetResult();
+            releasePred1.Task.GetAwaiter().GetResult();
+            return true;
+        }, TimeSpan.FromSeconds(1));
+        var req2 = runtime.RequestAsync(new CanFrame(0x100, [2]), f => f.ArbitrationId == 0x150, TimeSpan.FromSeconds(10));
+        await Until(() => bus.SentFrames.Count == 2);
+
+        // 推入应答帧，让 req1 谓词阻塞在其上，期间推进时钟使 req1 超时，再放行谓词 -> req2 必须拿到帧。
+        bus.PushRx(new CanFrame(0x150, [0x42]));
+        await pred1Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        clock.Advance(TimeSpan.FromSeconds(2));
+        await Assert.ThrowsAsync<TimeoutException>(() => req1.WaitAsync(TimeSpan.FromSeconds(5)));
+        releasePred1.TrySetResult();
+
+        var received = await req2.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal((byte)0x42, received.Payload.Span[0]);
+    }
+
+    private sealed class DisposedClosedTokenBus : ICanBus
+    {
+        private readonly CancellationTokenSource _cts = new();
+        public DisposedClosedTokenBus() => _cts.Dispose();
+        public CancellationToken Closed => _cts.Token;
+        public ValueTask SendAsync(CanFrame frame, CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
+        public ValueTask<CanFrame> ReceiveAsync(CancellationToken cancellationToken = default) =>
+            ValueTask.FromException<CanFrame>(new ObjectDisposedException(nameof(DisposedClosedTokenBus)));
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
     private sealed class MemoryCanBus : ICanBus
     {
         private readonly Channel<CanFrame> _rx = Channel.CreateUnbounded<CanFrame>();
@@ -184,6 +247,7 @@ public sealed class CanBusRuntimeTests
 
         public void PushRx(CanFrame frame) => _rx.Writer.TryWrite(frame);
         public void FailRx(Exception ex) => _rx.Writer.TryComplete(ex);
+        public void SignalClosed() => _closed.Cancel();
 
         public async ValueTask SendAsync(CanFrame frame, CancellationToken cancellationToken = default)
         {

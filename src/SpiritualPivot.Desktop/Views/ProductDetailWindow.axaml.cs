@@ -16,7 +16,14 @@ public partial class ProductDetailWindow : Window
     {
         (_monitor, _productId) = (monitor, productId);
         DataContext = monitor.DescribeProduct(productId);
-        monitor.ProductDataChanged += OnProductDataChanged;
+    }
+
+    protected override void OnOpened(EventArgs e)
+    {
+        base.OnOpened(e);
+        if (_monitor is null) return;
+        _monitor.ProductDataChanged += OnProductDataChanged;
+        OnProductDataChanged();
     }
 
     // 切换项目后产品已不存在，直接关闭。

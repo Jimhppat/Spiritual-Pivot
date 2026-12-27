@@ -119,8 +119,11 @@ internal static class ProjectFileTransaction
             RollbackFailedWrite(ctx, primaryEx);
             throw;
         }
+        finally
+        {
+            if (ctx.DbCommitted) CleanupAfterCommit(ctx);
+        }
 
-        CleanupAfterCommit(ctx);
         return result;
     }
 

@@ -67,8 +67,10 @@ public sealed class SqliteProductionStore : IProductionRecordStore
         using var connection = SqliteDatabase.OpenConnection(_databasePath, SqliteOpenMode.ReadWriteCreate);
         // 先认出是自己的库再改日志模式，两项须同时读。
         using (var check = connection.BeginTransaction(deferred: true)) IsInitialized(connection, check);
-        // 事务内不能切换 WAL，必须先切换。
-        connection.Execute("PRAGMA journal_mode = WAL;");
+        // 事务内不能切换 WAL，且已是 WAL 时避免重复写头。
+        var mode = connection.ExecuteScalar<string>("PRAGMA journal_mode;");
+        if (!string.Equals(mode, "wal", StringComparison.OrdinalIgnoreCase))
+            connection.Execute("PRAGMA journal_mode = WAL;");
 
         using var transaction = SqliteDatabase.BeginImmediateTransaction(connection);
         if (!IsInitialized(connection, transaction)) connection.Execute(CreateSchemaSql, transaction: transaction);
@@ -85,7 +87,7 @@ public sealed class SqliteProductionStore : IProductionRecordStore
     private IReadOnlyList<ProductionRecord> Query(ProductionQueryFilter filter, CancellationToken cancellationToken)
     {
         if (!File.Exists(_databasePath)) return [];
-        using var connection = SqliteDatabase.OpenConnection(_databasePath, SqliteOpenMode.ReadOnly);
+        using var connection = OpenForRead(_databasePath);
         using var transaction = connection.BeginTransaction(deferred: true);
         if (!IsInitialized(connection, transaction)) return [];
 
@@ -98,6 +100,20 @@ public sealed class SqliteProductionStore : IProductionRecordStore
         }
 
         return records.AsReadOnly();
+    }
+
+    private static SqliteConnection OpenForRead(string databasePath)
+    {
+        try
+        {
+            var rw = SqliteDatabase.OpenConnection(databasePath, SqliteOpenMode.ReadWrite);
+            rw.Execute("PRAGMA query_only = ON;");
+            return rw;
+        }
+        catch (SqliteException)
+        {
+            return SqliteDatabase.OpenConnection(databasePath, SqliteOpenMode.ReadOnly);
+        }
     }
 
     private static (string Sql, DynamicParameters Parameters) BuildQuery(ProductionQueryFilter filter)
@@ -129,7 +145,11 @@ public sealed class SqliteProductionStore : IProductionRecordStore
         var actual = connection.Query<(string Name, string Type, long Required)>(
             """SELECT name, type, "notnull" FROM pragma_table_info(@TableName) ORDER BY cid;""", new { TableName }, transaction)
             .Select(static column => (column.Name, column.Type, column.Required != 0)).ToArray();
-        if (version == 0 && actual.Length == 0) return false;
+        if (version == 0 && actual.Length == 0)
+        {
+            var objectCount = connection.ExecuteScalar<long>("SELECT COUNT(*) FROM sqlite_master;", transaction: transaction);
+            if (objectCount == 0) return false;
+        }
         if (version == FormatVersion && actual.SequenceEqual(Columns)) return true;
         throw new InvalidDataException($"产能数据库版本或结构不受支持（版本 {version}）。");
     }
