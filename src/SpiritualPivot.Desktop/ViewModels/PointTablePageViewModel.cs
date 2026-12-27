@@ -345,7 +345,8 @@ public sealed class PointTablePageViewModel : INotifyPropertyChanged
 
     private void ShowPoints(PlcPoint? select)
     {
-        PointItem[] found = [.. SelectedDevice?.Points.Select(ItemOf).Where(Matches) ?? []];
+        var filter = string.IsNullOrWhiteSpace(Filter) ? null : Filter.Trim();
+        PointItem[] found = [.. SelectedDevice?.Points.Select(ItemOf).Where(item => Matches(item, filter)) ?? []];
         Items = [.. found.Where(item => InTable(item.Point))];
         var writable = found.Count(item => item.Point.CanWrite);
         string[] tables = [$"{PointTable.ReadWrite} {writable}", $"{PointTable.ReadOnly} {found.Length - writable}"];
@@ -362,7 +363,8 @@ public sealed class PointTablePageViewModel : INotifyPropertyChanged
 
     private PointItem ItemOf(PlcPoint point) => new(point, CanFill, _sender.Allows(point), Owners?.Describe(point.Owner) ?? "");
     private bool InTable(PlcPoint point) => point.CanWrite != _readOnly;
-    private bool Matches(PointItem item) => string.IsNullOrWhiteSpace(Filter) || item.Contains(Filter.Trim());
+    private bool Matches(PointItem item) => Matches(item, string.IsNullOrWhiteSpace(Filter) ? null : Filter.Trim());
+    private static bool Matches(PointItem item, string? filter) => filter is null || item.Contains(filter);
 
     private void Report(string? status, IReadOnlyList<string> errors)
     {

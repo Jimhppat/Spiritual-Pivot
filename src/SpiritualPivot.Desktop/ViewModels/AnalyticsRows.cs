@@ -72,21 +72,45 @@ public sealed record AnalyticsSection(
 }
 
 /// <summary>明细列表的一行。</summary>
-public sealed class AnalyticsDetail(ProductionRecord record, TimeZoneInfo timeZone)
+public sealed class AnalyticsDetail
 {
-    public ProductionRecord Record => record;
-    public string EndedAt => TimeZoneInfo.ConvertTime(record.EndedAt, timeZone).ToString(ProductionText.TimeFormat);
-    public string Mode => ProductionText.ModeOf(record.IsSimulated);
-    public bool IsSimulated => record.IsSimulated;
-    public string Outcome => ProductionText.OutcomeOf(record.Outcome);
-    public bool IsFail => record.Outcome == ProductState.Fail;
-    public string Barcodes => string.Join("; ", record.Barcodes);
-    public string Project => record.ProjectName;
-    public string Position => record.PositionPath;
-    public string Group => record.ControlGroupPath ?? ProductionText.Unassigned;
-    public string Recipe => ProductionText.RecipeOf(ProductionAnalytics.RecipeOf(record));
-    public string Duration => ProductionText.DurationOf(record.Duration);
+    public AnalyticsDetail(ProductionRecord record, TimeZoneInfo timeZone)
+    {
+        Record = record;
+        EndedAt = TimeZoneInfo.ConvertTime(record.EndedAt, timeZone).ToString(ProductionText.TimeFormat);
+        Mode = ProductionText.ModeOf(record.IsSimulated);
+        IsSimulated = record.IsSimulated;
+        Outcome = ProductionText.OutcomeOf(record.Outcome);
+        IsFail = record.Outcome == ProductState.Fail;
+        Barcodes = string.Join("; ", record.Barcodes);
+        Project = record.ProjectName;
+        Position = record.PositionPath;
+        Group = record.ControlGroupPath ?? ProductionText.Unassigned;
+        Recipe = ProductionText.RecipeOf(ProductionAnalytics.RecipeOf(record));
+        Duration = ProductionText.DurationOf(record.Duration);
+        var evidence = ProductionText.EvidenceOf(record);
+        Reason = (evidence.Length > 0, !string.IsNullOrEmpty(record.EndReason)) switch
+        {
+            (true, true) => $"{evidence}；{record.EndReason}",
+            (true, false) => evidence,
+            (false, true) => record.EndReason!,
+            _ => ""
+        };
+    }
+
+    public ProductionRecord Record { get; }
+    public string EndedAt { get; }
+    public string Mode { get; }
+    public bool IsSimulated { get; }
+    public string Outcome { get; }
+    public bool IsFail { get; }
+    public string Barcodes { get; }
+    public string Project { get; }
+    public string Position { get; }
+    public string Group { get; }
+    public string Recipe { get; }
+    public string Duration { get; }
 
     /// <summary>不良证据与结束原因，两者都有时都显示。</summary>
-    public string Reason => string.Join("；", new[] { ProductionText.EvidenceOf(record), record.EndReason }.Where(static text => !string.IsNullOrEmpty(text)));
+    public string Reason { get; }
 }

@@ -52,7 +52,7 @@ internal sealed class RunModeSwitch(TopologyPageViewModel topology, ConnectionPa
     {
         if (Runtime is not { } runtime) return;
         Runtime = null;
-        _retiring = Task.WhenAll(_retiring, StopAsync(runtime));
+        _retiring = _retiring.IsCompleted ? StopAsync(runtime) : Task.WhenAll(_retiring, StopAsync(runtime));
     }
 
     private static async Task StopAsync(ChannelRuntime runtime)

@@ -39,7 +39,7 @@ public static class CanSignalCodec
         ArgumentNullException.ThrowIfNull(values);
 
         ValidateEncodeKeys(spec, values);
-        var buffer = new byte[spec.Length];
+        Span<byte> buffer = stackalloc byte[spec.Length];
         foreach (var signal in spec.Signals)
         {
             var rawBits = EncodeSignalBits(signal, values[signal.Name]);
@@ -85,19 +85,17 @@ public static class CanSignalCodec
 
     private static void ValidateEncodeKeys(CanMessageSpec spec, IReadOnlyDictionary<string, double> values)
     {
-        var known = new HashSet<string>(spec.Signals.Count, StringComparer.Ordinal);
-        var missing = new List<string>();
-        foreach (var signal in spec.Signals)
-        {
-            known.Add(signal.Name);
-            if (!values.ContainsKey(signal.Name)) missing.Add(signal.Name);
-        }
         foreach (var key in values.Keys)
         {
-            if (!known.Contains(key))
+            if (!spec.SignalNames.Contains(key))
                 throw new ArgumentException($"报文“{spec.Name}”不存在信号“{key}”。", nameof(values));
         }
-        if (missing.Count > 0)
+        List<string>? missing = null;
+        foreach (var signal in spec.Signals)
+        {
+            if (!values.ContainsKey(signal.Name)) (missing ??= []).Add(signal.Name);
+        }
+        if (missing is not null)
             throw new ArgumentException($"报文“{spec.Name}”缺少信号：{string.Join("、", missing)}。", nameof(values));
     }
 

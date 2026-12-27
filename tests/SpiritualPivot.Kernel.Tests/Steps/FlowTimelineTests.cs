@@ -112,6 +112,25 @@ public sealed class FlowTimelineTests
         Assert.Equal(2d, trailingHold.ExpandedDurationSeconds);
     }
 
+    [Fact]
+    public void MeasureDuration_MatchesBuildAcrossEmptyNormalLoopsAndOverflow()
+    {
+        StepPlan[] plans =
+        [
+            new([]),
+            new([new PlanStep("power"), Wait(500, "ms"), Wait(1.5, "s"), new PlanStep("power", true)]),
+            new([new PlanLoop(3, [new PlanLoop(2, [Wait(10, "s"), Wait(500, "ms")])])]),
+            new([new PlanLoop(0, [Wait(99, "s")]), Wait(2, "s")]),
+            new([new PlanLoop(1000, [Wait(double.MaxValue / 10, "s")])])
+        ];
+        foreach (var plan in plans)
+        {
+            var full = FlowTimeline.Build(plan);
+            var measured = FlowTimeline.MeasureDuration(plan);
+            Assert.Equal((full.TotalDurationSeconds, full.IsOverflow), measured);
+        }
+    }
+
     private static PlanStep Wait(double value, string unit) =>
         new("wait", delay: new(StepParamValue.FromNumber(value), unit));
 }

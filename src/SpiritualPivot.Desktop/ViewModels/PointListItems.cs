@@ -20,6 +20,8 @@ public sealed class PointDeviceItem(DeviceDefinition device, string busName, str
 /// <param name="isAllowed">当前账号可以下发这个点位。</param>
 public sealed class PointItem(PlcPoint point, bool canFill, bool isAllowed, string owner = "") : INotifyPropertyChanged
 {
+    private static readonly string[] FieldNames = Enum.GetNames<PointField>();
+
     internal PlcPoint Point { get; set; } = point;
     public string Address => Point.Address;
     public string Name => Point.Name;
@@ -73,7 +75,11 @@ public sealed class PointItem(PlcPoint point, bool canFill, bool isAllowed, stri
     } = true;
 
     internal bool Contains(string text) =>
-        new[] { Address, Name, Note, Owner, Signal }.Any(value => value.Contains(text, StringComparison.OrdinalIgnoreCase));
+        Address.Contains(text, StringComparison.OrdinalIgnoreCase)
+        || Name.Contains(text, StringComparison.OrdinalIgnoreCase)
+        || Note.Contains(text, StringComparison.OrdinalIgnoreCase)
+        || Owner.Contains(text, StringComparison.OrdinalIgnoreCase)
+        || Signal.Contains(text, StringComparison.OrdinalIgnoreCase);
 
     internal string TextOf(PointField field) => field switch
     {
@@ -85,7 +91,7 @@ public sealed class PointItem(PlcPoint point, bool canFill, bool isAllowed, stri
     /// <summary>填写结束后显示规范的写法。</summary>
     internal void RefreshFields()
     {
-        foreach (var field in Enum.GetNames<PointField>()) PropertyChanged?.Invoke(this, new(field));
+        foreach (var field in FieldNames) PropertyChanged?.Invoke(this, new(field));
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;

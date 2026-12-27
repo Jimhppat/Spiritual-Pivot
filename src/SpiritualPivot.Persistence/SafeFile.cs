@@ -38,7 +38,11 @@ internal static class SafeFile
 
     /// <summary>先写临时文件再替换，中途失败不破坏原文件。</summary>
     /// <param name="overwrite">为 false 时，已有同名文件就拒绝。</param>
-    public static void Write(string targetPath, byte[] bytes, bool overwrite, string label)
+    public static void Write(string targetPath, byte[] bytes, bool overwrite, string label) =>
+        WriteStream(targetPath, stream => stream.Write(bytes), overwrite, label);
+
+    /// <summary>流式写入临时文件后原子替换，避免整块内存缓冲。</summary>
+    public static void WriteStream(string targetPath, Action<FileStream> write, bool overwrite, string label)
     {
         var fileName = Path.GetFileName(targetPath);
         if (!overwrite && File.Exists(targetPath)) throw new IOException($"同名{label}“{fileName}”已存在。");
@@ -51,9 +55,9 @@ internal static class SafeFile
         try
         {
             using (var stream = new FileStream(tempPath, FileMode.CreateNew, FileAccess.Write,
-                       FileShare.None, bufferSize: 4096, FileOptions.SequentialScan))
+                       FileShare.None, bufferSize: 16384, FileOptions.SequentialScan))
             {
-                stream.Write(bytes);
+                write(stream);
                 stream.Flush(flushToDisk: true);
             }
 

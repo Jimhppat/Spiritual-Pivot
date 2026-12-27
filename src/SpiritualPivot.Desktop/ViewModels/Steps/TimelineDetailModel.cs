@@ -92,16 +92,21 @@ internal static class TimelineDetailBuilder
         var packMap = IndexPacks(packs);
         var groupNames = IndexGroupNames(timeline.Groups);
         var moduleSteps = flow?.Plan.ParameterSteps() ?? [];
+        var packDetailCache = new Dictionary<Guid, (IReadOnlyList<TimelineModuleDetail> Modules, IReadOnlyList<TimelineActionStep> Actions)>();
         var nodes = new List<TimelineNodeDetail>(timeline.Stages.Count);
 
         for (var i = 0; i < timeline.Stages.Count; i++)
         {
             var stage = timeline.Stages[i];
             var pack = packMap.GetValueOrDefault(stage.PackId);
+            var cacheKey = pack?.Id ?? Guid.Empty;
+            if (!packDetailCache.TryGetValue(cacheKey, out var cached))
+            {
+                cached = (BuildModules(moduleSteps, pack), flow is not null ? BuildFlowActions(flow.Plan, pack) : []);
+                packDetailCache[cacheKey] = cached;
+            }
             var groupName = groupNames.GetValueOrDefault(stage.GroupIndex) ?? $"时序组 {stage.GroupIndex}";
-            var modules = BuildModules(moduleSteps, pack);
-            var actions = flow is not null ? BuildFlowActions(flow.Plan, pack) : [];
-            nodes.Add(new(i, stage.GroupIndex, groupName, stage, modules, actions));
+            nodes.Add(new(i, stage.GroupIndex, groupName, stage, cached.Modules, cached.Actions));
         }
         return nodes;
     }

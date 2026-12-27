@@ -67,6 +67,14 @@ public sealed class FlowTimeline
             expand.Waits);
     }
 
+    /// <summary>仅计算流程总延时与溢出标记，不展开轨道分段。</summary>
+    public static (double TotalDurationSeconds, bool IsOverflow) MeasureDuration(StepPlan plan)
+    {
+        ArgumentNullException.ThrowIfNull(plan);
+        var scan = ScanPlan(plan);
+        return (scan.IsOverflow ? 0 : scan.TotalDurationSeconds, scan.IsOverflow);
+    }
+
     private sealed class ScanState
     {
         public Dictionary<PlanStep, string> StepNumbers { get; } = new(ReferenceEqualityComparer.Instance);

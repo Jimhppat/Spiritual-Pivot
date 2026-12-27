@@ -16,12 +16,16 @@ public sealed class AdaptiveMonitorBoard : UserControl
     public static readonly StyledProperty<Guid?> SelectedProductIdProperty =
         AvaloniaProperty.Register<AdaptiveMonitorBoard, Guid?>(nameof(SelectedProductId));
 
+    private static readonly BoxShadows DenseLayerShadow = BoxShadows.Parse("2.5 2.5 0 0 #0D0D0D");
+    private static readonly BoxShadows NormalLayerShadow = BoxShadows.Parse("4 4 0 0 #0D0D0D");
+
     private readonly ScrollViewer _scrollViewer;
     private readonly StackPanel _layersStack;
     private readonly List<MonitorLayerVisual> _layerVisuals = [];
     private readonly Dictionary<Guid, (Border Border, Guid LayerId)> _cellsById = [];
     private int[] _layerCounts = [];
     private MonitorLayoutResult? _lastLayout;
+    private bool? _lastDense;
     private (Guid ProductId, int Count)? _press;
     private Guid? _tipProductId;
 
@@ -144,6 +148,7 @@ public sealed class AdaptiveMonitorBoard : UserControl
         _layerVisuals.Clear();
         _cellsById.Clear();
         _lastLayout = null;
+        _lastDense = null;
 
         var cabinet = Cabinet;
         if (cabinet is null || cabinet.Layers.Count == 0)
@@ -181,14 +186,15 @@ public sealed class AdaptiveMonitorBoard : UserControl
 
         _layersStack.Spacing = layout.LayerGap;
         var layerBorder = layout.IsDense ? new Thickness(2) : new Thickness(2.5);
-        var layerShadow = layout.IsDense ? BoxShadows.Parse("2.5 2.5 0 0 #0D0D0D") : BoxShadows.Parse("4 4 0 0 #0D0D0D");
+        var layerShadow = layout.IsDense ? DenseLayerShadow : NormalLayerShadow;
+        var indexBorder = new Thickness(0, 0, layout.IsDense ? 2 : 2.5, 0);
         var deckPadding = new Thickness(layout.DeckPaddingX, layout.DeckPaddingY);
 
         foreach (var layer in _layerVisuals)
         {
             layer.OuterBorder.BorderThickness = layerBorder;
             layer.OuterBorder.BoxShadow = layerShadow;
-            layer.IndexMonolith.BorderThickness = new Thickness(0, 0, layout.IsDense ? 2 : 2.5, 0);
+            layer.IndexMonolith.BorderThickness = indexBorder;
             layer.DeckBorder.Padding = deckPadding;
             layer.CellPanel.UpdateLayoutMetrics(layout.Columns, layout.CellWidth, layout.CellHeight, layout.GapX, layout.GapY);
 
@@ -197,7 +203,11 @@ public sealed class AdaptiveMonitorBoard : UserControl
             layer.NumberText.FontSize = estHeight >= 120 ? 36 : estHeight >= 84 ? 30 : 24;
         }
 
-        foreach (var cell in _cellsById.Values) cell.Border.Classes.Set("dense", layout.IsDense);
+        if (force || _lastDense != layout.IsDense)
+        {
+            _lastDense = layout.IsDense;
+            foreach (var cell in _cellsById.Values) cell.Border.Classes.Set("dense", layout.IsDense);
+        }
     }
 
     private void UpdateSelectionVisuals(Guid? oldId, Guid? newId)

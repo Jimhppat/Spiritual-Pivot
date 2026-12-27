@@ -134,4 +134,27 @@ public sealed class CanSignalCodecTests
         var fdSpec = new CanMessageSpec("FdCtrl", 0x122, 8, [new CanSignalSpec("Enable", 0, 1)], isFd: true);
         Assert.Throws<FormatException>(() => CanSignalCodec.Decode(fdSpec, new CanFrame(0x122, new byte[8], isFd: false), T0));
     }
+
+    [Fact]
+    public void Encode_StackallocMaxFdFrameAndFrozenSetValidation_PreservesParity()
+    {
+        var fd64 = new CanMessageSpec("Fd64", 0x555, 64,
+        [
+            new CanSignalSpec("Head", 0, 16),
+            new CanSignalSpec("Tail", 496, 16)
+        ], isFd: true);
+
+        var frame = CanSignalCodec.Encode(fd64, new Dictionary<string, double> { ["Head"] = 0x1234, ["Tail"] = 0xABCD });
+        Assert.Equal(64, frame.Length);
+        var decoded = CanSignalCodec.Decode(fd64, frame, T0);
+        Assert.Equal(((double)0x1234, (double)0xABCD), (decoded.Signals["Head"].Value, decoded.Signals["Tail"].Value));
+
+        // 未知键优先于缺漏键报错，缺漏键完整列出。
+        var unknownEx = Assert.Throws<ArgumentException>(() =>
+            CanSignalCodec.Encode(fd64, new Dictionary<string, double> { ["Ghost"] = 1 }));
+        Assert.Contains("Ghost", unknownEx.Message);
+        var missingEx = Assert.Throws<ArgumentException>(() =>
+            CanSignalCodec.Encode(fd64, new Dictionary<string, double> { ["Head"] = 1 }));
+        Assert.Contains("Tail", missingEx.Message);
+    }
 }

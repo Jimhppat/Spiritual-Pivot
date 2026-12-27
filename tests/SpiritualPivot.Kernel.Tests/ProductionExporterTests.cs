@@ -115,6 +115,38 @@ public sealed class ProductionExporterTests : IDisposable
         Assert.Equal("normal", FileProductionReportExporter.CsvCell("normal"));
     }
 
+    [Fact]
+    public async Task LatestProjectNameSelectionAndStreamingFormats_PreserveExactParity()
+    {
+        var lowId = Guid.Parse("01950000-0000-7000-8000-000000000001");
+        var highId = Guid.Parse("01950000-0000-7000-8000-000000000002");
+        var report = ProductionReport.Create(new(Day, Day, Project),
+        [
+            Record(ProductState.Pass, T0, Context(id: lowId, projectName: "旧名")),
+            Record(ProductState.Pass, T0, Context(id: highId, projectName: "同刻大ID名")),
+            Record(ProductState.Fail, T0.AddMinutes(-5), Context(projectName: "更早名"), barcodes: ["=CMD"])
+        ], China);
+        Assert.Equal("同刻大ID名", report.ProjectName);
+
+        var csvPath = PathOf("stream.csv");
+        var xlsxPath = PathOf("stream.xlsx");
+        await _exporter.ExportAsync(report, csvPath);
+        await _exporter.ExportAsync(report, xlsxPath);
+
+        var csvBytes = await File.ReadAllBytesAsync(csvPath);
+        Assert.Equal(new byte[] { 0xEF, 0xBB, 0xBF }, csvBytes[..3]);
+        var csvText = Encoding.UTF8.GetString(csvBytes[3..]);
+        Assert.Contains("项目,同刻大ID名\r\n", csvText);
+        Assert.Contains(",'=CMD,", csvText);
+
+        using var book = new XLWorkbook(xlsxPath);
+        var details = book.Worksheet("明细");
+        Assert.Equal("@", details.Column(8).Style.NumberFormat.Format);
+        Assert.Equal("yyyy-mm-dd hh:mm:ss", details.Column(4).Style.NumberFormat.Format);
+        Assert.Equal("=CMD", details.Cell(4, 8).GetString());
+        Assert.False(details.Cell(4, 8).HasFormula);
+    }
+
     private string PathOf(string name) => Path.Combine(_directory.FullName, name);
 
     private static ProductionReport Report() => ProductionReport.Create(new(Day, Day),

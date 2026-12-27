@@ -15,41 +15,47 @@ public sealed class FileProductionReportExporter : IProductionReportExporter
     private const int ExcelMaxText = 32_767;
     private static readonly SearchValues<char> CsvSpecial = SearchValues.Create(",\"\r\n");
     private static readonly SearchValues<char> FormulaStart = SearchValues.Create("=+-@\t\r\n");
+    private static readonly Encoding Utf8Bom = new UTF8Encoding(encoderShouldEmitUTF8Identifier: true);
+    private static readonly int[] DetailTextColumns = [1, 2, 3, 6, 7, 8, 9, 10, 11, 12, 13, 17, 19, 20, 21];
+    private static readonly int[] DetailTimeColumns = [4, 5, 18];
 
     public Task ExportAsync(ProductionReport report, string filePath, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(report);
         ArgumentException.ThrowIfNullOrWhiteSpace(filePath);
         var path = Path.GetFullPath(filePath);
-        Func<ProductionReport, CancellationToken, byte[]> format = Path.GetExtension(path).ToLowerInvariant() switch
+        Action<ProductionReport, FileStream, CancellationToken> write = Path.GetExtension(path).ToLowerInvariant() switch
         {
-            ".csv" => FormatCsv,
-            ".xlsx" => FormatExcel,
+            ".csv" => WriteCsv,
+            ".xlsx" => WriteExcel,
             var other => throw new ArgumentException($"不支持导出为“{other}”，请选择 .csv 或 .xlsx。", nameof(filePath))
         };
         return Task.Run(() =>
         {
-            var content = format(report, cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
-            SafeFile.Write(path, content, overwrite: true, label: "产能报表");
+            SafeFile.WriteStream(path, stream => write(report, stream, cancellationToken), overwrite: true, label: "产能报表");
         }, cancellationToken);
     }
 
-    private static byte[] FormatCsv(ProductionReport report, CancellationToken cancellationToken)
+    private static void WriteCsv(ProductionReport report, FileStream stream, CancellationToken cancellationToken)
     {
-        var text = new StringBuilder();
-        AppendCsv(text, [[SummarySheet], .. ProductionReportRows.Summary(report), [], [DetailSheet], ProductionReportRows.DetailHeader], cancellationToken);
-        AppendCsv(text, ProductionReportRows.Details(report), cancellationToken);
-        var encoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: true);
-        return [.. encoding.GetPreamble(), .. encoding.GetBytes(text.ToString())];
+        using var writer = new StreamWriter(stream, Utf8Bom, bufferSize: 16384, leaveOpen: true);
+        WriteCsvRows(writer, [[SummarySheet], .. ProductionReportRows.Summary(report), [], [DetailSheet], ProductionReportRows.DetailHeader], cancellationToken);
+        WriteCsvRows(writer, ProductionReportRows.Details(report), cancellationToken);
+        writer.Flush();
     }
 
-    private static void AppendCsv(StringBuilder text, IEnumerable<object?[]> rows, CancellationToken cancellationToken)
+    private static void WriteCsvRows(StreamWriter writer, IEnumerable<object?[]> rows, CancellationToken cancellationToken)
     {
         foreach (var row in rows)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            text.AppendJoin(',', row.Select(CsvCell)).Append("\r\n");
+            for (var i = 0; i < row.Length; i++)
+            {
+                if (i > 0) writer.Write(',');
+                writer.Write(CsvCell(row[i]));
+            }
+            writer.Write("\r\n");
         }
     }
 
@@ -80,7 +86,7 @@ public sealed class FileProductionReportExporter : IProductionReportExporter
         return !trimmed.IsEmpty && FormulaStart.Contains(trimmed[0]);
     }
 
-    private static byte[] FormatExcel(ProductionReport report, CancellationToken cancellationToken)
+    private static void WriteExcel(ProductionReport report, FileStream stream, CancellationToken cancellationToken)
     {
         // 明细加上表头不能超过工作表行数。
         if (report.Records.Count >= ExcelMaxRows)
@@ -88,24 +94,25 @@ public sealed class FileProductionReportExporter : IProductionReportExporter
 
         using var book = new XLWorkbook();
         var summary = book.AddWorksheet(SummarySheet);
-        FillExcel(summary, ProductionReportRows.Summary(report), cancellationToken);
+        FillExcel(summary, ProductionReportRows.Summary(report), styleCells: true, cancellationToken);
         summary.Columns(1, 2).Width = 30;
         summary.Columns(3, 8).Width = 12;
 
         var details = book.AddWorksheet(DetailSheet);
-        FillExcel(details, ProductionReportRows.Details(report).Prepend(ProductionReportRows.DetailHeader), cancellationToken);
+        foreach (var col in DetailTextColumns) details.Column(col).Style.NumberFormat.Format = "@";
+        foreach (var col in DetailTimeColumns) details.Column(col).Style.NumberFormat.Format = "yyyy-mm-dd hh:mm:ss";
+        FillExcel(details, ProductionReportRows.Details(report).Prepend(ProductionReportRows.DetailHeader), styleCells: false, cancellationToken);
         details.Columns(1, ProductionReportRows.DetailHeader.Length).Width = 20;
         var header = details.Range(1, 1, 1, ProductionReportRows.DetailHeader.Length).Style;
         header.Font.Bold = true;
         header.Fill.BackgroundColor = XLColor.FromHtml("#D9FF00");
         details.SheetView.FreezeRows(1);
 
-        using var content = new MemoryStream();
-        book.SaveAs(content);
-        return content.ToArray();
+        cancellationToken.ThrowIfCancellationRequested();
+        book.SaveAs(stream);
     }
 
-    private static void FillExcel(IXLWorksheet sheet, IEnumerable<object?[]> rows, CancellationToken cancellationToken)
+    private static void FillExcel(IXLWorksheet sheet, IEnumerable<object?[]> rows, bool styleCells, CancellationToken cancellationToken)
     {
         var number = 0;
         foreach (var row in rows)
@@ -114,18 +121,18 @@ public sealed class FileProductionReportExporter : IProductionReportExporter
             if (++number > ExcelMaxRows)
                 throw new InvalidOperationException("报表内容超出 Excel 行数上限。请缩小日期范围，或导出为 CSV。");
             for (var column = 0; column < row.Length; column++)
-                if (row[column] is { } value) SetCell(sheet.Cell(number, column + 1), value);
+                if (row[column] is { } value) SetCell(sheet.Cell(number, column + 1), value, styleCells);
         }
     }
 
-    private static void SetCell(IXLCell cell, object value)
+    private static void SetCell(IXLCell cell, object value, bool styleCells)
     {
         switch (value)
         {
             case string text:
                 if (text.Length > ExcelMaxText)
                     throw new InvalidOperationException($"有一项内容超过 Excel 单元格上限 {ExcelMaxText} 字，请导出为 CSV。");
-                cell.Style.NumberFormat.Format = "@";
+                if (styleCells) cell.Style.NumberFormat.Format = "@";
                 // 开头的单引号会被去掉并标为文本，原文不变。
                 cell.Value = "'" + text;
                 break;
@@ -134,7 +141,7 @@ public sealed class FileProductionReportExporter : IProductionReportExporter
                 cell.Value = percent.Value;
                 break;
             case DateTime time:
-                cell.Style.NumberFormat.Format = "yyyy-mm-dd hh:mm:ss";
+                if (styleCells) cell.Style.NumberFormat.Format = "yyyy-mm-dd hh:mm:ss";
                 cell.Value = time;
                 break;
             default:

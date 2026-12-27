@@ -175,6 +175,7 @@ public sealed record CanMessageSpec
         IsFd = isFd;
         Length = length;
         Signals = Array.AsReadOnly(copy);
+        SignalNames = names.ToFrozenSet(StringComparer.Ordinal);
     }
 
     public string Name { get; }
@@ -183,6 +184,7 @@ public sealed record CanMessageSpec
     public bool IsFd { get; }
     public int Length { get; }
     public IReadOnlyList<CanSignalSpec> Signals { get; }
+    internal FrozenSet<string> SignalNames { get; }
 
     public bool Equals(CanMessageSpec? other) =>
         other is not null

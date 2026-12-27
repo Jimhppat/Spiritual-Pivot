@@ -116,18 +116,22 @@ public sealed class RecipeTimeline
         public int InvalidCount { get; set; }
     }
 
+    private static readonly IReadOnlyDictionary<string, string> EmptySummaries =
+        new Dictionary<string, string>(StringComparer.Ordinal).AsReadOnly();
+
     private static PlanScan ScanGroups(
         IReadOnlyList<RecipeScheduleGroup> groups,
         Dictionary<Guid, RecipeParameterPack> packMap,
         IReadOnlyList<RecipeTimelineRail> rails,
         Dictionary<string, List<Guid>> railSteps)
     {
+        var summaryCache = new Dictionary<Guid, IReadOnlyDictionary<string, string>>(packMap.Count);
         var plan = new PlanScan();
         for (var i = 0; i < groups.Count; i++)
         {
             var gScan = new GroupScan(i + 1, groups[i]);
             if (groups[i].Items.Count == 0) gScan.InvalidCount++;
-            gScan.GroupCycleSeconds = ScanItems(groups[i].Items, 0, gScan, packMap, rails, railSteps, out _);
+            gScan.GroupCycleSeconds = ScanItems(groups[i].Items, 0, gScan, packMap, rails, railSteps, summaryCache, out _);
             if (groups[i].TotalDuration is { } gd && StepParameters.TryConvertDurationSeconds(gd.Duration, gd.Unit, out var gTarget))
                 gScan.GroupTargetSeconds = gTarget;
             gScan.EffectiveSeconds = gScan.GroupCycleSeconds > 0 || gScan.IsOverflow
@@ -146,7 +150,7 @@ public sealed class RecipeTimeline
     private static double ScanItems(
         IReadOnlyList<RecipeScheduleItem> items, int depth, GroupScan state,
         Dictionary<Guid, RecipeParameterPack> packMap, IReadOnlyList<RecipeTimelineRail> rails,
-        Dictionary<string, List<Guid>> railSteps, out bool hasStage)
+        Dictionary<string, List<Guid>> railSteps, Dictionary<Guid, IReadOnlyDictionary<string, string>> summaryCache, out bool hasStage)
     {
         hasStage = false;
         if (depth > DepthLimit) return 0;
@@ -156,7 +160,7 @@ public sealed class RecipeTimeline
             if (item is RecipeStageLoop loop)
             {
                 if (loop.Count < 1 || loop.Items.Count == 0) state.InvalidCount++;
-                var body = ScanItems(loop.Items, depth + 1, state, packMap, rails, railSteps, out var bodyHasStage);
+                var body = ScanItems(loop.Items, depth + 1, state, packMap, rails, railSteps, summaryCache, out var bodyHasStage);
                 if (bodyHasStage) { state.ActiveLoops.Add(loop); hasStage = true; }
                 sum = AddDuration(sum, body * Math.Max(0, loop.Count), state);
                 continue;
@@ -167,7 +171,7 @@ public sealed class RecipeTimeline
             var packName = pack is not null && !string.IsNullOrWhiteSpace(pack.Name) ? pack.Name.Trim() : "未选参数包";
             var hasDur = StepParameters.TryConvertDurationSeconds(stage.Duration, stage.Unit, out var unitSec);
             var valid = pack is not null && hasDur && stage.RepeatCount >= 1;
-            var meta = new StageMeta(++state.Sequence, stage.PackId, packName, hasDur ? unitSec : 0, valid, BuildRailSummaries(pack, rails, railSteps));
+            var meta = new StageMeta(++state.Sequence, stage.PackId, packName, hasDur ? unitSec : 0, valid, GetRailSummaries(pack, rails, railSteps, summaryCache));
             state.Stages[stage] = meta;
             if (!valid) state.InvalidCount++;
             if (meta.UnitSec > 0 && stage.RepeatCount >= 1) sum = AddDuration(sum, meta.UnitSec * stage.RepeatCount, state);
@@ -183,12 +187,8 @@ public sealed class RecipeTimeline
         return 0;
     }
 
-    private static (double Seconds, bool IsOverflow) ComputeFlowStepDuration(TestFlow? flow)
-    {
-        if (flow is null) return (0, false);
-        var flowTimeline = FlowTimeline.Build(flow.Plan);
-        return (flowTimeline.TotalDurationSeconds, flowTimeline.IsOverflow);
-    }
+    private static (double Seconds, bool IsOverflow) ComputeFlowStepDuration(TestFlow? flow) =>
+        flow is null ? (0, false) : FlowTimeline.MeasureDuration(flow.Plan);
 
     private static (IReadOnlyList<RecipeTimelineRail> Rails, Dictionary<string, List<Guid>> RailSteps) ExtractRails(TestFlow? flow)
     {
@@ -226,11 +226,23 @@ public sealed class RecipeTimeline
         return map;
     }
 
-    private static Dictionary<string, string> BuildRailSummaries(
-        RecipeParameterPack? pack, IReadOnlyList<RecipeTimelineRail> rails, Dictionary<string, List<Guid>> railSteps)
+    private static IReadOnlyDictionary<string, string> GetRailSummaries(
+        RecipeParameterPack? pack,
+        IReadOnlyList<RecipeTimelineRail> rails,
+        Dictionary<string, List<Guid>> railSteps,
+        Dictionary<Guid, IReadOnlyDictionary<string, string>> cache)
+    {
+        if (pack is null) return EmptySummaries;
+        if (cache.TryGetValue(pack.Id, out var cached)) return cached;
+        var built = BuildRailSummaries(pack, rails, railSteps);
+        cache[pack.Id] = built;
+        return built;
+    }
+
+    private static IReadOnlyDictionary<string, string> BuildRailSummaries(
+        RecipeParameterPack pack, IReadOnlyList<RecipeTimelineRail> rails, Dictionary<string, List<Guid>> railSteps)
     {
         var summaries = new Dictionary<string, string>(StringComparer.Ordinal);
-        if (pack is null) return summaries;
         foreach (var rail in rails)
         {
             if (!railSteps.TryGetValue(rail.FunctionCode, out var ids)) continue;
@@ -243,6 +255,6 @@ public sealed class RecipeTimeline
             }
             if (parts.Count > 0) summaries[rail.FunctionCode] = string.Join(" / ", parts);
         }
-        return summaries;
+        return summaries.Count == 0 ? EmptySummaries : summaries.AsReadOnly();
     }
 }

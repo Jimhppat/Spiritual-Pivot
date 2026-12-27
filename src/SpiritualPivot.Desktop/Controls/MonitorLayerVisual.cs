@@ -21,6 +21,8 @@ internal sealed class MonitorLayerVisual(
     Border deckBorder,
     UniformCellGridPanel cellPanel)
 {
+    private static readonly BoxShadows NormalLayerShadow = BoxShadows.Parse("4 4 0 0 #0D0D0D");
+
     public Guid LayerId { get; } = layerId;
     public int ProductCount { get; } = productCount;
     public Border OuterBorder { get; } = outerBorder;
@@ -62,7 +64,7 @@ internal sealed class MonitorLayerVisual(
             Background = BrutalTheme.Deck,
             BorderBrush = BrutalTheme.Ink,
             BorderThickness = new Thickness(2.5),
-            BoxShadow = BoxShadows.Parse("4 4 0 0 #0D0D0D"),
+            BoxShadow = NormalLayerShadow,
             Child = rowGrid
         };
 

@@ -135,26 +135,40 @@ public sealed class ZonePointRow(PlcPoint point, string module, bool showRolePic
 
     internal void Update(Guid? groupId, IReadOnlyDictionary<Guid, string> groups)
     {
+        bool nextChecked, nextToggle;
+        string? nextTag;
+        var nextRoleIndex = SelectedRoleIndex;
         if (showRolePicker)
         {
-            IsChecked = groupId is not null && Point.ControlGroupId == groupId;
-            CanToggle = groupId is not null && (Point.Owner is null || Point.ControlGroupId == groupId);
-            ZoneTag = Point.NodeId.HasValue ? "已绑定物理节点"
+            nextChecked = groupId is not null && Point.ControlGroupId == groupId;
+            nextToggle = groupId is not null && (Point.Owner is null || Point.ControlGroupId == groupId);
+            nextTag = Point.NodeId.HasValue ? "已绑定物理节点"
                 : Point.ZoneId.HasValue ? "已绑定温区"
-                : !IsChecked && Point.ControlGroupId is Guid other ? groups.GetValueOrDefault(other) : null;
-            SelectedRoleIndex = IndexOfRole(Point.Role);
+                : !nextChecked && Point.ControlGroupId is Guid other ? groups.GetValueOrDefault(other) : null;
+            nextRoleIndex = IndexOfRole(Point.Role);
         }
         else
         {
-            CanToggle = groupId is not null && Point.NodeId is null && Point.ControlGroupId is null;
-            IsChecked = groupId is not null && Point.ZoneId == groupId;
-            ZoneTag = Point.NodeId.HasValue ? "已绑定物理节点" : Point.ControlGroupId.HasValue ? "已绑定控制组"
-                : !IsChecked && Point.ZoneId is Guid other ? groups.GetValueOrDefault(other) : null;
+            nextToggle = groupId is not null && Point.NodeId is null && Point.ControlGroupId is null;
+            nextChecked = groupId is not null && Point.ZoneId == groupId;
+            nextTag = Point.NodeId.HasValue ? "已绑定物理节点" : Point.ControlGroupId.HasValue ? "已绑定控制组"
+                : !nextChecked && Point.ZoneId is Guid other ? groups.GetValueOrDefault(other) : null;
         }
 
-        foreach (var name in (string[])[nameof(IsChecked), nameof(CanToggle), nameof(CanEditRole),
-            nameof(SelectedRoleIndex), nameof(ZoneTag), nameof(HasZoneTag)])
-            PropertyChanged?.Invoke(this, new(name));
+        var prevChecked = IsChecked;
+        var prevToggle = CanToggle;
+        var prevEditRole = CanEditRole;
+        var prevRoleIndex = SelectedRoleIndex;
+        var prevTag = ZoneTag;
+        var prevHasTag = HasZoneTag;
+
+        (IsChecked, CanToggle, SelectedRoleIndex, ZoneTag) = (nextChecked, nextToggle, nextRoleIndex, nextTag);
+        if (IsChecked != prevChecked) PropertyChanged?.Invoke(this, new(nameof(IsChecked)));
+        if (CanToggle != prevToggle) PropertyChanged?.Invoke(this, new(nameof(CanToggle)));
+        if (CanEditRole != prevEditRole) PropertyChanged?.Invoke(this, new(nameof(CanEditRole)));
+        if (SelectedRoleIndex != prevRoleIndex) PropertyChanged?.Invoke(this, new(nameof(SelectedRoleIndex)));
+        if (!string.Equals(ZoneTag, prevTag, StringComparison.Ordinal)) PropertyChanged?.Invoke(this, new(nameof(ZoneTag)));
+        if (HasZoneTag != prevHasTag) PropertyChanged?.Invoke(this, new(nameof(HasZoneTag)));
     }
 
     internal bool Contains(string text) =>

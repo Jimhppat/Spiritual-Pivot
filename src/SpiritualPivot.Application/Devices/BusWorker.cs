@@ -113,7 +113,12 @@ public sealed class BusWorker
         lock (_gate)
         {
             at = SteadyClock.UtcNow;
-            var next = _pending.Values.MinBy(target => target.OutputOn);
+            ChannelTarget? next = null;
+            foreach (var target in _pending.Values)
+            {
+                if (!target.OutputOn) { next = target; break; }
+                next ??= target;
+            }
             if (next is not null) _pending.Remove(next.ChannelId);
             return next;
         }

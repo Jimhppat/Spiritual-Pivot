@@ -173,11 +173,8 @@ public sealed class CanBusRuntime : IAsyncDisposable
     {
         var tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using var reg = cancellationToken.CanBeCanceled
-            ? cancellationToken.Register(static state =>
-            {
-                var (completion, token) = ((TaskCompletionSource, CancellationToken))state!;
-                completion.TrySetCanceled(token);
-            }, (tcs, cancellationToken))
+            ? cancellationToken.Register(
+                static (state, token) => ((TaskCompletionSource)state!).TrySetCanceled(token), tcs)
             : default;
 
         if (!_txQueue.Writer.TryWrite(new(frame, cancellationToken, tcs)))
@@ -226,10 +223,16 @@ public sealed class CanBusRuntime : IAsyncDisposable
 
     private async Task<bool> ExecuteSendAsync(TxRequest req, CancellationToken stopToken)
     {
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(stopToken, req.CancellationToken);
+        CancellationTokenSource? linked = null;
+        var sendToken = stopToken;
+        if (req.CancellationToken.CanBeCanceled)
+        {
+            linked = CancellationTokenSource.CreateLinkedTokenSource(stopToken, req.CancellationToken);
+            sendToken = linked.Token;
+        }
         try
         {
-            await _bus.SendAsync(req.Frame, linked.Token).ConfigureAwait(false);
+            await _bus.SendAsync(req.Frame, sendToken).ConfigureAwait(false);
             req.Completion.TrySetResult();
             return true;
         }
@@ -247,6 +250,10 @@ public sealed class CanBusRuntime : IAsyncDisposable
         {
             FailObserved(req.Completion, ex);
             return true;
+        }
+        finally
+        {
+            linked?.Dispose();
         }
     }
 

@@ -52,7 +52,8 @@ internal readonly record struct ChannelFailProgress(DateTimeOffset LastSeenAt, D
 /// <summary>产品在产品位上的一次测试记录。</summary>
 public sealed record ProductRun
 {
-    internal ProductRun(IReadOnlyList<string> barcodes, DateTimeOffset loadedAt) => (Barcodes, LoadedAt) = (barcodes, loadedAt);
+    internal ProductRun(IReadOnlyList<string> barcodes, DateTimeOffset loadedAt) =>
+        (Barcodes, LoadedAt, LastEventAt) = (barcodes, loadedAt, loadedAt);
 
     /// <summary>本次测试的标识，开始测试前为空。</summary>
     public Guid? RunId { get; internal init; }
@@ -68,7 +69,7 @@ public sealed record ProductRun
     public FailDebouncePolicy DebouncePolicy { get; internal init; } = FailDebouncePolicy.Default;
 
     /// <summary>各通道中跑满连续不良时间的最多次数。</summary>
-    public int CompletedFailCount => Progress.Values.Select(static item => item.CompletedCount).DefaultIfEmpty().Max();
+    public int CompletedFailCount { get; internal init; }
 
     /// <summary>是否有读数和上下限比较过。</summary>
     public bool HasEvaluatedMeasurement { get; internal init; }
@@ -81,21 +82,15 @@ public sealed record ProductRun
     internal ImmutableDictionary<Guid, ChannelFailProgress> Progress { get; init; } =
         ImmutableDictionary<Guid, ChannelFailProgress>.Empty;
 
-    internal DateTimeOffset LastEventAt
-    {
-        get
-        {
-            var latest = Progress.Values.Select(static item => item.LastSeenAt).Append(StartedAt ?? LoadedAt).Max();
-            return EndedAt is { } ended && ended > latest ? ended : latest;
-        }
-    }
+    internal DateTimeOffset LastEventAt { get; init; }
 
     // 已判不良的结论不会被结束方式改写。
     internal ProductRun End(ProductState outcome, string? reason, DateTimeOffset at) => this with
     {
         State = State == ProductState.Fail ? ProductState.Fail : outcome,
         EndedAt = at,
-        EndReason = reason
+        EndReason = reason,
+        LastEventAt = at > LastEventAt ? at : LastEventAt
     };
 }
 
@@ -157,6 +152,7 @@ public sealed record ProductSlot
                 RunId = Guid.CreateVersion7(),
                 State = ProductState.Testing,
                 StartedAt = at,
+                LastEventAt = at,
                 RecipeName = recipeName.Trim(),
                 DebouncePolicy = debouncePolicy ?? FailDebouncePolicy.Default
             }
@@ -187,8 +183,10 @@ public sealed record ProductSlot
             Product = run with
             {
                 State = failed ? ProductState.Fail : ProductState.Testing,
+                CompletedFailCount = Math.Max(run.CompletedFailCount, progress.CompletedCount),
                 HasEvaluatedMeasurement = run.HasEvaluatedMeasurement || evaluated,
                 Violation = failed ? violation : null,
+                LastEventAt = sample.At > run.LastEventAt ? sample.At : run.LastEventAt,
                 Progress = run.Progress.SetItem(sample.ChannelId, progress)
             }
         };

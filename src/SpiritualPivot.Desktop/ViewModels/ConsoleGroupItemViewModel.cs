@@ -152,25 +152,43 @@ public sealed class ConsoleGroupItemViewModel : ConsoleItemViewModel
             return;
         }
 
-        var channels = _plan.Channels
-            .Select(id => (Phase: runtime.GetPhase(id), TargetOn: runtime[id].Target is { OutputOn: true })).ToHashSet();
-        var phases = channels.Select(channel => channel.Phase).ToHashSet();
-        var started = channels.All(channel => channel.TargetOn);
+        var (hasLost, hasRejected, hasMismatch, hasUnknown) = (false, false, false, false);
+        var (hasPendingOn, hasPending, hasRunning, hasNonIdle, allStarted, multiplePhases) = (false, false, false, false, true, false);
+        ChannelPhase? firstPhase = null;
+        foreach (var id in _plan.Channels)
+        {
+            var phase = runtime.GetPhase(id);
+            var targetOn = runtime[id].Target is { OutputOn: true };
+            if (!targetOn) allStarted = false;
+            if (firstPhase is null) firstPhase = phase;
+            else if (phase != firstPhase.Value) multiplePhases = true;
+            if (phase != ChannelPhase.Idle) hasNonIdle = true;
+            switch (phase)
+            {
+                case ChannelPhase.Lost: hasLost = true; break;
+                case ChannelPhase.Rejected: hasRejected = true; break;
+                case ChannelPhase.Mismatch: hasMismatch = true; break;
+                case ChannelPhase.Unknown: hasUnknown = true; break;
+                case ChannelPhase.Pending: hasPending = true; if (targetOn) hasPendingOn = true; break;
+                case ChannelPhase.Running: hasRunning = true; break;
+            }
+        }
+
         // 先报异常，全部通道一致时才报运行或停止。
         var status =
-            phases.Contains(ChannelPhase.Lost) ? "失联" :
-            phases.Contains(ChannelPhase.Rejected) ? "被拒绝" :
-            phases.Contains(ChannelPhase.Mismatch) ? "不一致" :
-            phases.Contains(ChannelPhase.Unknown) ? "无数据" :
-            channels.Contains((ChannelPhase.Pending, true)) ? "启动中" :
-            phases.Contains(ChannelPhase.Pending) ? "停止中" :
-            phases.Count > 1 ? "部分运行" :
-            phases.Contains(ChannelPhase.Running) ? "运行中" : "已停止";
+            hasLost ? "失联" :
+            hasRejected ? "被拒绝" :
+            hasMismatch ? "不一致" :
+            hasUnknown ? "无数据" :
+            hasPendingOn ? "启动中" :
+            hasPending ? "停止中" :
+            multiplePhases ? "部分运行" :
+            hasRunning ? "运行中" : "已停止";
         // 只要不能确认全部输出已关闭，就允许停止。
         var label = _plan.Conflict is not null ? "范围冲突"
-            : recipeBlocked && !started ? "配方未就绪"
+            : recipeBlocked && !allStarted ? "配方未就绪"
             : $"仿真 · {status}";
-        Show(label, !started && _plan.Conflict is null && !recipeBlocked, !phases.SetEquals([ChannelPhase.Idle]));
+        Show(label, !allStarted && _plan.Conflict is null && !recipeBlocked, hasNonIdle);
     }
 
     internal override Task<string?> StartAsync() =>

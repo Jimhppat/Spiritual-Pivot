@@ -13,18 +13,20 @@ public sealed record ProductionReportFilter(
     string? Keyword = null)
 {
     /// <summary>按配方、控制组和关键字筛选已读出的记录。</summary>
-    public bool Matches(ProductionRecord record)
+    public bool Matches(ProductionRecord record) =>
+        Matches(record, string.IsNullOrWhiteSpace(Keyword) ? null : Keyword.Trim());
+
+    internal bool Matches(ProductionRecord record, string? trimmedKeyword)
     {
         ArgumentNullException.ThrowIfNull(record);
         if (ProjectId is { } project && record.ProjectId != project) return false;
         if (IsSimulated is { } simulated && record.IsSimulated != simulated) return false;
         if (Recipe is not null && ProductionAnalytics.RecipeOf(record) != Recipe) return false;
         if (Group is not null && (record.ProjectId, record.ControlGroupId) != Group.Key) return false;
-        if (string.IsNullOrWhiteSpace(Keyword)) return true;
+        if (trimmedKeyword is null) return true;
 
-        var keyword = Keyword.Trim();
-        return record.PositionPath.Contains(keyword, StringComparison.OrdinalIgnoreCase)
-            || record.Barcodes.Any(value => value.Contains(keyword, StringComparison.OrdinalIgnoreCase));
+        return record.PositionPath.Contains(trimmedKeyword, StringComparison.OrdinalIgnoreCase)
+            || record.Barcodes.Any(value => value.Contains(trimmedKeyword, StringComparison.OrdinalIgnoreCase));
     }
 }
 
@@ -55,12 +57,11 @@ public sealed class ProductionReport
         ArgumentNullException.ThrowIfNull(loaded);
         var (from, to) = ProductionAnalytics.GetRange(filter.FromDate, filter.ToDate, timeZone);
         var source = ValidateRecords(loaded);
-        var records = source.Where(record => record.EndedAt >= from && record.EndedAt < to && filter.Matches(record)).ToArray();
+        var keyword = string.IsNullOrWhiteSpace(filter.Keyword) ? null : filter.Keyword.Trim();
+        var records = source.Where(record => record.EndedAt >= from && record.EndedAt < to && filter.Matches(record, keyword)).ToArray();
         var granularity = filter.FromDate == filter.ToDate ? ProductionGranularity.Hour : ProductionGranularity.Day;
         bool[] modes = filter.IsSimulated is { } simulated ? [simulated] : [false, true];
-        var projectName = filter.ProjectId is { } id
-            ? ProductionAnalytics.ListGroups(source.Where(record => record.ProjectId == id)).FirstOrDefault()?.ProjectName
-            : null;
+        var projectName = filter.ProjectId is { } id ? FindLatestProjectName(source, id) : null;
 
         return new(filter, timeZone, projectName, Array.AsReadOnly(records),
         [
@@ -80,5 +81,19 @@ public sealed class ProductionReport
             list.Add(record);
         }
         return [.. list];
+    }
+
+    private static string? FindLatestProjectName(ProductionRecord[] source, Guid projectId)
+    {
+        ProductionRecord? latest = null;
+        foreach (var record in source)
+        {
+            if (record.ProjectId != projectId) continue;
+            if (latest is null
+                || record.StartedAt > latest.StartedAt
+                || (record.StartedAt == latest.StartedAt && record.RecordId.CompareTo(latest.RecordId) > 0))
+                latest = record;
+        }
+        return latest?.ProjectName;
     }
 }

@@ -192,6 +192,32 @@ public sealed class ProductSlotTests
         Assert.Equal(ProductPositionState.Fault, completed.ReportFault("过温", At(10)).State);
     }
 
+    [Fact]
+    public void IncrementalFailCountAndLastEventAt_StayExactAcrossOutOfOrderMultiChannelSamples()
+    {
+        var chA = Guid.CreateVersion7();
+        var chB = Guid.CreateVersion7();
+        var policy = new FailDebouncePolicy(TimeSpan.FromSeconds(10), 2);
+        var slot = Idle.Load(["SN1"], T0).StartTest("老化", T0.AddSeconds(1), policy);
+
+        // 通道 A 先到达 t=30s（合格），随后通道 B 在更早的 t=15s、t=25s 到达超限，LastEventAt 不得回退。
+        slot = slot.EvaluateSample(new(chA, T0.AddSeconds(30), true, new Dictionary<Quantity, double> { [Quantity.Voltage] = 12 }), Limits);
+        slot = slot.EvaluateSample(new(chB, T0.AddSeconds(15), true, new Dictionary<Quantity, double> { [Quantity.Voltage] = 13 }), Limits);
+        Assert.Equal(0, slot.Product!.CompletedFailCount);
+        slot = slot.EvaluateSample(new(chB, T0.AddSeconds(25), true, new Dictionary<Quantity, double> { [Quantity.Voltage] = 13 }), Limits);
+        Assert.Equal((ProductState.Testing, 1), (slot.Product!.State, slot.Product.CompletedFailCount));
+
+        // 仍以跨通道最大时间戳 t=30s 为准。
+        Assert.Throws<ArgumentOutOfRangeException>(() => slot.CompleteTest(T0.AddSeconds(29)));
+        Assert.Equal(ProductState.Pass, slot.CompleteTest(T0.AddSeconds(30)).Product!.State);
+
+        // 通道 B 再完成第二轮防抖后锁存不良且计数递增至 2。
+        slot = slot.EvaluateSample(new(chB, T0.AddSeconds(35), true, new Dictionary<Quantity, double> { [Quantity.Voltage] = 13 }), Limits);
+        Assert.Equal((ProductState.Fail, 2), (slot.Product!.State, slot.Product.CompletedFailCount));
+        Assert.Throws<ArgumentOutOfRangeException>(() => slot.CompleteTest(T0.AddSeconds(34)));
+        Assert.Equal(ProductState.Fail, slot.CompleteTest(T0.AddSeconds(35)).Product!.State);
+    }
+
     private static DateTimeOffset At(int minute) => T0.AddMinutes(minute);
 
     private static void Check(ProductSlot slot, ProductPositionState position, ProductState? product) =>
