@@ -65,7 +65,7 @@ public partial class MainWindow : Window
         _reset = new ResetViewModel(_run, _connections);
         _pages = new MainPages(
             _monitor, _partitions, _parameters, _channelMap,
-            _connections, _points, _flows, _recipes, _scan, _console, _log,
+            _connections, _points, _flows, _recipes, _scan, _console, _log, _run,
             ShowTopology, ShowPartitions, ShowConnections, ShowPoints, () => Topology.TrySaveAsync(this));
 
         WireControls();
@@ -119,7 +119,6 @@ public partial class MainWindow : Window
             AppBlackBox.Recorder.Record(BlackBoxCategory.Project, BlackBoxSeverity.Info, "Project.Opened",
                 $"打开项目“{project.Root.Name}”", project.Root.Id, project.Root.Name);
         _scan.Attach(project, null);
-        _monitor.Attach(_topology.Project);
         SyncRuntime();
     }
 
@@ -157,7 +156,9 @@ public partial class MainWindow : Window
         _run.Sync();
         var project = _topology.Project as TopologyProject;
         _console.Attach(project);
+        _monitor.Attach(project);
         _reset.Attach(project);
+        if (MainContent.Content is MonitorPage) _ = _monitor.RefreshScansAsync();
     }
 
     private async void OnModeSliderChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
@@ -208,11 +209,18 @@ public partial class MainWindow : Window
     {
         MainContent.IsPaneOpen = false;
         if (!await Topology.CanLeaveProjectAsync(this)) return;
+        _console.SetVisible(false);
+        _console.Attach(_topology.Project as TopologyProject);
         _monitor.Attach(_topology.Project);
         ShowMonitor();
     }
 
-    private void ShowMonitor() => SwitchPage(_pages.Monitor(), "产品监控", MonitorButton, showTopologyStatus: false);
+    private void ShowMonitor()
+    {
+        SwitchPage(_pages.Monitor(), "产品监控", MonitorButton, showTopologyStatus: false);
+        _ = _monitor.RefreshScansAsync();
+    }
+
     private void OnTopologyClick(object? sender, RoutedEventArgs e) => ShowTopology();
     private void ShowTopology() => SwitchPage(Topology, "拓扑结构", TopologyButton, showTopologyStatus: true);
     private void OnPartitionClick(object? sender, RoutedEventArgs e) => ShowPartitions();

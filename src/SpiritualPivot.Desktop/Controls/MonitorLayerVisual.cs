@@ -7,6 +7,9 @@ using SpiritualPivot.Application.Monitoring;
 
 namespace SpiritualPivot.Desktop.Controls;
 
+/// <summary>产品格的按下与悬停回调。</summary>
+internal sealed record MonitorCellHandlers(Action<Guid, int> Pressed, Func<Guid, Control?> OpenTip);
+
 /// <summary>单层监控卡片与产品格视觉构建器。</summary>
 internal sealed class MonitorLayerVisual(
     Guid layerId,
@@ -40,11 +43,11 @@ internal sealed class MonitorLayerVisual(
         MonitorLayerSnapshot layer,
         bool showLayerNumbers,
         Guid? selectedId,
-        Action<Guid> onProductClicked,
+        MonitorCellHandlers handlers,
         IDictionary<Guid, Border> cellsById)
     {
         var (indexMonolith, hazardBar, numText) = BuildIndexColumn(layer.Position, showLayerNumbers);
-        var (cellPanel, hasSelected) = BuildProductCells(layer.Products, selectedId, onProductClicked, cellsById);
+        var (cellPanel, hasSelected) = BuildProductCells(layer.Products, selectedId, handlers, cellsById);
 
         var deckBorder = new Border { Background = BrutalTheme.Deck, Child = cellPanel };
         Grid.SetColumn(deckBorder, 1);
@@ -119,7 +122,7 @@ internal sealed class MonitorLayerVisual(
     private static (UniformCellGridPanel Panel, bool HasSelected) BuildProductCells(
         IReadOnlyList<MonitorProductSnapshot> products,
         Guid? selectedId,
-        Action<Guid> onProductClicked,
+        MonitorCellHandlers handlers,
         IDictionary<Guid, Border> cellsById)
     {
         var panel = new UniformCellGridPanel();
@@ -130,7 +133,7 @@ internal sealed class MonitorLayerVisual(
             var isSelected = selectedId == product.NodeId;
             if (isSelected) hasSelected = true;
 
-            var cell = BuildCell(product.NodeId, isSelected, onProductClicked);
+            var cell = BuildCell(product.NodeId, isSelected, handlers);
             panel.Children.Add(cell);
             cellsById[product.NodeId] = cell;
         }
@@ -138,7 +141,7 @@ internal sealed class MonitorLayerVisual(
         return (panel, hasSelected);
     }
 
-    private static Border BuildCell(Guid productId, bool isSelected, Action<Guid> onProductClicked)
+    private static Border BuildCell(Guid productId, bool isSelected, MonitorCellHandlers handlers)
     {
         var innerGrid = new Grid();
         innerGrid.Children.Add(new Border
@@ -166,10 +169,19 @@ internal sealed class MonitorLayerVisual(
         cellBorder.Classes.Set("selected", isSelected);
         cellBorder.PointerPressed += (_, e) =>
         {
-            if (!e.GetCurrentPoint(cellBorder).Properties.IsLeftButtonPressed) return;
-            onProductClicked(productId);
+            if (e.GetCurrentPoint(cellBorder).Properties.PointerUpdateKind != PointerUpdateKind.LeftButtonPressed) return;
+            handlers.Pressed(productId, e.ClickCount);
             e.Handled = true;
         };
+
+        // 提示为空时不会触发打开事件，先放空壳。
+        var tip = new ToolTip { Classes = { "lampTip" } };
+        ToolTip.SetTip(cellBorder, tip);
+        ToolTip.AddToolTipOpeningHandler(cellBorder, (_, e) =>
+        {
+            if (handlers.OpenTip(productId) is { } content) tip.Content = content;
+            else e.Cancel = true;
+        });
 
         return cellBorder;
     }

@@ -1,22 +1,68 @@
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using Avalonia.Media;
 using SpiritualPivot.Desktop.ViewModels;
 
 namespace SpiritualPivot.Desktop.Views;
 
 public partial class MonitorPage : ContentPage
 {
+    private MonitorPageViewModel? _observed;
+    private bool _isDetailOpen;
+
     public event EventHandler? NavigateToTopologyRequested;
 
     public MonitorPage()
     {
         InitializeComponent();
+        MonitorBoard.CreateProductTip = BuildTip;
     }
 
     private MonitorPageViewModel? ViewModel => DataContext as MonitorPageViewModel;
 
+    protected override void OnDataContextChanged(EventArgs e)
+    {
+        base.OnDataContextChanged(e);
+        if (_observed is not null) _observed.ProductDataChanged -= OnProductDataChanged;
+        _observed = ViewModel;
+        if (_observed is not null) _observed.ProductDataChanged += OnProductDataChanged;
+    }
+
+    private void OnProductDataChanged() => MonitorBoard.RefreshTip();
+
     private void OnProductClicked(object? sender, Guid productId) =>
         ViewModel?.ToggleProductSelection(productId);
+
+    private async void OnProductActivated(object? sender, Guid productId)
+    {
+        if (_isDetailOpen || ViewModel is not { } vm || TopLevel.GetTopLevel(this) is not Window owner ||
+            !vm.TryActivateProduct(productId)) return;
+
+        _isDetailOpen = true;
+        try { await new ProductDetailWindow(vm, productId).ShowDialog(owner); }
+        catch (Exception ex) { await ProjectDialog.ShowErrorAsync(owner, "无法打开产品详情", ex); }
+        finally { _isDetailOpen = false; }
+    }
+
+    private Control? BuildTip(Guid productId)
+    {
+        if (ViewModel?.DescribeProduct(productId) is not { } detail) return null;
+
+        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 14, RowSpacing = 6 };
+        foreach (var (row, field) in detail.Preview.Index())
+        {
+            grid.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+            var label = new TextBlock { Text = field.Label, FontWeight = FontWeight.ExtraBold };
+            var value = new TextBlock { Text = field.Value, TextWrapping = TextWrapping.Wrap };
+            Grid.SetRow(label, row);
+            Grid.SetRow(value, row);
+            Grid.SetColumn(value, 1);
+            grid.Children.Add(label);
+            grid.Children.Add(value);
+        }
+
+        return grid;
+    }
 
     private void OnNavigateTopologyClick(object? sender, RoutedEventArgs e) =>
         NavigateToTopologyRequested?.Invoke(this, EventArgs.Empty);

@@ -134,8 +134,16 @@ public sealed class SqliteScanSessionStore : IScanSessionStore
             throw new FileNotFoundException($"未找到扫描会话文件：{fullPath}。", fullPath);
 
         var store = OpenStore(fullPath);
-        try { return (store, store.Load()); }
+        try { return (store, Load(store._connection, store._formatVersion, fullPath)); }
         catch { store.Dispose(); throw; }
+    }
+
+    /// <summary>只读取会话内容，不占用文件。</summary>
+    public static ScanSession ReadOnlySnapshot(string filePath)
+    {
+        var fullPath = Path.GetFullPath(filePath);
+        using var connection = SqliteDatabase.OpenConnection(fullPath, SqliteOpenMode.ReadOnly, defaultTimeout: 1, foreignKeys: true);
+        return Load(connection, ReadFormatVersion(connection), fullPath);
     }
 
     public void SaveBarcode(ScanSlot slot, string value, DateTimeOffset scannedAt)
@@ -204,11 +212,7 @@ public sealed class SqliteScanSessionStore : IScanSessionStore
         {
             connection.Execute("PRAGMA locking_mode = EXCLUSIVE; PRAGMA synchronous = FULL;");
             connection.Execute("BEGIN EXCLUSIVE; COMMIT;");
-            var version = connection.ExecuteScalar<long>("PRAGMA user_version;");
-            if (version is < 1 or > FormatVersion)
-                throw new InvalidDataException($"不支持的扫描会话文件格式版本：{version}（支持 1 到 {FormatVersion}）。");
-
-            return new SqliteScanSessionStore(filePath, connection, version);
+            return new SqliteScanSessionStore(filePath, connection, ReadFormatVersion(connection));
         }
         catch (SqliteException ex) when (ex.SqliteErrorCode == SqliteBusyErrorCode)
         {
@@ -218,19 +222,27 @@ public sealed class SqliteScanSessionStore : IScanSessionStore
         catch { connection.Dispose(); throw; }
     }
 
-    private ScanSession Load()
+    private static long ReadFormatVersion(SqliteConnection connection)
+    {
+        var version = connection.ExecuteScalar<long>("PRAGMA user_version;");
+        return version is >= 1 and <= FormatVersion
+            ? version
+            : throw new InvalidDataException($"不支持的扫描会话文件格式版本：{version}（支持 1 到 {FormatVersion}）。");
+    }
+
+    private static ScanSession Load(SqliteConnection connection, long formatVersion, string filePath)
     {
         try
         {
-            var header = _connection.QuerySingle<SessionRow>(_formatVersion >= ControlGroupFormatVersion
+            var header = connection.QuerySingle<SessionRow>(formatVersion >= ControlGroupFormatVersion
                 ? "SELECT SessionId, ProjectId, ScopeNodeId, CreatedAt, ControlGroupId, ControlGroupName FROM ScanSession;"
                 : "SELECT SessionId, ProjectId, ScopeNodeId, CreatedAt FROM ScanSession;");
-            var nodes = _connection.Query<NodeRow>(
+            var nodes = connection.Query<NodeRow>(
                     "SELECT NodeId, ParentId, Type, Name, Path, Position, ExpectedCount, DfsOrder FROM ScanNodes;")
                 .Select(static row => new NodeScanContext(
                     ParseGuid(row.NodeId), row.ParentId is null ? null : ParseGuid(row.ParentId),
                     (NodeType)row.Type, row.Name, row.Path, row.Position, row.ExpectedCount, row.DfsOrder));
-            var barcodes = _connection.Query<BarcodeRow>(
+            var barcodes = connection.Query<BarcodeRow>(
                     "SELECT NodeId, SlotIndex, Value FROM ScanBarcodes ORDER BY ScannedAt;")
                 .Select(static row => (ParseGuid(row.NodeId), row.SlotIndex, row.Value));
 
@@ -243,7 +255,7 @@ public sealed class SqliteScanSessionStore : IScanSessionStore
         }
         catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or FormatException or SqliteException)
         {
-            throw new InvalidDataException($"扫描会话文件损坏或内容非法：{FilePath}。{ex.Message}", ex);
+            throw new InvalidDataException($"扫描会话文件损坏或内容非法：{filePath}。{ex.Message}", ex);
         }
     }
 

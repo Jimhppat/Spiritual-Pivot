@@ -26,6 +26,9 @@
     <Compile Include="..\..\src\SpiritualPivot.Desktop\ViewModels\LoginViewModel.cs" Link="Desktop\LoginViewModel.cs" />
     <Compile Include="..\..\src\SpiritualPivot.Desktop\ViewModels\UserManagementViewModel.cs" Link="Desktop\UserManagementViewModel.cs" />
     <Compile Include="..\..\src\SpiritualPivot.Desktop\ViewModels\ChannelMapItems.cs" Link="Desktop\ChannelMapItems.cs" />
+    <Compile Include="..\..\src\SpiritualPivot.Desktop\ViewModels\MonitorPageViewModel.cs" Link="Desktop\MonitorPageViewModel.cs" />
+    <Compile Include="..\..\src\SpiritualPivot.Desktop\ViewModels\MonitorProductInfo.cs" Link="Desktop\MonitorProductInfo.cs" />
+    <Compile Include="..\..\src\SpiritualPivot.Desktop\ViewModels\MonitorScanLookup.cs" Link="Desktop\MonitorScanLookup.cs" />
     <Compile Include="..\..\src\SpiritualPivot.Desktop\ViewModels\Steps\*.cs" LinkBase="Desktop\Steps" />
     <Compile Include="..\..\src\SpiritualPivot.Desktop\ViewModels\FunctionChoice.cs" Link="Desktop\FunctionChoice.cs" />
     <Compile Include="..\..\src\SpiritualPivot.Desktop\ViewModels\MapColumnChoice.cs" Link="Desktop\MapColumnChoice.cs" />

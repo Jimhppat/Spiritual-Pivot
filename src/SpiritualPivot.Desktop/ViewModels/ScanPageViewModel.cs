@@ -202,6 +202,10 @@ public sealed class ScanPageViewModel : INotifyPropertyChanged, IDisposable
         Refresh(item.NodeId);
     }
 
+    /// <summary>在界面线程复制当前会话的产品条码。</summary>
+    internal MonitorScanSource CaptureMonitorSource() => MonitorScanLookup.Capture(
+        _project ?? throw new InvalidOperationException("当前没有打开项目。"), IsSimulated, _store?.FilePath, _service?.Session);
+
     public void Dispose() => Close();
 
     public void Close()

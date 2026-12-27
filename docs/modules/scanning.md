@@ -99,6 +99,7 @@ flowchart LR
 ### 5.2 并发与落盘安全
 - 创建会话先写临时文件，完成 `ScanSession` 与 `ScanNodes` 后原子重命名。
 - 会话打开期间保持单条长连接，使用默认回滚日志、`synchronous = FULL` 与 `locking_mode = EXCLUSIVE`，防止同一会话文件被两个进程同时写入。
+- `ReadOnlySnapshot` 以只读方式取一次会话内容后立即关闭，供 [产品监控](monitoring.md) 查询条码。
 
 ---
 

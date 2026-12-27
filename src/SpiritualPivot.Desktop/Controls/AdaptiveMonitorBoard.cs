@@ -22,8 +22,16 @@ public sealed class AdaptiveMonitorBoard : UserControl
     private readonly Dictionary<Guid, (Border Border, Guid LayerId)> _cellsById = [];
     private int[] _layerCounts = [];
     private MonitorLayoutResult? _lastLayout;
+    private (Guid ProductId, int Count)? _press;
+    private Guid? _tipProductId;
 
     public event EventHandler<Guid>? ProductClicked;
+
+    /// <summary>同一产品被双击。</summary>
+    public event EventHandler<Guid>? ProductActivated;
+
+    /// <summary>生成悬浮窗内容，返回空则不显示。</summary>
+    internal Func<Guid, Control?>? CreateProductTip { get; set; }
 
     public AdaptiveMonitorBoard()
     {
@@ -41,6 +49,7 @@ public sealed class AdaptiveMonitorBoard : UserControl
             Content = _layersStack
         };
         _scrollViewer.SizeChanged += OnViewportSizeChanged;
+        _scrollViewer.ScrollChanged += (_, _) => CloseTip();
         Content = _scrollViewer;
     }
 
@@ -70,6 +79,48 @@ public sealed class AdaptiveMonitorBoard : UserControl
         }
     }
 
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        CloseTip();
+        base.OnDetachedFromVisualTree(e);
+    }
+
+    /// <summary>用最新数据重建正在显示的悬浮窗。</summary>
+    internal void RefreshTip()
+    {
+        if (OpenTipCell() is not { } cell || ToolTip.GetTip(cell) is not ToolTip tip) return;
+        if (CreateProductTip?.Invoke(_tipProductId!.Value) is { } content) tip.Content = content;
+        else CloseTip();
+    }
+
+    internal void CloseTip()
+    {
+        if (OpenTipCell() is { } cell) ToolTip.SetIsOpen(cell, false);
+        _tipProductId = null;
+    }
+
+    private Border? OpenTipCell() =>
+        _tipProductId is Guid id && _cellsById.TryGetValue(id, out var cell) && ToolTip.GetIsOpen(cell.Border) ? cell.Border : null;
+
+    private Control? OpenTip(Guid productId)
+    {
+        _tipProductId = productId;
+        return CreateProductTip?.Invoke(productId);
+    }
+
+    // 系统连击不区分产品格，换格后重新计数。
+    private void OnCellPressed(Guid productId, int clickCount)
+    {
+        var count = clickCount > 1 && _press is { } last && last.ProductId == productId ? last.Count + 1 : 1;
+        _press = (productId, count);
+        if (count == 1) ProductClicked?.Invoke(this, productId);
+        else if (count == 2)
+        {
+            CloseTip();
+            ProductActivated?.Invoke(this, productId);
+        }
+    }
+
     private void OnViewportSizeChanged(object? sender, SizeChangedEventArgs e)
     {
         if (_layerVisuals.Count > 0) ApplyAdaptiveLayout(force: false);
@@ -77,6 +128,8 @@ public sealed class AdaptiveMonitorBoard : UserControl
 
     private void RebuildCabinet()
     {
+        CloseTip();
+        _press = null;
         _layersStack.Children.Clear();
         _layerVisuals.Clear();
         _cellsById.Clear();
@@ -92,12 +145,12 @@ public sealed class AdaptiveMonitorBoard : UserControl
         _layerCounts = cabinet.Layers.Select(static l => l.Products.Count).ToArray();
         var selectedId = SelectedProductId;
         var showNumbers = cabinet.ShowLayerNumbers;
+        var handlers = new MonitorCellHandlers(OnCellPressed, OpenTip);
 
         foreach (var layer in cabinet.Layers)
         {
             var layerCells = new Dictionary<Guid, Border>(layer.Products.Count);
-            var visual = MonitorLayerVisual.Build(layer, showNumbers, selectedId,
-                id => ProductClicked?.Invoke(this, id), layerCells);
+            var visual = MonitorLayerVisual.Build(layer, showNumbers, selectedId, handlers, layerCells);
             foreach (var pair in layerCells) _cellsById[pair.Key] = (pair.Value, layer.LayerId);
             _layerVisuals.Add(visual);
             _layersStack.Children.Add(visual.OuterBorder);

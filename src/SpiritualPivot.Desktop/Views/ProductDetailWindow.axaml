@@ -1,0 +1,76 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:SpiritualPivot.Desktop.ViewModels"
+        x:Class="SpiritualPivot.Desktop.Views.ProductDetailWindow"
+        x:DataType="vm:MonitorProductDetail" x:CompileBindings="True"
+        Title="{Binding Title}" Width="820" Height="720" MinWidth="560" MinHeight="420"
+        CanResize="True" WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+        FontFamily="Microsoft YaHei UI"
+        Background="{StaticResource WorkspaceBrush}" Foreground="{StaticResource InkBrush}">
+  <Window.Resources>
+    <DataTemplate x:Key="FieldTemplate" x:DataType="vm:MonitorField">
+      <Grid ColumnDefinitions="104,*" ColumnSpacing="12" Margin="0,4">
+        <TextBlock Text="{Binding Label}" FontWeight="ExtraBold" />
+        <SelectableTextBlock Grid.Column="1" Text="{Binding Value}" TextWrapping="Wrap" />
+      </Grid>
+    </DataTemplate>
+  </Window.Resources>
+  <Window.Styles>
+    <Style Selector="Border.card">
+      <Setter Property="Background" Value="{StaticResource SurfaceBrush}" />
+      <Setter Property="BorderBrush" Value="{StaticResource InkBrush}" />
+      <Setter Property="BorderThickness" Value="2" />
+      <Setter Property="BoxShadow" Value="4 4 0 0 #0D0D0D" />
+      <Setter Property="Padding" Value="16,10" />
+    </Style>
+  </Window.Styles>
+
+  <Grid RowDefinitions="*,Auto">
+    <ScrollViewer>
+      <StackPanel Margin="22,18,26,22" Spacing="16">
+        <Border Classes="card">
+          <ItemsControl ItemsSource="{Binding Identity}" ItemTemplate="{StaticResource FieldTemplate}" />
+        </Border>
+        <Border Classes="card">
+          <ItemsControl ItemsSource="{Binding Barcodes}" ItemTemplate="{StaticResource FieldTemplate}" />
+        </Border>
+        <Border Classes="card">
+          <ItemsControl ItemsSource="{Binding Partitions}" ItemTemplate="{StaticResource FieldTemplate}" />
+        </Border>
+        <Border Classes="card">
+          <ItemsControl ItemsSource="{Binding Recipe}" ItemTemplate="{StaticResource FieldTemplate}" />
+        </Border>
+        <Border Classes="card">
+          <Panel>
+            <TextBlock IsVisible="{Binding !HasChannels}" Text="无通道" FontWeight="ExtraBold" />
+            <StackPanel IsVisible="{Binding HasChannels}">
+              <Grid ColumnDefinitions="2*,96,3*,96" ColumnSpacing="12" Margin="0,4">
+                <TextBlock Text="通道" FontWeight="ExtraBold" />
+                <TextBlock Grid.Column="1" Text="功能" FontWeight="ExtraBold" />
+                <TextBlock Grid.Column="2" Text="模块" FontWeight="ExtraBold" />
+                <TextBlock Grid.Column="3" Text="阶段" FontWeight="ExtraBold" />
+              </Grid>
+              <ItemsControl ItemsSource="{Binding Channels}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:MonitorChannelRow">
+                    <Grid ColumnDefinitions="2*,96,3*,96" ColumnSpacing="12" Margin="0,4">
+                      <TextBlock Text="{Binding Name}" TextWrapping="Wrap" />
+                      <TextBlock Grid.Column="1" Text="{Binding Function}" />
+                      <TextBlock Grid.Column="2" Text="{Binding Target}" TextWrapping="Wrap" />
+                      <TextBlock Grid.Column="3" Text="{Binding Phase}" FontWeight="Bold" />
+                    </Grid>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </Panel>
+        </Border>
+      </StackPanel>
+    </ScrollViewer>
+    <Border Grid.Row="1" Background="{StaticResource DeckBrush}" BorderBrush="{StaticResource InkBrush}"
+            BorderThickness="0,2,0,0" Padding="22,14">
+      <Button Classes="projectAction" Content="关闭" IsCancel="True" Click="OnCloseClick" MinWidth="86"
+              HorizontalAlignment="Right" />
+    </Border>
+  </Grid>
+</Window>

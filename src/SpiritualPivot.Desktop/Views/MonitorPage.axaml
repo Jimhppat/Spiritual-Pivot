@@ -46,7 +46,8 @@
                                      Margin="24,2,20,16"
                                      Cabinet="{Binding SelectedCabinet}"
                                      SelectedProductId="{Binding SelectedProductId}"
-                                     ProductClicked="OnProductClicked" />
+                                     ProductClicked="OnProductClicked"
+                                     ProductActivated="OnProductActivated" />
     </Grid>
   </Grid>
 </ContentPage>

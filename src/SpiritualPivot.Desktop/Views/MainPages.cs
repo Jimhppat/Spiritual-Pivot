@@ -16,6 +16,7 @@ internal sealed class MainPages(
     ScanPageViewModel scan,
     ConsolePageViewModel console,
     LogPageViewModel log,
+    RunModeSwitch run,
     Action showTopology,
     Action showPartitions,
     Action showConnections,
@@ -39,6 +40,10 @@ internal sealed class MainPages(
     {
         if (_monitorPage is null)
         {
+            monitor.ConfigureSources(
+                id => console.Items.OfType<ConsoleGroupItemViewModel>().FirstOrDefault(group => group.GroupId == id)?.RecipePlan,
+                () => run.Runtime,
+                scan.CaptureMonitorSource);
             _monitorPage = new MonitorPage { DataContext = monitor };
             _monitorPage.NavigateToTopologyRequested += (_, _) => showTopology();
         }
@@ -142,5 +147,9 @@ internal sealed class MainPages(
     public BlackBoxPage BlackBox() =>
         _blackBoxPage ??= new BlackBoxPage(new BlackBoxPageViewModel(AppBlackBox.QueryService));
 
-    public void Dispose() => (_blackBoxPage?.DataContext as IDisposable)?.Dispose();
+    public void Dispose()
+    {
+        monitor.CancelScanRefresh();
+        (_blackBoxPage?.DataContext as IDisposable)?.Dispose();
+    }
 }
