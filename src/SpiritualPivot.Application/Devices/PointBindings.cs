@@ -1,3 +1,4 @@
+using SpiritualPivot.Kernel.Steps;
 using SpiritualPivot.Kernel.Topology;
 
 namespace SpiritualPivot.Application.Devices;
@@ -7,7 +8,20 @@ public enum PointOwnerKind { Physical, Control, TemperatureZone }
 public sealed record PointOwner(PointOwnerKind Kind, Guid Id);
 
 /// <summary>点位在所属对象中的用途，独立于页面分类。</summary>
-public enum PointRole { None, TestPower, GroupRun, RunFeedback, TemperatureTarget, TemperatureActual, ExhaustStart, ExhaustStop }
+public enum PointRole
+{
+    None,
+    TestPower,
+    GroupRun,
+    RunFeedback,
+    TemperatureTarget,
+    TemperatureActual,
+    ExhaustStart,
+    ExhaustStop,
+    LoadOutputContactor,
+    InputSwitchContactor,
+    AuxiliaryContactor
+}
 
 public static class PointBindings
 {
@@ -21,6 +35,9 @@ public static class PointBindings
         PointRole.TemperatureActual => "实际温度",
         PointRole.ExhaustStart => "排风开启阈值",
         PointRole.ExhaustStop => "排风停止阈值",
+        PointRole.LoadOutputContactor => "负载输出接触器",
+        PointRole.InputSwitchContactor => "输入切换接触器",
+        PointRole.AuxiliaryContactor => "辅助接触器",
         _ => throw new ArgumentOutOfRangeException(nameof(role))
     };
 
@@ -29,11 +46,37 @@ public static class PointBindings
         PointRole.None => true,
         PointRole.TestPower => kind == PointOwnerKind.Physical,
         PointRole.GroupRun => kind == PointOwnerKind.Control,
-        PointRole.RunFeedback => kind is PointOwnerKind.Physical or PointOwnerKind.Control,
+        PointRole.RunFeedback or PointRole.LoadOutputContactor or PointRole.InputSwitchContactor or PointRole.AuxiliaryContactor =>
+            kind is PointOwnerKind.Physical or PointOwnerKind.Control,
         PointRole.TemperatureTarget or PointRole.TemperatureActual or PointRole.ExhaustStart or PointRole.ExhaustStop =>
             kind is PointOwnerKind.TemperatureZone or PointOwnerKind.Physical,
         _ => false
     };
+
+    /// <summary>返回接触器角色对应的内核类型码，非接触器返回空。</summary>
+    public static string? ContactorCodeOf(PointRole role) => role switch
+    {
+        PointRole.TestPower or PointRole.GroupRun => PlcContactorTypes.MainPower.Code,
+        PointRole.LoadOutputContactor => PlcContactorTypes.LoadOutput.Code,
+        PointRole.InputSwitchContactor => PlcContactorTypes.InputSwitch.Code,
+        PointRole.AuxiliaryContactor => PlcContactorTypes.Auxiliary.Code,
+        _ => null
+    };
+
+    /// <summary>按归属类型与接触器类型码返回对应点位信号角色。</summary>
+    public static PointRole RoleForContactor(PointOwnerKind ownerKind, string contactorCode)
+    {
+        if (ownerKind is not (PointOwnerKind.Physical or PointOwnerKind.Control))
+            throw new ArgumentOutOfRangeException(nameof(ownerKind), ownerKind, "接触器仅支持绑定物理节点或控制组。");
+        return contactorCode switch
+        {
+            "main_power" => ownerKind == PointOwnerKind.Control ? PointRole.GroupRun : PointRole.TestPower,
+            "load_output" => PointRole.LoadOutputContactor,
+            "input_switch" => PointRole.InputSwitchContactor,
+            "auxiliary" => PointRole.AuxiliaryContactor,
+            _ => throw new ArgumentOutOfRangeException(nameof(contactorCode), contactorCode, "未知的接触器类型。")
+        };
+    }
 
     public static void Validate(PlcPoint point)
     {
@@ -46,7 +89,7 @@ public static class PointBindings
             throw new InvalidOperationException($"点位 {point.Address} 缺少稳定标识。");
         var error = point.Role switch
         {
-            PointRole.TestPower or PointRole.GroupRun when point.Function != PointFunction.StartStop =>
+            _ when ContactorCodeOf(point.Role) is not null && point.Function != PointFunction.StartStop =>
                 "命令点须选择“启停”功能。",
             PointRole.RunFeedback when point.CanWrite || (point.Type != PointType.Bit && PointPresets.TableOf(point).Switch is null) =>
                 "运行反馈须为只读位或只读开关量。",

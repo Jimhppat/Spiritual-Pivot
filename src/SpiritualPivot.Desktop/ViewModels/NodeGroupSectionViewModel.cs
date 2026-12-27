@@ -20,7 +20,7 @@ public sealed class NodeGroupSectionViewModel : INotifyPropertyChanged
         CreateText = $"新建{noun}";
         DeleteText = $"删除{noun}";
         _topology = topology;
-        if (kind == NodeGroupKind.TemperatureZone) Points = new ZonePointsViewModel(topology);
+        Points = new ZonePointsViewModel(topology, kind);
         // 保存期间整页禁用，保存按钮跟随拓扑页的可保存状态。
         topology.PropertyChanged += (_, e) =>
         {
@@ -36,7 +36,7 @@ public sealed class NodeGroupSectionViewModel : INotifyPropertyChanged
     public string NameText => $"{Label}名称";
     public string EmptyText => $"暂无{Label}";
 
-    /// <summary>温区可以绑定的点位，控制组没有。</summary>
+    /// <summary>当前分组可绑定的点位列表。</summary>
     public ZonePointsViewModel? Points { get; }
     public bool CanBindPoints => Points is not null;
     public IReadOnlyList<string> Views { get; } = ["节点", "点位"];

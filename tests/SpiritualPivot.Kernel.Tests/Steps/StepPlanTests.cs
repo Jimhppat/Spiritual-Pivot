@@ -81,9 +81,8 @@ public sealed class StepPlanTests
 
             bool StepOk(PlanStep step)
             {
-                var function = FlowFunctions.Find(step.FunctionCode)!;
-                if (!FlowFunctions.CanInsert(function, step.IsEnd, open)) return false;
-                return step.IsEnd ? open.Remove(function.Code) : open.Add(function.Code);
+                var key = FlowFunctions.PairKey(step.FunctionCode, step.Contactor);
+                return step.IsEnd ? open.Remove(key) : open.Add(key);
             }
         }
     }
@@ -178,11 +177,35 @@ public sealed class StepPlanTests
         Assert.True(plan.Uses("plc"));
         Assert.Equal([pOn.StepId], plan.ParameterSteps().Select(s => s.StepId));
 
-        Expect("缺少“断开”。", Open(FlowFunctions.Plc));
-        Expect("前面没有“吸合”。", Close(FlowFunctions.Plc));
-        Expect("前一次“吸合”还没有“断开”。", Open(FlowFunctions.Plc), Open(FlowFunctions.Plc), Close(FlowFunctions.Plc));
-        Expect("循环里“吸合”后没有“断开”，第二遍会重复。", new PlanLoop(2, [Open(FlowFunctions.Plc)]), Close(FlowFunctions.Plc));
+        Expect("缺少“断开 · 主电源接触器”。", Open(FlowFunctions.Plc));
+        Expect("前面没有“吸合 · 主电源接触器”。", Close(FlowFunctions.Plc));
+        Expect("前一次“吸合 · 主电源接触器”还没有“断开 · 主电源接触器”。", Open(FlowFunctions.Plc), Open(FlowFunctions.Plc), Close(FlowFunctions.Plc));
+        Expect("循环里“吸合 · 主电源接触器”后没有“断开 · 主电源接触器”，第二遍会重复。", new PlanLoop(2, [Open(FlowFunctions.Plc)]), Close(FlowFunctions.Plc));
         Expect("“吸合”不能设置延时时长。", new PlanStep("plc", delay: StepDelay.Default), Close(FlowFunctions.Plc));
+    }
+
+    [Fact]
+    public void TypedPlcContactors_PairIndependentlyAcrossLoopsAndRejectInvalidContactorFields()
+    {
+        PlanStep mainOn = new("plc", false, contactor: "main_power"),
+            loadOn = new("plc", false, contactor: "load_output"),
+            loadOff = new("plc", true, contactor: "load_output"),
+            mainOff = new("plc", true, contactor: "main_power");
+        var plan = new StepPlan([mainOn, new PlanLoop(2, [loadOn, loadOff]), mainOff]);
+        var analysis = StepPlanAnalysis.Run(plan);
+        Assert.Empty(analysis.Problems);
+        Assert.Same(mainOff, analysis.Partners[mainOn]);
+        Assert.Same(loadOff, analysis.Partners[loadOn]);
+        Assert.Equal(["main_power", "load_output"], plan.UsedPlcContactors().Select(t => t.Code));
+
+        // 同类型重复吸合、孤立断开、循环内单类型未闭合以及非法接触器字段均报错。
+        Expect("前一次“吸合 · 负载输出接触器”还没有“断开 · 负载输出接触器”。", loadOn, new PlanStep("plc", false, contactor: "load_output"), loadOff);
+        Expect("前面没有“吸合 · 负载输出接触器”。", mainOn, loadOff, mainOff);
+        Expect("循环里“吸合 · 负载输出接触器”后没有“断开 · 负载输出接触器”，第二遍会重复。",
+            mainOn, new PlanLoop(2, [loadOn]), loadOff, mainOff);
+        Expect("不支持的接触器类型“bogus”。", new PlanStep("plc", false, contactor: "bogus"));
+        Expect("“上电”不能设置接触器类型。", new PlanStep("power", false, contactor: "main_power"), Close(FlowFunctions.Power));
+        Expect("“延时”不能设置接触器类型。", new PlanStep("wait", false, delay: StepDelay.Default, contactor: "main_power"));
     }
 
     private static PlanStep Open(FlowFunction function) => new(function.Code);

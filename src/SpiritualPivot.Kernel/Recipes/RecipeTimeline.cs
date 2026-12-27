@@ -200,8 +200,20 @@ public sealed class RecipeTimeline
                 list.Add(step.StepId);
             }
         }
-        RecipeTimelineRail[] rails = [.. FlowFunctions.All.Where(fn => fn.IsPair && flow is not null && flow.Plan.Uses(fn.Code))
-            .Select(fn => new RecipeTimelineRail(fn.Code, fn.Category))];
+        var rails = new List<RecipeTimelineRail>();
+        if (flow is not null)
+        {
+            foreach (var fn in FlowFunctions.All.Where(fn => fn.IsPair))
+            {
+                if (!FlowFunctions.IsPlc(fn.Code))
+                {
+                    if (flow.Plan.Uses(fn.Code)) rails.Add(new(fn.Code, fn.Category));
+                    continue;
+                }
+                foreach (var ct in flow.Plan.UsedPlcContactors())
+                    rails.Add(new(FlowFunctions.PairKey(fn.Code, ct.Code), $"PLC·{ct.Label}"));
+            }
+        }
         return (rails, stepsByCode);
     }
 

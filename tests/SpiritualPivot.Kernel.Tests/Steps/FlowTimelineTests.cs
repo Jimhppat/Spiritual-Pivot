@@ -29,13 +29,27 @@ public sealed class FlowTimelineTests
         Assert.Equal([(0d, 0.5d, "3"), (0.5d, 2d, "6")],
             timeline.Waits.Select(w => (w.StartSeconds, w.EndSeconds, w.StepNumber)));
 
-        Assert.Equal(["power", "load", "plc"], timeline.Tracks.Select(t => t.FunctionCode));
+        Assert.Equal(["power", "load", "plc:main_power"], timeline.Tracks.Select(t => t.FunctionCode));
         var powerSeg = Assert.Single(timeline.Tracks[0].Segments);
         var loadSeg = Assert.Single(timeline.Tracks[1].Segments);
         var plcSeg = Assert.Single(timeline.Tracks[2].Segments);
         Assert.Equal((0d, 2d, true), (powerSeg.StartSeconds, powerSeg.EndSeconds, powerSeg.IsClosed));
         Assert.Equal((0.5d, 2d, true), (loadSeg.StartSeconds, loadSeg.EndSeconds, loadSeg.IsClosed));
         Assert.Equal((0d, 2d, true), (plcSeg.StartSeconds, plcSeg.EndSeconds, plcSeg.IsClosed));
+
+        // 多种接触器类型各自生成独立轨道。
+        var dualPlc = FlowTimeline.Build(new StepPlan([
+            new PlanStep("plc", false, contactor: "main_power"),
+            Wait(500, "ms"),
+            new PlanStep("plc", false, contactor: "load_output"),
+            Wait(1, "s"),
+            new PlanStep("plc", true, contactor: "load_output"),
+            new PlanStep("plc", true, contactor: "main_power")
+        ]));
+        Assert.Equal(["plc:main_power", "plc:load_output"], dualPlc.Tracks.Select(t => t.FunctionCode));
+        Assert.Equal(["PLC·主电源接触器", "PLC·负载输出接触器"], dualPlc.Tracks.Select(t => t.Category));
+        Assert.Equal((0d, 1.5d), (dualPlc.Tracks[0].Segments[0].StartSeconds, dualPlc.Tracks[0].Segments[0].EndSeconds));
+        Assert.Equal((0.5d, 1.5d), (dualPlc.Tracks[1].Segments[0].StartSeconds, dualPlc.Tracks[1].Segments[0].EndSeconds));
     }
 
     [Fact]

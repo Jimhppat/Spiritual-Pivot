@@ -128,11 +128,43 @@ public sealed class StepEditorTests
         Assert.Equal("+P +L -L [-P]", Shape(editor));
 
         var plcEditor = Open(new StepPlan([new PlanStep("plc")]));
-        Assert.Equal(["吸合"], plcEditor.Lanes.Select(item => item.Name));
-        Assert.Equal((false, true), (Block(plcEditor, FlowFunctions.Plc).CanOpen, Block(plcEditor, FlowFunctions.Plc).CanClose));
+        Assert.Equal(["主电源接触器"], plcEditor.Lanes.Select(item => item.Name));
+        Assert.Equal((true, true), (Block(plcEditor, FlowFunctions.Plc).CanOpen, Block(plcEditor, FlowFunctions.Plc).CanClose));
         plcEditor.FillPairs();
         Assert.Empty(Problems(plcEditor));
         Assert.Equal([("plc", false), ("plc", true)], plcEditor.Plan.AllSteps().Select(s => (s.FunctionCode, s.IsEnd)));
+    }
+
+    [Fact]
+    public void TypedPlcBlocks_SmartPickAvailableContactor_SeparateLanes_AndFillPairsInLifoOrder()
+    {
+        var editor = Open();
+        editor.Add(FlowFunctions.Plc, isEnd: false);
+        var first = (StepEdit)editor.Rows[0].Item;
+        Assert.Equal("main_power", first.ContactorCode);
+
+        // 主电源接触器已开启时，再次添加吸合自动选择下一个空闲类型。
+        editor.Add(FlowFunctions.Plc, isEnd: false);
+        var second = (StepEdit)editor.Rows[1].Item;
+        Assert.Equal("load_output", second.ContactorCode);
+        Assert.Equal(["主电源接触器", "负载输出接触器"], editor.Lanes.Select(item => item.Name));
+
+        // 切换接触器类型立即刷新轨道与问题列表。
+        second.ContactorIndex = 2;
+        Assert.Equal("input_switch", second.ContactorCode);
+        Assert.Equal(["主电源接触器", "输入切换接触器"], editor.Lanes.Select(item => item.Name));
+
+        // 补全配对按 LIFO 顺序闭合两个不同类型的接触器。
+        editor.FillPairs();
+        Assert.Empty(Problems(editor));
+        Assert.Equal(
+            [
+                ("plc", false, "main_power"),
+                ("plc", false, "input_switch"),
+                ("plc", true, "input_switch"),
+                ("plc", true, "main_power")
+            ],
+            editor.Plan.AllSteps().Select(s => (s.FunctionCode, s.IsEnd, s.ContactorCode)));
     }
 
     [Fact]

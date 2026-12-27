@@ -5,6 +5,9 @@ namespace SpiritualPivot.Desktop.ViewModels.Steps;
 /// <summary>竖线在一行中的样子。</summary>
 public enum LaneShape { None, Start, Through, End }
 
+/// <summary>流程编排表的一条成对竖线列。</summary>
+public sealed record FlowLane(string Key, string Name);
+
 /// <summary>一个成对功能在一行中的竖线。</summary>
 public sealed class LaneCell : EditNode
 {

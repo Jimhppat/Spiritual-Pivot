@@ -129,6 +129,14 @@ flowchart LR
 
 离线示例中，第 1 至 6 层独立电源依次绑定 `VW102` 至 `VW112`，间隔为 2。A 组从第 1、2、3 层改为第 1、3、5 层，保存后预览为 `VW102、VW106、VW110`。保留点位标识并交换第 1、2 层地址后，预览变为 `VW104、VW106、VW110`。整机单点和温区参数均不参与。
 
+### 控制组配方绑定与 PLC 接触器解析
+
+控制台选中控制组后，可在右侧下拉框选择测试配方（[recipes.md](recipes.md)）。`.flow` 与 `.burnin` 保持硬件无关，只声明 `PLC`（`吸合 / 断开`）及其语义接触器类型（`主电源接触器` / `负载输出接触器` / `输入切换接触器` / `辅助接触器`），绝不硬编码点位地址；由 `ControlPlanner` 为每种接触器类型独立解析目标列表，再由 `GroupRecipePlanner` 将当前控制组的 `ControlPlan` 与所选配方及测试流程实时结合：
+
+1. **按类型精准认领接触器**：在[逻辑分区](topology.md#32-控制组与温区的点位)（控制组 → 点位）或[点位表](connectivity.md#点位归属和信号)为“启停”点位配置归属与接触器类型；`ControlPlanner` 对 `StepPlan.UsedPlcContactors()` 涉及的每种接触器类型独立套用“控制组直接绑定优先覆盖分支 → 下级控制组 → 物理子树向上查唯一归属”算法，同组其他未被引用的接触器类型互不干扰、绝不误吸合。
+2. **就绪校验与按类型安全阻断**：配方未绑定流程、流程缺失或存在未修正校验错误、配方参数/时序错误、流程引用的某种接触器在本组存在共用回路冲突或尚未绑定任何点位（精确提示缺失类型名称与配置入口），或流程含电源/负载步骤但控制组无逻辑通道时，卡片顶部标红提示原因并禁用启动。
+3. **当前边界**：此阶段仅完成控制组配方选择、分类型接触器解析预览与就绪门禁；实机 PLC 接触器下发与按配方时序计时执行仍待后续运行层接入。
+
 ---
 
 ## 6. 安全边界与当前范围
@@ -144,5 +152,5 @@ flowchart LR
 ## 7. 验证
 
 ```powershell
-dotnet test tests/SpiritualPivot.Kernel.Tests/SpiritualPivot.Kernel.Tests.csproj --filter "FullyQualifiedName~KernelBoundaryTests|FullyQualifiedName~ChannelStateTests|FullyQualifiedName~BusWorkerTests|FullyQualifiedName~ChannelRuntimeTests|FullyQualifiedName~DeviceContractTests|FullyQualifiedName~LogicalTreeTests|FullyQualifiedName~PointBindingTests|FullyQualifiedName~ControlPlanTests"
+dotnet test tests/SpiritualPivot.Kernel.Tests/SpiritualPivot.Kernel.Tests.csproj --filter "FullyQualifiedName~KernelBoundaryTests|FullyQualifiedName~ChannelStateTests|FullyQualifiedName~BusWorkerTests|FullyQualifiedName~ChannelRuntimeTests|FullyQualifiedName~DeviceContractTests|FullyQualifiedName~LogicalTreeTests|FullyQualifiedName~PointBindingTests|FullyQualifiedName~ControlPlanTests|FullyQualifiedName~GroupRecipePlanTests"
 ```

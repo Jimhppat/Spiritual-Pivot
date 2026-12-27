@@ -16,6 +16,8 @@ public abstract class ConsoleItemViewModel : INotifyPropertyChanged
     public virtual int NodeCount => 0;
     public virtual int BarcodeTotal => 0;
     public virtual string Preview => "";
+    public virtual string BlockingError => "";
+    public bool HasBlockingError => BlockingError.Length > 0;
     public bool CanScan => BarcodeTotal > 0;
     public string Status { get; private set; }
     public bool CanStart { get; private set; }
@@ -40,8 +42,12 @@ public abstract class ConsoleItemViewModel : INotifyPropertyChanged
     {
         if ((Status, CanStart, CanStop) == (status, canStart, canStop)) return;
         (Status, CanStart, CanStop) = (status, canStart, canStop);
-        foreach (var name in (string[])[nameof(Status), nameof(CanStart), nameof(CanStop)])
-            PropertyChanged?.Invoke(this, new(name));
+        Notify(nameof(Status), nameof(CanStart), nameof(CanStop));
+    }
+
+    private protected void Notify(params ReadOnlySpan<string> properties)
+    {
+        foreach (var name in properties) PropertyChanged?.Invoke(this, new(name));
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;

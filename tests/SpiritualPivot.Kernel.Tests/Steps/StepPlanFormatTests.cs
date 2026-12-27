@@ -143,6 +143,21 @@ public sealed class StepPlanFormatTests : IDisposable
         Assert.Equal((2d, "min"), (
             ((PlanStep)((PlanLoop)legacyMin.Plan.Items[2]).Items[1]).Delay!.Duration.Number,
             ((PlanStep)((PlanLoop)legacyMin.Plan.Items[2]).Items[1]).Delay!.Unit));
+        // 显式非默认接触器类型往返保存，默认主电源接触器省略 contactor 字段以兼容旧版。
+        var typedFlow = new TestFlow(Guid.Parse(FlowIdText), "双接触器流程", new StepPlan([
+            new PlanStep("plc", false, contactor: "main_power"),
+            new PlanStep("plc", false, contactor: "load_output"),
+            new PlanStep("plc", true, contactor: "load_output"),
+            new PlanStep("plc", true, contactor: "main_power")
+        ]));
+        var typedPath = _flowStore.Create(_root, "typed", typedFlow).FilePath;
+        var typedJson = File.ReadAllText(typedPath);
+        Assert.DoesNotContain("\"main_power\"", typedJson);
+        Assert.Contains("\"contactor\": \"load_output\"", typedJson);
+        var reloadedTyped = _flowStore.Load(typedPath).Flow;
+        Assert.Equal(["main_power", "load_output"], reloadedTyped.Plan.UsedPlcContactors().Select(t => t.Code));
+        Assert.Null(((PlanStep)reloadedTyped.Plan.Items[0]).Contactor);
+        Assert.Equal("load_output", ((PlanStep)reloadedTyped.Plan.Items[1]).Contactor);
     }
 
     [Fact]
@@ -207,7 +222,7 @@ public sealed class StepPlanFormatTests : IDisposable
             .Replace("\"function\":\"load\"", "\"function\":\"legacy_fan\"");
         var flow = LoadFlow(edited);
         Assert.Equal(
-            ["循环次数应为正整数。", "不支持的功能“legacy_fan”。", "不支持的功能“legacy_fan”。", "前一次“上电”还没有“下电”。", "前一次“吸合”还没有“断开”。", "缺少“断开”。", "缺少“下电”。"],
+            ["循环次数应为正整数。", "不支持的功能“legacy_fan”。", "不支持的功能“legacy_fan”。", "前一次“上电”还没有“下电”。", "前一次“吸合 · 主电源接触器”还没有“断开 · 主电源接触器”。", "缺少“断开 · 主电源接触器”。", "缺少“下电”。"],
             StepPlanAnalysis.Run(flow.Plan).Problems.Select(item => item.Message));
     }
 
@@ -218,6 +233,8 @@ public sealed class StepPlanFormatTests : IDisposable
     [InlineData("\"function\":\"power\"", "\"function\":\"power\",\"params\":{\"voltage\":12}", "步骤包含未知字段“params”")]
     [InlineData("\"function\":\"power\"", "\"function\":\"power\",\"duration\":500,\"unit\":\"ms\"", "不支持延时字段")]
     [InlineData("\"function\":\"plc\"", "\"function\":\"plc\",\"duration\":500,\"unit\":\"ms\"", "不支持延时字段")]
+    [InlineData("\"function\":\"plc\"", "\"function\":\"plc\",\"contactor\":\"bogus\"", "不支持的接触器类型")]
+    [InlineData("\"function\":\"power\"", "\"function\":\"power\",\"contactor\":\"main_power\"", "不支持接触器类型字段")]
     [InlineData("\"function\":\"hold\"", "\"function\":\"hold\",\"duration\":10,\"unit\":\"s\"", "不支持延时字段")]
     [InlineData("\"duration\":500", "\"duration\":\"500\"", "必须为有限数值")]
     [InlineData("\"duration\":500", "\"duration\":0", "必须大于 0")]
@@ -250,8 +267,9 @@ public sealed class StepPlanFormatTests : IDisposable
     [InlineData("\"version\": 3", "\"version\": 4", "升级软件")]
     public void HandwrittenRecipeV3Mistakes_AreExplained(string original, string changed, string reason)
     {
-        Assert.Contains(original, GoodRecipeV3);
-        Assert.Contains(reason, Assert.Throws<InvalidDataException>(() => LoadRecipe(GoodRecipeV3.Replace(original, changed))).Message);
+        var source = GoodRecipeV3.ReplaceLineEndings("\n");
+        Assert.Contains(original, source);
+        Assert.Contains(reason, Assert.Throws<InvalidDataException>(() => LoadRecipe(source.Replace(original, changed))).Message);
     }
 
     [Fact]

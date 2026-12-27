@@ -206,7 +206,7 @@ internal static class FlowPreviewBuilder
                     continue;
                 }
                 var step = (PlanStep)item;
-                var display = FlowFunctions.Find(step.FunctionCode)?.TextOf(step.IsEnd) ?? step.FunctionCode;
+                var display = FlowFunctions.DescribeStep(step.FunctionCode, step.IsEnd, step.Contactor);
                 rows.Add(new(step.StepId, $"{++number}", depth, isLoop: false,
                     FormatStepLine(indent, display, step.FunctionCode, step.IsEnd, step.StepId, step.Delay, moduleStore)));
             }

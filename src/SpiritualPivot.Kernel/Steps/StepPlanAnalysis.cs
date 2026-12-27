@@ -40,9 +40,9 @@ public sealed class StepPlanAnalysis
         var analysis = new StepPlanAnalysis();
         analysis.Walk(plan.Items, 0);
         analysis.Unfinished = [.. analysis._moments.Select(moment => moment.Item).OfType<PlanStep>()
-            .Where(step => analysis._open.GetValueOrDefault(step.FunctionCode) == step)];
+            .Where(step => analysis._open.GetValueOrDefault(FlowFunctions.PairKey(step.FunctionCode, step.Contactor)) == step)];
         foreach (var step in analysis.Unfinished)
-            analysis.Add(step, $"缺少“{FlowFunctions.Find(step.FunctionCode)!.PairName}”。");
+            analysis.Add(step, $"缺少“{FlowFunctions.DescribeStep(step.FunctionCode, true, step.Contactor)}”。");
         analysis.Remaining = analysis.Snapshot();
         return analysis;
     }
@@ -71,6 +71,7 @@ public sealed class StepPlanAnalysis
         }
         if (!function.IsPair)
         {
+            if (step.Contactor is not null) Add(step, $"“{function.Name}”不能设置接触器类型。");
             if (step.IsEnd) Add(step, $"“{function.Name}”是单个功能，没有后一半。");
             else if (FlowFunctions.IsTiming(function.Code)) ValidateDelay(step);
             else if (FlowFunctions.IsHold(function.Code)) ValidateHold(step, depth);
@@ -79,16 +80,27 @@ public sealed class StepPlanAnalysis
         }
 
         if (step.Delay is not null) Add(step, $"“{function.TextOf(step.IsEnd)}”不能设置延时时长。");
-        var isOpen = _open.ContainsKey(function.Code);
+        if (!FlowFunctions.IsPlc(function.Code) && step.Contactor is not null)
+            Add(step, $"“{function.TextOf(step.IsEnd)}”不能设置接触器类型。");
+        if (FlowFunctions.IsPlc(function.Code) && step.Contactor is not null && PlcContactorTypes.Find(step.Contactor) is null)
+        {
+            Add(step, $"不支持的接触器类型“{step.Contactor}”。");
+            return;
+        }
+
+        var key = FlowFunctions.PairKey(function.Code, step.Contactor);
+        var openText = FlowFunctions.DescribeStep(function.Code, false, step.Contactor);
+        var closeText = FlowFunctions.DescribeStep(function.Code, true, step.Contactor);
+        var isOpen = _open.ContainsKey(key);
         if (!step.IsEnd)
         {
-            if (isOpen) Add(step, $"前一次“{function.Name}”还没有“{function.PairName}”。");
-            else _open[function.Code] = step;
+            if (isOpen) Add(step, $"前一次“{openText}”还没有“{closeText}”。");
+            else _open[key] = step;
         }
-        else if (!isOpen) Add(step, $"前面没有“{function.Name}”。");
+        else if (!isOpen) Add(step, $"前面没有“{openText}”。");
         else
         {
-            _open.Remove(function.Code, out var start);
+            _open.Remove(key, out var start);
             (_partners[step], _partners[start!]) = (start!, step);
         }
     }
@@ -131,13 +143,14 @@ public sealed class StepPlanAnalysis
 
         Walk(loop.Items, depth + 1);
         if (loop.Count <= 1) return;
-        foreach (var code in before.Union(_open.Keys, StringComparer.Ordinal).ToArray())
+        foreach (var key in before.Union(_open.Keys, StringComparer.Ordinal).ToArray())
         {
-            var (wasOpen, isOpen) = (before.Contains(code), _open.ContainsKey(code));
-            if (wasOpen == isOpen) continue;
-            var function = FlowFunctions.Find(code)!;
-            Add(loop, isOpen ? $"循环里“{function.Name}”后没有“{function.PairName}”，第二遍会重复。"
-                : $"循环里只有“{function.PairName}”，第二遍时还没有“{function.Name}”。");
+            var (wasOpen, isOpen) = (before.Contains(key), _open.ContainsKey(key));
+            if (wasOpen == isOpen || !FlowFunctions.TryParsePairKey(key, out var function, out var ct)) continue;
+            var openText = FlowFunctions.DescribeStep(function.Code, false, ct?.Code);
+            var closeText = FlowFunctions.DescribeStep(function.Code, true, ct?.Code);
+            Add(loop, isOpen ? $"循环里“{openText}”后没有“{closeText}”，第二遍会重复。"
+                : $"循环里只有“{closeText}”，第二遍时还没有“{openText}”。");
         }
     }
 

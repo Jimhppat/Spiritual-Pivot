@@ -9,16 +9,18 @@ public sealed record StepDelay(StepParamValue Duration, string Unit)
     public static StepDelay Default { get; } = new(StepParamValue.FromNumber(500), "ms");
 }
 
-/// <summary>流程中带稳定标识的一个步骤，时间步骤携带固定延时。</summary>
-public sealed class PlanStep(Guid stepId, string functionCode, bool isEnd = false, StepDelay? delay = null) : PlanItem
+/// <summary>流程中带稳定标识的步骤，可携带延时或接触器类型。</summary>
+public sealed class PlanStep(
+    Guid stepId, string functionCode, bool isEnd = false, StepDelay? delay = null, string? contactor = null) : PlanItem
 {
-    public PlanStep(string functionCode, bool isEnd = false, StepDelay? delay = null)
-        : this(Guid.CreateVersion7(), functionCode, isEnd, delay) { }
+    public PlanStep(string functionCode, bool isEnd = false, StepDelay? delay = null, string? contactor = null)
+        : this(Guid.CreateVersion7(), functionCode, isEnd, delay, contactor) { }
 
     public Guid StepId { get; } = stepId;
     public string FunctionCode { get; } = functionCode;
     public bool IsEnd { get; } = isEnd;
     public StepDelay? Delay { get; } = delay;
+    public string? Contactor { get; } = contactor;
 }
 
 /// <summary>把几项重复执行几遍，可以嵌套。</summary>
@@ -73,6 +75,25 @@ public sealed class StepPlan(IReadOnlyList<PlanItem> items)
                     continue;
                 var display = FlowFunctions.Find(step.FunctionCode)?.TextOf(false) ?? step.FunctionCode;
                 result.Add(new(step.StepId, $"{number}", step.FunctionCode, display));
+            }
+        }
+    }
+
+    /// <summary>按目录顺序返回流程用到的 PLC 接触器类型。</summary>
+    public IReadOnlyList<PlcContactorType> UsedPlcContactors()
+    {
+        var used = new HashSet<string>(StringComparer.Ordinal);
+        Collect(Items);
+        return [.. PlcContactorTypes.All.Where(ct => used.Contains(ct.Code))];
+
+        void Collect(IReadOnlyList<PlanItem> list)
+        {
+            foreach (var item in list)
+            {
+                if (item is PlanLoop loop) { Collect(loop.Items); continue; }
+                var step = (PlanStep)item;
+                if (FlowFunctions.IsPlc(step.FunctionCode) && PlcContactorTypes.Resolve(step.Contactor) is { } ct)
+                    used.Add(ct.Code);
             }
         }
     }

@@ -212,7 +212,7 @@ internal static class TimelineDetailBuilder
         ref int number)
     {
         var indent = new string(' ', depth * 2);
-        var display = FlowFunctions.Find(step.FunctionCode)?.TextOf(step.IsEnd) ?? step.FunctionCode;
+        var display = FlowFunctions.DescribeStep(step.FunctionCode, step.IsEnd, step.Contactor);
         var isHold = FlowFunctions.IsHold(step.FunctionCode) && !step.IsEnd;
         var isDelay = FlowFunctions.IsTiming(step.FunctionCode) && !step.IsEnd;
         var summary = FormatActionSummary(indent, display, step, pack);

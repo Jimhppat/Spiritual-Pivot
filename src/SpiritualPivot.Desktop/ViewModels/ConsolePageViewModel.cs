@@ -1,6 +1,9 @@
 using System.ComponentModel;
 using SpiritualPivot.Application.Devices;
+using SpiritualPivot.Application.Recipes;
+using SpiritualPivot.Desktop.Logging;
 using SpiritualPivot.Functions;
+using SpiritualPivot.Kernel.Steps;
 using SpiritualPivot.Persistence;
 
 namespace SpiritualPivot.Desktop.ViewModels;
@@ -10,11 +13,23 @@ public sealed class ConsolePageViewModel : INotifyPropertyChanged
 {
     private readonly RunModeSwitch _run;
     private readonly ConnectionPageViewModel _connections;
+    private readonly IBurnInRecipeStore _recipeStore;
+    private readonly ITestFlowStore _flowStore;
+    private readonly Dictionary<Guid, string> _selectedRecipes = [];
+    private string _recipeDirectory;
+    private string _flowDirectory;
     private TopologyProject? _project;
     private bool _isVisible;
 
-    internal ConsolePageViewModel(RunModeSwitch run, ConnectionPageViewModel connections) =>
-        (_run, _connections) = (run, connections);
+    internal ConsolePageViewModel(
+        RunModeSwitch run,
+        ConnectionPageViewModel connections,
+        IBurnInRecipeStore recipeStore,
+        ITestFlowStore flowStore,
+        string recipeDirectory,
+        string flowDirectory) =>
+        (_run, _connections, _recipeStore, _flowStore, _recipeDirectory, _flowDirectory) =
+            (run, connections, recipeStore, flowStore, recipeDirectory, flowDirectory);
 
     public bool HasProject => _project is not null;
 
@@ -22,6 +37,8 @@ public sealed class ConsolePageViewModel : INotifyPropertyChanged
     public IReadOnlyList<ConsoleItemViewModel> Items { get; private set; } = [];
     public bool HasItems => Items.Count > 0;
     public bool ShowEmpty => HasProject && !HasItems;
+    public IReadOnlyList<ConsoleRecipeOption> RecipeOptions { get; private set; } = [ConsoleRecipeOption.None];
+    public bool CanSelectRecipe => SelectedItem is ConsoleGroupItemViewModel;
 
     public ConsoleItemViewModel? SelectedItem
     {
@@ -32,7 +49,21 @@ public sealed class ConsolePageViewModel : INotifyPropertyChanged
             field?.Watch(visible: false);
             field = value;
             field?.Watch(_isVisible);
-            Notify(nameof(SelectedItem));
+            Notify(nameof(SelectedItem), nameof(CanSelectRecipe), nameof(SelectedRecipe));
+        }
+    }
+
+    public ConsoleRecipeOption? SelectedRecipe
+    {
+        get => (SelectedItem as ConsoleGroupItemViewModel)?.SelectedRecipe ?? ConsoleRecipeOption.None;
+        set
+        {
+            if (SelectedItem is not ConsoleGroupItemViewModel group) return;
+            var option = value ?? ConsoleRecipeOption.None;
+            if (option.FilePath is null) _selectedRecipes.Remove(group.GroupId);
+            else _selectedRecipes[group.GroupId] = option.FilePath;
+            group.SelectRecipe(option);
+            Notify(nameof(SelectedRecipe));
         }
     }
 
@@ -43,16 +74,29 @@ public sealed class ConsolePageViewModel : INotifyPropertyChanged
         SelectedItem?.Watch(visible);
     }
 
+    internal void SetRecipeDirectories(string recipeDirectory, string flowDirectory)
+    {
+        (_recipeDirectory, _flowDirectory) = (recipeDirectory, flowDirectory);
+        ReloadRecipes();
+        foreach (var group in Items.OfType<ConsoleGroupItemViewModel>())
+            group.SelectRecipe(FindSavedRecipe(group.GroupId));
+        Notify(nameof(SelectedRecipe));
+    }
+
     /// <summary>挂载已保存项目并刷新列表。</summary>
     public void Attach(TopologyProject? project)
     {
         // 切回控制台时保留本项目的选择，切换项目时清空。
-        var selected = ReferenceEquals(_project, project) ? SelectedItem?.Key : null;
+        var sameProject = ReferenceEquals(_project, project);
+        var selected = sameProject ? SelectedItem?.Key : null;
+        if (!sameProject) _selectedRecipes.Clear();
         _project = project;
+        if (project is not null) ReloadRecipes();
         foreach (var item in Items) item.Close();
         Items = project is null ? [] : CreateItems(project);
         Notify(nameof(HasProject), nameof(Items), nameof(HasItems), nameof(ShowEmpty));
         SelectedItem = Items.FirstOrDefault(item => item.Key.Equals(selected)) ?? Items.FirstOrDefault();
+        Notify(nameof(CanSelectRecipe), nameof(SelectedRecipe));
     }
 
     /// <summary>定时重算通道失联与运行状态。</summary>
@@ -69,14 +113,59 @@ public sealed class ConsolePageViewModel : INotifyPropertyChanged
         return scan;
     }
 
+    private void ReloadRecipes()
+    {
+        try
+        {
+            var flows = new Dictionary<Guid, TestFlow>();
+            foreach (var doc in _flowStore.List(_flowDirectory).Items)
+                flows.TryAdd(doc.Flow.Id, doc.Flow);
+
+            var options = new List<ConsoleRecipeOption> { ConsoleRecipeOption.None };
+            foreach (var doc in _recipeStore.List(_recipeDirectory).Items)
+            {
+                var label = string.IsNullOrWhiteSpace(doc.Recipe.ProductName)
+                    ? doc.Recipe.Name
+                    : $"{doc.Recipe.Name} · {doc.Recipe.ProductName}";
+                var flow = doc.Recipe.FlowId is { } id && flows.TryGetValue(id, out var found) ? found : null;
+                options.Add(new(doc.FilePath, label, doc.Recipe, flow));
+            }
+            RecipeOptions = options;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or InvalidDataException)
+        {
+            AppLog.Failure("控制台", "读取测试配方目录失败", ex);
+            RecipeOptions = [ConsoleRecipeOption.None];
+        }
+
+        PruneMissingSelections();
+        Notify(nameof(RecipeOptions));
+    }
+
+    private void PruneMissingSelections()
+    {
+        var validPaths = RecipeOptions.Where(o => o.FilePath is not null)
+            .Select(o => o.FilePath!).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var stale in _selectedRecipes.Where(e => !validPaths.Contains(e.Value)).Select(e => e.Key).ToArray())
+            _selectedRecipes.Remove(stale);
+    }
+
+    private ConsoleRecipeOption FindSavedRecipe(Guid groupId) =>
+        _selectedRecipes.TryGetValue(groupId, out var path)
+            ? RecipeOptions.FirstOrDefault(o => string.Equals(o.FilePath, path, StringComparison.OrdinalIgnoreCase))
+              ?? ConsoleRecipeOption.None
+            : ConsoleRecipeOption.None;
+
     private ConsoleItemViewModel[] CreateItems(TopologyProject project)
     {
         var buses = project.GetBuses().ToDictionary(bus => bus.Id, bus => bus.Name);
         var devices = project.GetDevices().ToDictionary(device => device.Id, device => $"{buses[device.BusId]} / {device.Name}");
+        var channels = project.GetChannels();
         return
         [
             .. CreatePoints(project),
-            .. _run.Plans.Select(plan => new ConsoleGroupItemViewModel(plan, devices, _run.Runtime))
+            .. _run.Plans.Select(plan => new ConsoleGroupItemViewModel(
+                plan, devices, channels, _run.Runtime, FindSavedRecipe(plan.GroupId)))
         ];
     }
 

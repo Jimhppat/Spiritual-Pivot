@@ -107,9 +107,9 @@ public sealed class FlowTimeline
                 if (TryResolveSeconds(step, out var sec)) sum = AddDuration(sum, sec, state);
                 else state.UnsetWaitIds.Add(step.StepId);
             }
-            else if (FlowFunctions.Find(step.FunctionCode) is { IsPair: true } fn)
+            else if (TryTrackKey(step) is { } trackKey)
             {
-                state.UsedPairs.Add(fn.Code);
+                state.UsedPairs.Add(trackKey);
                 hasContent = true;
             }
         }
@@ -127,8 +127,7 @@ public sealed class FlowTimeline
     private sealed class ExpandState(ScanState scan, int maxSegments)
     {
         public Dictionary<string, List<TimelineSegment>> Segments { get; } =
-            FlowFunctions.All.Where(fn => fn.IsPair && scan.UsedPairs.Contains(fn.Code))
-                .ToDictionary(fn => fn.Code, _ => new List<TimelineSegment>(), StringComparer.Ordinal);
+            OrderedTrackDefs(scan.UsedPairs).ToDictionary(t => t.Key, _ => new List<TimelineSegment>(), StringComparer.Ordinal);
         public Dictionary<string, (double Start, Guid StepId)> Open { get; } = new(StringComparer.Ordinal);
         public List<TimelineWaitSegment> Waits { get; } = [];
         public int MaxSegments { get; } = maxSegments;
@@ -147,9 +146,8 @@ public sealed class FlowTimeline
         foreach (var (code, started) in state.Open)
             state.Segments[code].Add(new(started.Start, state.Cursor, started.StepId, EndStepId: null, IsClosed: false));
 
-        TimelineTrack[] tracks = [.. FlowFunctions.All
-            .Where(fn => fn.IsPair && state.Segments.ContainsKey(fn.Code))
-            .Select(fn => new TimelineTrack(fn.Code, fn.Category, fn.Name, state.Segments[fn.Code]))];
+        TimelineTrack[] tracks = [.. OrderedTrackDefs(scan.UsedPairs)
+            .Select(t => new TimelineTrack(t.Key, t.Category, t.Label, state.Segments[t.Key]))];
         return (state.IsTruncated, state.Cursor, tracks, state.Waits);
     }
 
@@ -183,12 +181,36 @@ public sealed class FlowTimeline
             state.Cursor = next;
             return;
         }
-        if (FlowFunctions.Find(step.FunctionCode) is not { IsPair: true } fn) return;
-        if (!step.IsEnd) state.Open.TryAdd(fn.Code, (state.Cursor, step.StepId));
-        else if (state.Open.Remove(fn.Code, out var started))
+        if (TryTrackKey(step) is not { } key) return;
+        if (!step.IsEnd) state.Open.TryAdd(key, (state.Cursor, step.StepId));
+        else if (state.Open.Remove(key, out var started))
         {
-            state.Segments[fn.Code].Add(new(started.Start, state.Cursor, started.StepId, step.StepId, IsClosed: true));
+            state.Segments[key].Add(new(started.Start, state.Cursor, started.StepId, step.StepId, IsClosed: true));
             state.Emitted++;
+        }
+    }
+
+    private static string? TryTrackKey(PlanStep step)
+    {
+        if (FlowFunctions.Find(step.FunctionCode) is not { IsPair: true }) return null;
+        if (FlowFunctions.IsPlc(step.FunctionCode) && PlcContactorTypes.Resolve(step.Contactor) is null) return null;
+        return FlowFunctions.PairKey(step.FunctionCode, step.Contactor);
+    }
+
+    private static IEnumerable<(string Key, string Category, string Label)> OrderedTrackDefs(HashSet<string> usedKeys)
+    {
+        foreach (var fn in FlowFunctions.All.Where(fn => fn.IsPair))
+        {
+            if (!FlowFunctions.IsPlc(fn.Code))
+            {
+                if (usedKeys.Contains(fn.Code)) yield return (fn.Code, fn.Category, fn.Name);
+                continue;
+            }
+            foreach (var ct in PlcContactorTypes.All)
+            {
+                var key = FlowFunctions.PairKey(fn.Code, ct.Code);
+                if (usedKeys.Contains(key)) yield return (key, $"PLC·{ct.Label}", ct.Label);
+            }
         }
     }
 

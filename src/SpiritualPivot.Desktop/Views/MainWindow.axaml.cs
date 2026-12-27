@@ -55,12 +55,13 @@ public partial class MainWindow : Window
         var sender = new PointSender(_connections, () => _auth?.CurrentUser?.Role);
         _parameters = new ParameterPageViewModel(_topology, _connections, sender);
         _points = new PointTablePageViewModel(_topology, _connections, sender);
+        var recipeStore = new BurnInRecipeStore();
         var flowStore = new TestFlowStore();
         var flowDir = FlowDirectoryOf(_settings.RecipeDirectory);
-        _recipes = new RecipePageViewModel(new BurnInRecipeStore(), flowStore, _settings.RecipeDirectory, flowDir);
+        _recipes = new RecipePageViewModel(recipeStore, flowStore, _settings.RecipeDirectory, flowDir);
         _flows = new FlowsPageViewModel(flowStore, flowDir, _recipes.RecipesReferencingFlow);
         _run = new RunModeSwitch(_topology, _connections);
-        _console = new ConsolePageViewModel(_run, _connections);
+        _console = new ConsolePageViewModel(_run, _connections, recipeStore, flowStore, _settings.RecipeDirectory, flowDir);
         _reset = new ResetViewModel(_run, _connections);
         _pages = new MainPages(
             _monitor, _partitions, _parameters, _channelMap,
@@ -306,6 +307,7 @@ public partial class MainWindow : Window
         var flowDir = FlowDirectoryOf(recipeDirectory);
         _flows.SetDirectory(flowDir);
         _recipes.SetDirectories(recipeDirectory, flowDir);
+        _console.SetRecipeDirectories(recipeDirectory, flowDir);
     }
 
     private async Task ReloadDriversAsync()

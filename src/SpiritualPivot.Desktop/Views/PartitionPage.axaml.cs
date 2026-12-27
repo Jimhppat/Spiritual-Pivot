@@ -83,6 +83,15 @@ public partial class PartitionPage : ContentPage
         }
     }
 
+    private void OnPointRoleChanged(object? sender, SelectionChangedEventArgs e)
+    {
+        if (sender is not ComboBox { DataContext: ZonePointRow row } comboBox) return;
+        var next = comboBox.SelectedIndex;
+        if (next < 0 || next == row.SelectedRoleIndex) return;
+        Run("无法修改接触器类型", vm => vm.Points?.SetContactorRole(row, next));
+        comboBox.SetCurrentValue(SelectingItemsControl.SelectedIndexProperty, row.SelectedRoleIndex);
+    }
+
     private void Run(string title, Action<NodeGroupSectionViewModel> action)
     {
         if (ViewModel is not { } vm) return;

@@ -38,7 +38,7 @@ internal static class StepFlowRowFactory
         return grid;
     }
 
-    public static Grid CreateHeader(IReadOnlyList<FlowFunction> lanes)
+    public static Grid CreateHeader(IReadOnlyList<FlowLane> lanes)
     {
         var grid = CreateGrid(lanes.Count);
         Place(grid, CreateTitle("流程"), 0);
@@ -97,13 +97,19 @@ internal static class StepFlowRowFactory
             Padding = new(6, 1), VerticalAlignment = VerticalAlignment.Center,
             Child = new TextBlock { Text = row.Number, FontFamily = BrutalTheme.MonoFont, FontWeight = FontWeight.Bold, FontSize = 12 }
         };
-        var grid = new Grid { ColumnDefinitions = new(step.IsTiming ? "Auto,Auto,Auto,Auto,*" : "Auto,Auto,Auto,*"), ColumnSpacing = 8 };
+        var hasInline = step.IsTiming || step.IsPlc;
+        var grid = new Grid { ColumnDefinitions = new(hasInline ? "Auto,Auto,Auto,Auto,*" : "Auto,Auto,Auto,*"), ColumnSpacing = 8 };
         Place(grid, CreateHandle(), 0);
         Place(grid, number, 1);
         Place(grid, CreateTag(step), 2);
         if (step.IsTiming)
         {
             Place(grid, CreateDelayEditor(step), 3);
+            Place(grid, CreateProblemText(), 4);
+        }
+        else if (step.IsPlc)
+        {
+            Place(grid, CreateContactorPicker(step), 3);
             Place(grid, CreateProblemText(), 4);
         }
         else Place(grid, CreateProblemText(), 3);
@@ -131,6 +137,16 @@ internal static class StepFlowRowFactory
         AutomationProperties.SetName(unit, "延时单位");
 
         return new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center, Children = { box, unit } };
+    }
+
+    private static ComboBox CreateContactorPicker(StepEdit step)
+    {
+        var picker = new ComboBox { DataContext = step, Classes = { "paramChoice" }, Width = 128, VerticalAlignment = VerticalAlignment.Center };
+        picker.Bind(ItemsControl.ItemsSourceProperty, new Binding(nameof(StepEdit.ContactorLabels)));
+        picker.Bind(Avalonia.Controls.Primitives.SelectingItemsControl.SelectedIndexProperty,
+            new Binding(nameof(StepEdit.ContactorIndex)) { Mode = BindingMode.TwoWay });
+        AutomationProperties.SetName(picker, "接触器类型");
+        return picker;
     }
 
     private static Border CreateLoopCard(LoopEdit loop)

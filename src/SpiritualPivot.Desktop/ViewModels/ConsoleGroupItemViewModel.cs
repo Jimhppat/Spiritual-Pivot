@@ -3,27 +3,50 @@ using SpiritualPivot.Application.Devices;
 using SpiritualPivot.Desktop.Logging;
 using SpiritualPivot.Kernel.BlackBox;
 using SpiritualPivot.Kernel.Channels;
+using SpiritualPivot.Kernel.Recipes;
+using SpiritualPivot.Kernel.Steps;
 
 namespace SpiritualPivot.Desktop.ViewModels;
 
-/// <summary>控制台中的一个控制组。</summary>
+/// <summary>控制台下拉框中的测试配方选项。</summary>
+public sealed record ConsoleRecipeOption(string? FilePath, string DisplayName, BurnInRecipe? Recipe, TestFlow? Flow)
+{
+    public static readonly ConsoleRecipeOption None = new(null, "未选择配方", null, null);
+}
+
+/// <summary>控制台中的一个控制组，支持绑定测试配方并预览本组接触器。</summary>
 public sealed class ConsoleGroupItemViewModel : ConsoleItemViewModel
 {
     private readonly ControlPlan _plan;
+    private readonly IReadOnlyDictionary<Guid, string> _devices;
+    private readonly IReadOnlyList<ChannelTwin> _projectChannels;
     private readonly ChannelRuntime? _runtime;
+    private string _preview = "";
+    private string _blockingError = "";
 
-    internal ConsoleGroupItemViewModel(ControlPlan plan, IReadOnlyDictionary<Guid, string> devices, ChannelRuntime? runtime)
+    internal ConsoleGroupItemViewModel(
+        ControlPlan plan,
+        IReadOnlyDictionary<Guid, string> devices,
+        IReadOnlyList<ChannelTwin> projectChannels,
+        ChannelRuntime? runtime,
+        ConsoleRecipeOption selectedRecipe)
         : base(plan.GroupId, plan.Path, plan.Conflict is not null ? "范围冲突" : runtime is null ? "仅预览" : "无通道")
     {
         _plan = plan;
+        _devices = devices;
+        _projectChannels = projectChannels;
         _runtime = runtime;
-        Preview = Describe(plan, devices);
+        SelectedRecipe = ConsoleRecipeOption.None;
+        ApplyRecipe(selectedRecipe);
         Refresh();
     }
 
     public Guid GroupId => _plan.GroupId;
     public override bool HasNodes => true;
-    public override string Preview { get; }
+    public override string Preview => _preview;
+    public override string BlockingError => _blockingError;
+    public ConsoleRecipeOption SelectedRecipe { get; private set; }
+    public GroupRecipePlan? RecipePlan { get; private set; }
 
     /// <summary>覆盖的节点数，含各级子节点。</summary>
     public override int NodeCount => _plan.NodeCount;
@@ -31,21 +54,82 @@ public sealed class ConsoleGroupItemViewModel : ConsoleItemViewModel
     /// <summary>覆盖节点的条码数量之和。</summary>
     public override int BarcodeTotal => _plan.BarcodeTotal;
 
+    internal void SelectRecipe(ConsoleRecipeOption? option)
+    {
+        ApplyRecipe(option);
+        Notify(nameof(SelectedRecipe), nameof(RecipePlan), nameof(Preview), nameof(BlockingError), nameof(HasBlockingError));
+        Refresh();
+    }
+
+    private void ApplyRecipe(ConsoleRecipeOption? option)
+    {
+        var normalized = option ?? ConsoleRecipeOption.None;
+        SelectedRecipe = normalized;
+        RecipePlan = normalized.Recipe is { } recipe
+            ? GroupRecipePlanner.Resolve(_plan, recipe, normalized.Flow, _projectChannels)
+            : null;
+        _preview = RecipePlan is { } rp ? DescribeRecipe(_plan, rp, _devices) : Describe(_plan, _devices);
+        _blockingError = RecipePlan is { IsReady: false } invalid
+            ? string.Join(Environment.NewLine, invalid.Issues)
+            : "";
+    }
+
     private static string Describe(ControlPlan plan, IReadOnlyDictionary<Guid, string> devices)
     {
         if (plan.Conflict is not null) return plan.Conflict;
         var summary = $"仿真通道 {plan.Channels.Count}　PLC 命令预览 {plan.Commands.Count}";
         if (plan.Commands.Count == 0) return summary + "　未配置组控信号";
-        string Address(PlcPoint point) => $"{devices[point.DeviceId]} / {point.Address}";
         return string.Join(Environment.NewLine, plan.Commands.Select(command =>
-            $"{command.Scope} → {Address(command.Point)}　启动 {command.Start.Value}　停止 {command.Stop.Value}　" +
-            (command.Feedback is { } point ? $"反馈 {Address(point)}" : "未绑定运行反馈")).Prepend(summary));
+            FormatCommand(command, devices, "启动", "停止")).Prepend(summary));
+    }
+
+    private static string DescribeRecipe(ControlPlan plan, GroupRecipePlan rp, IReadOnlyDictionary<Guid, string> devices)
+    {
+        var flowText = rp.Flow is { } flow ? flow.Name : "流程缺失";
+        var durationText = rp.IsDurationOverflow ? "时长溢出"
+            : rp.TotalDurationSeconds > 0 ? StepParameters.FormatDuration(rp.TotalDurationSeconds) : "未设时长";
+        var lines = new List<string> { $"配方：{rp.Recipe.Name}　流程：{flowText}　时长：{durationText}　{(rp.IsReady ? "就绪" : "未就绪")}" };
+
+        if (rp.UsesPlc && rp.ContactorBindings.Count > 0)
+        {
+            foreach (var binding in rp.ContactorBindings)
+            {
+                lines.Add($"[{binding.Label}]（{binding.Commands.Count} 路）：");
+                lines.AddRange(binding.Commands.Select(command => FormatCommand(command, devices, "吸合", "断开")));
+            }
+        }
+        else if (!rp.UsesPlc)
+        {
+            lines.Add($"本流程不含 PLC 吸合/断开动作　仿真通道 {plan.Channels.Count}　基线 PLC 命令 {plan.Commands.Count}");
+        }
+        else
+        {
+            lines.Add($"仿真通道 {plan.Channels.Count}　本组 PLC 接触器 0 路");
+        }
+        return string.Join(Environment.NewLine, lines);
+    }
+
+    private static string FormatCommand(
+        ControlCommand command, IReadOnlyDictionary<Guid, string> devices, string onLabel, string offLabel)
+    {
+        string Address(PlcPoint point) => $"{devices[point.DeviceId]} / {point.Address}";
+        var feedback = command.Feedback is { } point ? $"反馈 {Address(point)}" : "未绑定运行反馈";
+        return $"{command.Scope} → {Address(command.Point)}　{onLabel} {command.Start.Value}　{offLabel} {command.Stop.Value}　{feedback}";
     }
 
     /// <summary>按通道的目标与回读更新状态，按钮按下不算运行。</summary>
     internal override void Refresh()
     {
-        if (_runtime is not { } runtime || _plan.Channels.Count == 0) return;
+        var recipeBlocked = RecipePlan is { IsReady: false };
+        if (_runtime is not { } runtime || _plan.Channels.Count == 0)
+        {
+            var idleLabel = _plan.Conflict is not null ? "范围冲突"
+                : recipeBlocked ? "配方未就绪"
+                : _runtime is null ? "仅预览" : "无通道";
+            Show(idleLabel, canStart: false, canStop: false);
+            return;
+        }
+
         var channels = _plan.Channels
             .Select(id => (Phase: runtime.GetPhase(id), TargetOn: runtime[id].Target is { OutputOn: true })).ToHashSet();
         var phases = channels.Select(channel => channel.Phase).ToHashSet();
@@ -61,11 +145,16 @@ public sealed class ConsoleGroupItemViewModel : ConsoleItemViewModel
             phases.Count > 1 ? "部分运行" :
             phases.Contains(ChannelPhase.Running) ? "运行中" : "已停止";
         // 只要不能确认全部输出已关闭，就允许停止。
-        Show(_plan.Conflict is null ? $"仿真 · {status}" : "范围冲突",
-            !started && _plan.Conflict is null, !phases.SetEquals([ChannelPhase.Idle]));
+        var label = _plan.Conflict is not null ? "范围冲突"
+            : recipeBlocked && !started ? "配方未就绪"
+            : $"仿真 · {status}";
+        Show(label, !started && _plan.Conflict is null && !recipeBlocked, !phases.SetEquals([ChannelPhase.Idle]));
     }
 
-    internal override Task<string?> StartAsync() => Request(outputOn: true);
+    internal override Task<string?> StartAsync() =>
+        RecipePlan is { IsReady: false } invalid
+            ? Task.FromResult<string?>(invalid.BlockingReason)
+            : Request(outputOn: true);
 
     internal override Task<string?> StopAsync() => Request(outputOn: false);
 

@@ -158,4 +158,38 @@ public sealed class PointBindingTests
         Assert.False(TopologyProject.TryOpen(old.DatabaseFilePath, out _, out var error));
         Assert.Contains("信号", error);
     }
+
+    [Fact]
+    public void TypedContactorRoles_RequireStartStop_AllowPhysicalAndControl_AndRoundTripInSqlite()
+    {
+        using var spec = new OfflineControlProject(power: false);
+        var editor = new TopologyEditor(spec.Project);
+        var groupOwner = new PointOwner(PointOwnerKind.Control, spec.Group);
+        var zone = editor.CreateGroup(NodeGroupKind.TemperatureZone);
+        var zoneOwner = new PointOwner(PointOwnerKind.TemperatureZone, zone.Id);
+
+        var main = spec.Switch(200).Bind(groupOwner, PointRole.GroupRun);
+        var loadOut = spec.Switch(202).Bind(groupOwner, PointRole.LoadOutputContactor);
+        var inputSw = spec.Switch(204).Bind(new(PointOwnerKind.Physical, spec.Layers[0]), PointRole.InputSwitchContactor);
+        var aux = spec.Switch(206).Bind(groupOwner, PointRole.AuxiliaryContactor);
+        editor.AddPoint(main);
+        editor.AddPoint(loadOut);
+        editor.AddPoint(inputSw);
+        editor.AddPoint(aux);
+
+        // 非启停功能、绑到温区、同控制组同接触器类型重复绑定均拒绝。
+        var nonStartStop = new PlcPoint(spec.Plc, "VW", 210, "普通", PointType.Int16, true, "", Step: 2)
+            .Bind(groupOwner, PointRole.LoadOutputContactor);
+        Assert.Throws<InvalidOperationException>(() => editor.AddPoint(nonStartStop));
+        Assert.Throws<InvalidOperationException>(() => editor.AddPoint(spec.Switch(212).Bind(zoneOwner, PointRole.LoadOutputContactor)));
+        Assert.Throws<InvalidOperationException>(() => editor.AddPoint(spec.Switch(214).Bind(groupOwner, PointRole.LoadOutputContactor)));
+
+        editor.Save();
+        var reopened = spec.Reopen().GetPoints();
+        Assert.Equal(
+            [PointRole.GroupRun, PointRole.LoadOutputContactor, PointRole.InputSwitchContactor, PointRole.AuxiliaryContactor],
+            reopened.Select(p => p.Role));
+        Assert.Equal(PointRole.LoadOutputContactor, PointBindings.RoleForContactor(PointOwnerKind.Control, "load_output"));
+        Assert.Equal("load_output", PointBindings.ContactorCodeOf(PointRole.LoadOutputContactor));
+    }
 }

@@ -17,7 +17,7 @@
 | **流程功能目录（声明式编排）** | `SpiritualPivot.Kernel.Steps.FlowFunctions`（`FlowFunctions.cs`） | 流程编辑器积木分类、成对开闭与循环校验、`.flow` 持久化、配方只读预览、运行时间轴轨道投影 | 设备型号、Modbus/串口报文、PLC 点位地址、真实硬件下发 |
 | **硬件动作功能库（执行层动作）** | `SpiritualPivot.Functions`（`PointSwitch`、`LatchingSwitch`、`KeepAliveSwitch`、`PulseSwitch`、`StartStop`、`Reset`、`ZoneTemperature`） | 通过 `IPointAccess` 按项目[点位表](connectivity.md)读写并核对真实 PLC / 设备点位动作 | 流程编排 UI、`.flow` / `.burnin` 文件格式、时间轴渲染 |
 
-> **关键结论**：在当前“流程编排 + 配方时序预览”阶段，新增无参成对开关功能（如 `PLC` 的 `吸合 / 断开`）**基本只需维护流程功能目录 + 时间轴配色 + 测试文档**；但当后续接入真实测试执行层时，需要由运行调度器将 `FlowFunctions.Plc` 映射到项目点位表对应的 `PointSwitch`（如 `LatchingSwitch` 或 `StartStop`）实例并经 `IPointAccess` 下发。
+> **关键结论**：在当前“流程编排 + 配方时序预览”阶段，新增无参成对开关功能（如 `PLC` 的 `吸合 / 断开`，支持按 `PlcContactorTypes` 区分接触器类型）**基本只需维护流程功能目录 + 时间轴配色 + 测试文档**；在控制组配置侧可通过 `PointRole` 区分不同接触器类型并由 `GroupRecipePlanner` 按类型解析，当后续接入真实测试执行层时，再由运行调度器把解析出的接触器命令交给 `PointSwitch`（如 `LatchingSwitch` 或 `StartStop`）经 `IPointAccess` 下发。
 
 ---
 
@@ -26,9 +26,9 @@
 只要按约定把新功能注册到 [FlowFunctions.cs](../../src/SpiritualPivot.Kernel/Steps/FlowFunctions.cs) 的 `All` 列表中，以下能力会**零代码自动生效**：
 
 1. **流程编辑器右侧积木栏**：`FlowEditorViewModel` 自动按 `Category` 分组渲染，并按 `IsPair` 决定渲染成对双钮或单步按钮。
-2. **成对开闭与嵌套循环校验**：`StepPlanAnalysis` 自动检查“未开不能关、已开不可重开、结尾必须闭合、`repeat > 1` 循环前后状态一致、禁止在非延时步骤上挂载 `StepDelay`”。
-3. **画布配对竖线与补全配对**：`StepLaneView` 与 `FlowEditorViewModel.FillPairs()` 自动为新增成对功能生成轨道列并支持一键补全闭合步骤。
-4. **`.flow` v1 持久化**：`StepPlanFormat` / `TestFlowFormat` 按通用 `function` 功能码 + 可选 `end: true` 读写，**无需升级 `.flow` 版本号**。
+2. **成对开闭与嵌套循环校验**：`StepPlanAnalysis` 按 `FlowFunctions.PairKey` 自动检查“未开不能关、已开不可重开、结尾必须闭合、`repeat > 1` 循环前后状态一致、禁止在非延时步骤上挂载 `StepDelay`”（`plc` 按接触器类型独立配对，不同类型可并行吸合）。
+3. **画布配对竖线与补全配对**：`StepLaneView`（按 `FlowLane`）与 `FlowEditorViewModel.FillPairs()` 自动为新增成对功能（及不同 PLC 接触器类型）生成轨道列并支持一键补全闭合步骤。
+4. **`.flow` v1 持久化**：`StepPlanFormat` / `TestFlowFormat` 按通用 `function` 功能码 + 可选 `end: true` + `plc` 可选 `contactor` 字段（默认 `main_power` 省略）读写，**无需升级 `.flow` 版本号**。
 5. **配方只读预览与详情动作**：`FlowPreviewBuilder`（参数页预览）和 `TimelineDetailBuilder`（独立时间轴详情窗体 `FlowActions`）自动显示对应中文名称。
 6. **多轨时间轴自动建轨**：只要流程用到新的成对功能，`FlowTimeline` 与 `RecipeTimeline.ExtractRails` 会自动生成对应轨道。
 7. **无参功能自动免建参数卡片**：`StepPlan.ParameterSteps()` 依赖 `StepParameters.Of(...)`，未定义参数的功能不会在配方参数页出现空卡片，且误写参数会被 `StepParameters.Validate` / `RecipeParameterAnalysis` 严格拦截。
@@ -39,8 +39,8 @@
 
 ### 类型 A：无参数成对开关功能（例：`PLC` 的 `吸合 / 断开`）
 
-1. **`src/SpiritualPivot.Kernel/Steps/FlowFunctions.cs`**：定义 `FlowFunction`（稳定小写英文 `Code`、分类 `Category`、开启名 `Name`、闭合名 `PairName`），插入 `All`（硬件设备类排在 `Wait` / `Hold` 等 `流程控制` 之前）。
-2. **`src/SpiritualPivot.Desktop/Controls/FlowTimelineView.cs`**：在 `TrackFill(string functionCode)` 为新功能码分配来自 `BrutalTheme` 的高对比度画刷（禁止回退成纯黑底 `BrutalTheme.Ink`，禁止借用总线连接状态色或斜纹警示画刷）。
+1. **`src/SpiritualPivot.Kernel/Steps/FlowFunctions.cs`**：定义 `FlowFunction`（稳定小写英文 `Code`、分类 `Category`、开启名 `Name`、闭合名 `PairName`），插入 `All`（硬件设备类排在 `Wait` / `Hold` 等 `流程控制` 之前）。若需扩充 PLC 接触器类型，在 `PlcContactorTypes` 追加类型并同步 `Application/Devices/PointBindings.cs` 的 `PointRole` 映射与 `ControlPlanner` 解析。
+2. **`src/SpiritualPivot.Desktop/Controls/FlowTimelineView.cs`**：在 `TrackFill(string functionCode)` 为新功能码（或带 `:` 前缀的分类轨道键如 `plc:*`）分配来自 `BrutalTheme` 的高对比度画刷（禁止回退成纯黑底 `BrutalTheme.Ink`，禁止借用总线连接状态色或斜纹警示画刷）。
 3. **测试**：补充 `FlowFunctionsTests`、`StepPlanTests`、`StepEditorTests`、`StepPlanFormatTests`、`FlowTimelineTests`、`RecipeTimelineTests`、`TimelineDetailTests`。
 4. **文档**：同步更新 `docs/modules/steps.md`、`docs/modules/recipes.md`、`docs/architecture/overview.md`。
 

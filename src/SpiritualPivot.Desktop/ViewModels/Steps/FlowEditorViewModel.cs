@@ -35,7 +35,7 @@ public sealed class FlowEditorViewModel : EditNode
     public bool IsDirty { get; private set; }
     public IReadOnlyList<StepRow> Rows { get; private set; } = [];
     public bool HasRows => Rows.Count > 0;
-    public IReadOnlyList<FlowFunction> Lanes { get; private set; } = [];
+    public IReadOnlyList<FlowLane> Lanes { get; private set; } = [];
     public string Message { get; private set; } = "";
     public IReadOnlyList<ItemEdit> Marked { get; private set; } = [];
     public bool HasMarked => Marked.Count > 0;
@@ -93,7 +93,16 @@ public sealed class FlowEditorViewModel : EditNode
         if (slot.Index < 0 || slot.Index > slot.Container.Items.Count) return;
         if (FlowFunctions.IsHold(function.Code) && !CanInsertAt(function, isEnd, slot)) return;
         var delay = FlowFunctions.IsTiming(function.Code) && !isEnd ? StepDelay.Default : null;
-        var step = new StepEdit(Plan, Guid.CreateVersion7(), function.Code, isEnd, delay);
+        string? contactor = null;
+        if (FlowFunctions.IsPlc(function.Code))
+        {
+            var running = FlowPlanOps.RunningAt(slot, _moments, _analysis.Remaining);
+            contactor = (isEnd
+                ? PlcContactorTypes.All.FirstOrDefault(ct => running.Contains(FlowFunctions.PairKey(FlowFunctions.Plc.Code, ct.Code)))
+                : PlcContactorTypes.All.FirstOrDefault(ct => !running.Contains(FlowFunctions.PairKey(FlowFunctions.Plc.Code, ct.Code)))
+                ?? PlcContactorTypes.Default)?.Code ?? PlcContactorTypes.Default.Code;
+        }
+        var step = new StepEdit(Plan, Guid.CreateVersion7(), function.Code, isEnd, delay, contactor);
         Apply([step], () => PlanEdit.Insert(slot.Container, slot.Index, step));
     }
 
@@ -151,7 +160,7 @@ public sealed class FlowEditorViewModel : EditNode
     {
         if (!CanFillPairs) return;
         var steps = _analysis.Unfinished.Reverse().Select(item => (StepEdit)_items[item]).ToArray();
-        StepEdit[] ends = [.. steps.Select(step => new StepEdit(Plan, Guid.CreateVersion7(), step.FunctionCode, isEnd: true))];
+        StepEdit[] ends = [.. steps.Select(step => new StepEdit(Plan, Guid.CreateVersion7(), step.FunctionCode, isEnd: true, contactor: step.ContactorCode))];
         Apply([ends[^1]], () => { foreach (var (step, end) in steps.Zip(ends)) PlanEdit.Insert(step.Parent, step.Parent.Items.Count, end); });
     }
 
@@ -187,7 +196,7 @@ public sealed class FlowEditorViewModel : EditNode
 
     private void RebuildRows()
     {
-        Lanes = [.. Plan.AllSteps().Select(step => step.Function).OfType<FlowFunction>().Where(function => function.IsPair).Distinct()];
+        Lanes = [.. Plan.AllSteps().Where(step => step.IsPair).Select(step => new FlowLane(step.PairKey, step.LaneLabel)).Distinct()];
         Rows = StepRow.Create(Plan, Lanes.Count);
         Notify(nameof(Lanes), nameof(Rows), nameof(HasRows));
         Analyse();
@@ -208,7 +217,7 @@ public sealed class FlowEditorViewModel : EditNode
     {
         var partner = Marked is [StepEdit only] && _moments.TryGetValue(only, out var moment) &&
             _analysis.Partners.TryGetValue((PlanStep)moment.Item, out var other) ? _items[other] : null;
-        var linked = partner is null ? null : ((StepEdit)Marked[0]).Function;
+        var linkedKey = partner is null ? null : ((StepEdit)Marked[0]).PairKey;
         var rows = Rows.Where(row => _moments.ContainsKey(row.Item)).ToArray();
         var ends = rows.Index().Where(item => partner is not null && (item.Item.Item == partner || item.Item.Item == Marked[0]))
             .Select(item => item.Index).ToArray();
@@ -216,7 +225,7 @@ public sealed class FlowEditorViewModel : EditNode
         {
             var isBetween = ends is [var from, var to] && index >= from && index <= to;
             for (var lane = 0; lane < Lanes.Count; lane++)
-                row.Cells[lane].Set(LaneCell.ShapeOf(_moments[row.Item], Lanes[lane].Code), isBetween && Lanes[lane] == linked);
+                row.Cells[lane].Set(LaneCell.ShapeOf(_moments[row.Item], Lanes[lane].Key), isBetween && Lanes[lane].Key == linkedKey);
         }
 
         foreach (var row in Rows) row.SetSelection(Marked.Contains(row.Item), row.Item == partner);

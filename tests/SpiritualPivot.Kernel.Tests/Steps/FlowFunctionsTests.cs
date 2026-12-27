@@ -66,14 +66,47 @@ public sealed class FlowFunctionsTests
         Assert.True(FlowFunctions.CanInsert(FlowFunctions.Wait, false, empty));
         Assert.False(FlowFunctions.CanInsert(FlowFunctions.Wait, true, empty));
 
-        var powered = new HashSet<string>(["power", "plc"], StringComparer.Ordinal);
+        var powered = new HashSet<string>(["power", "plc:main_power"], StringComparer.Ordinal);
         Assert.False(FlowFunctions.CanInsert(FlowFunctions.Power, false, powered));
         Assert.True(FlowFunctions.CanInsert(FlowFunctions.Power, true, powered));
-        Assert.False(FlowFunctions.CanInsert(FlowFunctions.Plc, false, powered));
+        Assert.True(FlowFunctions.CanInsert(FlowFunctions.Plc, false, powered));
         Assert.True(FlowFunctions.CanInsert(FlowFunctions.Plc, true, powered));
         Assert.True(FlowFunctions.CanInsert(FlowFunctions.Load, false, powered));
         Assert.False(FlowFunctions.CanInsert(FlowFunctions.Load, true, powered));
         Assert.True(FlowFunctions.CanInsert(FlowFunctions.Wait, false, powered));
         Assert.False(FlowFunctions.CanInsert(FlowFunctions.Wait, true, powered));
+
+        var allPlcOpen = new HashSet<string>(
+            PlcContactorTypes.All.Select(t => FlowFunctions.PairKey("plc", t.Code)),
+            StringComparer.Ordinal);
+        Assert.False(FlowFunctions.CanInsert(FlowFunctions.Plc, false, allPlcOpen));
+        Assert.True(FlowFunctions.CanInsert(FlowFunctions.Plc, true, allPlcOpen));
+    }
+
+    [Fact]
+    public void PlcContactorCatalog_ProvidesStableCodesPairKeysAndStepDescriptions()
+    {
+        Assert.Equal(
+            [
+                ("main_power", "主电源接触器"),
+                ("load_output", "负载输出接触器"),
+                ("input_switch", "输入切换接触器"),
+                ("auxiliary", "辅助接触器")
+            ],
+            PlcContactorTypes.All.Select(item => (item.Code, item.Label)));
+        Assert.Same(PlcContactorTypes.MainPower, PlcContactorTypes.Default);
+        Assert.Same(PlcContactorTypes.MainPower, PlcContactorTypes.Resolve(null));
+        Assert.Same(PlcContactorTypes.LoadOutput, PlcContactorTypes.Find("load_output"));
+        Assert.Null(PlcContactorTypes.Find("unknown"));
+
+        Assert.Equal("plc:main_power", FlowFunctions.PairKey("plc", null));
+        Assert.Equal("plc:load_output", FlowFunctions.PairKey("plc", "load_output"));
+        Assert.Equal("power", FlowFunctions.PairKey("power", null));
+        Assert.True(FlowFunctions.TryParsePairKey("plc:load_output", out var plcFn, out var ct));
+        Assert.Same(FlowFunctions.Plc, plcFn);
+        Assert.Same(PlcContactorTypes.LoadOutput, ct);
+        Assert.Equal("吸合 · 主电源接触器", FlowFunctions.DescribeStep("plc", false, null));
+        Assert.Equal("断开 · 负载输出接触器", FlowFunctions.DescribeStep("plc", true, "load_output"));
+        Assert.Equal("上电", FlowFunctions.DescribeStep("power", false));
     }
 }

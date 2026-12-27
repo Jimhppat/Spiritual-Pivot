@@ -32,15 +32,19 @@ public sealed class StepEdit : ItemEdit
 {
     private static readonly IReadOnlyList<string> DefaultUnitLabels =
         [.. StepParameters.DelayUnitChoices.Select(choice => choice.Label)];
+    private static readonly IReadOnlyList<string> DefaultContactorLabels =
+        [.. PlcContactorTypes.All.Select(ct => ct.Label)];
 
     private readonly PlanEdit _plan;
     private string? _delayText;
     private int _delayUnitIndex;
+    private string? _contactorCode;
 
-    internal StepEdit(PlanEdit plan, Guid stepId, string functionCode, bool isEnd, StepDelay? delay = null)
+    internal StepEdit(PlanEdit plan, Guid stepId, string functionCode, bool isEnd, StepDelay? delay = null, string? contactor = null)
     {
         (_plan, StepId, FunctionCode, IsEnd) = (plan, stepId, functionCode, isEnd);
         Function = FlowFunctions.Find(functionCode);
+        _contactorCode = FlowFunctions.IsPlc(functionCode) ? contactor ?? PlcContactorTypes.Default.Code : contactor;
         if (delay is null) return;
         var idx = StepParameters.DelayUnitChoices.Index()
             .FirstOrDefault(item => item.Item.Code == delay.Unit, (-1, null!)).Index;
@@ -71,12 +75,38 @@ public sealed class StepEdit : ItemEdit
     public bool IsEnd { get; }
     public FlowFunction? Function { get; }
     public bool IsPair => Function?.IsPair == true;
+    public bool IsPlc => FlowFunctions.IsPlc(FunctionCode);
     public bool IsTiming => FlowFunctions.IsTiming(FunctionCode) && !IsEnd;
     public bool IsHold => FlowFunctions.IsHold(FunctionCode) && !IsEnd;
     public bool IsUnknown => Function is null;
     public string DisplayName => Function?.TextOf(IsEnd) ?? FunctionCode;
     public IReadOnlyList<string> DelayUnitLabels => DefaultUnitLabels;
     public string DelayUnitCode => StepParameters.DelayUnitChoices[_delayUnitIndex].Code;
+    public IReadOnlyList<string> ContactorLabels => DefaultContactorLabels;
+    public string? ContactorCode => _contactorCode;
+    public string PairKey => FlowFunctions.PairKey(FunctionCode, ContactorCode);
+    public string LaneLabel => IsPlc ? PlcContactorTypes.Resolve(ContactorCode)?.Label ?? FunctionCode : Function?.Name ?? FunctionCode;
+
+    /// <summary>切换内容时下拉框会短暂写入 -1，忽略。</summary>
+    public int ContactorIndex
+    {
+        get
+        {
+            if (!IsPlc) return 0;
+            for (var i = 0; i < PlcContactorTypes.All.Count; i++)
+                if (PlcContactorTypes.All[i].Code == _contactorCode) return i;
+            return 0;
+        }
+        set
+        {
+            if (!IsPlc || value < 0 || value >= PlcContactorTypes.All.Count) return;
+            var next = PlcContactorTypes.All[value].Code;
+            if (_contactorCode == next) return;
+            _contactorCode = next;
+            Notify(nameof(ContactorIndex), nameof(ContactorCode), nameof(PairKey), nameof(LaneLabel));
+            _plan.OnStructureChanged();
+        }
+    }
 
     public string? DelayText
     {
@@ -117,9 +147,12 @@ public sealed class StepEdit : ItemEdit
         return new(value, DelayUnitCode);
     }
 
+    internal string? BuildContactor() =>
+        IsPlc && _contactorCode == PlcContactorTypes.Default.Code ? null : _contactorCode;
+
     internal override ItemEdit Clone()
     {
-        var copy = new StepEdit(_plan, Guid.CreateVersion7(), FunctionCode, IsEnd)
+        var copy = new StepEdit(_plan, Guid.CreateVersion7(), FunctionCode, IsEnd, contactor: _contactorCode)
         {
             _delayText = _delayText,
             _delayUnitIndex = _delayUnitIndex
@@ -177,6 +210,11 @@ public sealed class PlanEdit : IItemContainer
         if (!_isQuiet) Edited?.Invoke();
     }
 
+    internal void OnStructureChanged()
+    {
+        if (!_isQuiet) StructureChanged?.Invoke();
+    }
+
     /// <summary>一次做完多项修改，最后只通知一次。</summary>
     internal void Change(Action action)
     {
@@ -209,7 +247,7 @@ public sealed class PlanEdit : IItemContainer
 
         ItemEdit[] ReadItems(IReadOnlyList<PlanItem> items) => [.. items.Select(ItemEdit (item) =>
         {
-            if (item is PlanStep step) return new StepEdit(edit, step.StepId, step.FunctionCode, step.IsEnd, step.Delay);
+            if (item is PlanStep step) return new StepEdit(edit, step.StepId, step.FunctionCode, step.IsEnd, step.Delay, step.Contactor);
             var loop = new LoopEdit(edit, ((PlanLoop)item).Count.ToString(CultureInfo.InvariantCulture));
             Insert(loop, 0, ReadItems(((PlanLoop)item).Items));
             return loop;
@@ -226,7 +264,8 @@ public sealed class PlanEdit : IItemContainer
         {
             PlanItem result = item is LoopEdit loop
                 ? new PlanLoop(loop.Count, BuildItems(loop))
-                : new PlanStep(((StepEdit)item).StepId, ((StepEdit)item).FunctionCode, ((StepEdit)item).IsEnd, ((StepEdit)item).BuildDelay());
+                : new PlanStep(((StepEdit)item).StepId, ((StepEdit)item).FunctionCode, ((StepEdit)item).IsEnd,
+                    ((StepEdit)item).BuildDelay(), ((StepEdit)item).BuildContactor());
             sources.Add(result, item);
             return result;
         })];

@@ -7,7 +7,7 @@ namespace SpiritualPivot.Desktop.Controls;
 /// <summary>运行时间轴几何布局、刻度格式化与点击命中测试。</summary>
 internal static class TimelineLayout
 {
-    public const double LabelWidth = 84;
+    public const double LabelWidth = 104;
     public const double RulerHeight = 24;
     public const double GroupRowHeight = 26;
     public const double StageRowHeight = 28;

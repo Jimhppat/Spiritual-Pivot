@@ -273,6 +273,6 @@ public sealed class FlowTimelineView : Control
     private static IBrush TrackFill(string functionCode) =>
         functionCode == FlowFunctions.Power.Code ? BrutalTheme.Acid
         : functionCode == FlowFunctions.Load.Code ? BrutalTheme.Signal
-        : functionCode == FlowFunctions.Plc.Code ? BrutalTheme.Separator
+        : functionCode == FlowFunctions.Plc.Code || functionCode.StartsWith($"{FlowFunctions.Plc.Code}:", StringComparison.Ordinal) ? BrutalTheme.Separator
         : BrutalTheme.Bone;
 }

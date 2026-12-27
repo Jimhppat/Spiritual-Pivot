@@ -10,6 +10,7 @@ internal static class StepPlanFormat
     private const string IdField = "id";
     private const string FunctionField = "function";
     private const string EndField = "end";
+    private const string ContactorField = "contactor";
     private const string DurationField = "duration";
     private const string UnitField = "unit";
     private const string RepeatField = "repeat";
@@ -51,6 +52,15 @@ internal static class StepPlanFormat
         writer.WriteString(IdField, step.StepId.ToString("D"));
         writer.WriteString(FunctionField, step.FunctionCode);
         if (step.IsEnd) writer.WriteBoolean(EndField, true);
+        if (step.Contactor is { } contactor)
+        {
+            if (!FlowFunctions.IsPlc(step.FunctionCode))
+                throw new InvalidDataException($"步骤“{step.FunctionCode}”不能保存接触器类型。");
+            if (PlcContactorTypes.Find(contactor) is null)
+                throw new InvalidDataException($"步骤不支持的接触器类型“{contactor}”。");
+            if (contactor != PlcContactorTypes.Default.Code)
+                writer.WriteString(ContactorField, contactor);
+        }
         if (step.Delay is not { } delay) return;
         if (!FlowFunctions.IsTiming(step.FunctionCode))
             throw new InvalidDataException($"步骤“{step.FunctionCode}”不能保存延时时长。");
@@ -72,12 +82,21 @@ internal static class StepPlanFormat
 
     private static PlanStep ReadStep(JsonElement element)
     {
-        var step = new JsonFields(element, "步骤", IdField, FunctionField, EndField, DurationField, UnitField);
+        var step = new JsonFields(element, "步骤", IdField, FunctionField, EndField, ContactorField, DurationField, UnitField);
         var id = step.Id(IdField);
         var code = step.Text(FunctionField);
         if (string.IsNullOrWhiteSpace(code) || code.Any(char.IsControl))
             throw new InvalidDataException("步骤字段“function”不能为空或包含控制字符。");
         var isEnd = step.Has(EndField) && step.Flag(EndField);
+        string? contactor = null;
+        if (step.Has(ContactorField))
+        {
+            if (!FlowFunctions.IsPlc(code))
+                throw new InvalidDataException($"步骤“{code}”不支持接触器类型字段。");
+            contactor = step.Text(ContactorField);
+            if (PlcContactorTypes.Find(contactor) is null)
+                throw new InvalidDataException($"步骤不支持的接触器类型“{contactor}”。");
+        }
         StepDelay? delay = null;
         if (step.Has(DurationField) || step.Has(UnitField))
         {
@@ -94,7 +113,7 @@ internal static class StepPlanFormat
                 throw new InvalidDataException("延时步骤的延时时长换算后超出可计算范围。");
             delay = new(value, unit);
         }
-        return new(id, code, isEnd, delay);
+        return new(id, code, isEnd, delay, contactor);
     }
 
     public static void WriteParamMap(Utf8JsonWriter writer, string propertyName, IReadOnlyDictionary<string, StepParamValue> values)

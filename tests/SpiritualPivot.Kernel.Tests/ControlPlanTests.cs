@@ -140,6 +140,37 @@ public sealed class ControlPlanTests
         Assert.All(spec.Channels[3..], id => Assert.Null(runtime[id].Target));
     }
 
+    [Fact]
+    public void TypedContactors_ResolveIndependentlyPerType_IsolateConflicts_AndAffectSameTargets()
+    {
+        using var spec = new OfflineControlProject();
+        var editor = new TopologyEditor(spec.Project);
+        var groupOwner = new PointOwner(PointOwnerKind.Control, spec.Group);
+        var loadPt = spec.Switch(200).Bind(groupOwner, PointRole.LoadOutputContactor);
+        editor.AddPoint(loadPt);
+        // 在柜体上绑定辅助接触器，但控制组只包含前 3 层 -> 辅助接触器触发共用冲突，不影响主电源与负载输出。
+        editor.AddPoint(spec.Switch(210).Bind(new(PointOwnerKind.Physical, spec.Cabinet), PointRole.AuxiliaryContactor));
+        editor.Save();
+
+        var plan1 = new ControlPlanner(spec.Project).Resolve(spec.Group);
+        Assert.Null(plan1.Conflict);
+        Assert.Equal(["VW102", "VW104", "VW106"], plan1.GetContactor("main_power").Commands.Select(c => c.Point.Address));
+        Assert.Equal(["VW200"], plan1.GetContactor("load_output").Commands.Select(c => c.Point.Address));
+        Assert.Empty(plan1.GetContactor("input_switch").Commands);
+        Assert.Null(plan1.GetContactor("input_switch").Conflict);
+        Assert.Contains("共用辅助接触器", plan1.GetContactor("auxiliary").Conflict);
+        Assert.Empty(plan1.GetContactor("auxiliary").Commands);
+
+        // 修改次要接触器点位后 SameTargets 必须返回 false。
+        editor = new TopologyEditor(spec.Project);
+        var currentLoad = editor.GetPoints(spec.Plc).Single(p => p.Role == PointRole.LoadOutputContactor);
+        editor.UpdatePoint(currentLoad, currentLoad with { Number = 202 });
+        editor.Save();
+        var plan2 = new ControlPlanner(spec.Reopen()).Resolve(spec.Group);
+        Assert.False(plan1.SameTargets(plan2));
+        Assert.Equal(["VW202"], plan2.GetContactor("load_output").Commands.Select(c => c.Point.Address));
+    }
+
     private static string[] Addresses(ControlPlan plan)
     {
         Assert.Null(plan.Conflict);

@@ -77,12 +77,12 @@ public sealed class TimelineDetailTests : IDisposable
 
         // 绑定流程动作：清晰按 启动 / 驻留 / 收尾 拆分，展示 PLC 吸合/断开、延时 500ms 与保持运行锚点。
         Assert.Equal(["启动", "启动", "启动", "启动", "驻留", "收尾", "收尾", "收尾"], first.FlowActions.Select(a => a.Phase));
-        Assert.Equal("吸合", first.FlowActions[0].Summary);
+        Assert.Equal("吸合 · 主电源接触器", first.FlowActions[0].Summary);
         Assert.Contains("延时 · 500ms", first.FlowActions[2].Summary);
         Assert.True(first.FlowActions[2].IsDelay);
         Assert.Equal("保持运行 · 按时序计时", first.FlowActions[4].Summary);
         Assert.True(first.FlowActions[4].IsHold);
-        Assert.Equal("断开", first.FlowActions[7].Summary);
+        Assert.Equal("断开 · 主电源接触器", first.FlowActions[7].Summary);
 
         // 末尾截断节点：标记已截断状态。
         var last = vm.Nodes[^1];

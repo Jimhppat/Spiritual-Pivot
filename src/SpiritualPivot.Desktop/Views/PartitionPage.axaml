@@ -175,14 +175,19 @@
                   </ListBox.Styles>
                   <ListBox.ItemTemplate>
                     <DataTemplate DataType="vm:ZonePointRow">
-                      <Grid ColumnDefinitions="Auto,3*,80,2*,44,2*" ColumnSpacing="12">
+                      <Grid ColumnDefinitions="Auto,3*,80,2*,44,Auto,2*" ColumnSpacing="12">
                         <CheckBox IsChecked="{Binding IsChecked, Mode=OneWay}" IsEnabled="{Binding CanToggle}" MinWidth="0"
                                   MinHeight="0" Padding="0" VerticalAlignment="Center" AutomationProperties.Name="{Binding Name}" />
                         <TextBlock Grid.Column="1" Text="{Binding Name}" ToolTip.Tip="{Binding Name}" />
                         <TextBlock Grid.Column="2" Text="{Binding Address}" FontFamily="Consolas" />
                         <TextBlock Grid.Column="3" Text="{Binding Module}" ToolTip.Tip="{Binding Module}" />
                         <TextBlock Grid.Column="4" Text="{Binding Access}" />
-                        <Border Grid.Column="5" IsVisible="{Binding HasZoneTag}" Background="{StaticResource InkBrush}"
+                        <ComboBox Grid.Column="5" Width="124" Height="30" CornerRadius="0" BorderThickness="1.5"
+                                  BorderBrush="{StaticResource InkBrush}" VerticalAlignment="Center"
+                                  IsVisible="{Binding ShowRolePicker}" IsEnabled="{Binding CanEditRole}"
+                                  ItemsSource="{Binding RoleChoices}" SelectedIndex="{Binding SelectedRoleIndex, Mode=OneWay}"
+                                  SelectionChanged="OnPointRoleChanged" AutomationProperties.Name="接触器类型" />
+                        <Border Grid.Column="6" IsVisible="{Binding HasZoneTag}" Background="{StaticResource InkBrush}"
                                 Padding="6,1" HorizontalAlignment="Left" VerticalAlignment="Center">
                           <Border.Styles>
                             <Style Selector="TextBlock.tag"><Setter Property="Foreground" Value="#FFFFFF" /></Style>

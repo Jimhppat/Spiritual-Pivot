@@ -1,4 +1,5 @@
 using SpiritualPivot.Application.Topology;
+using SpiritualPivot.Kernel.Steps;
 using SpiritualPivot.Kernel.Topology;
 
 namespace SpiritualPivot.Application.Devices;
@@ -10,16 +11,21 @@ public sealed record ControlCommand(string Scope, PlcPoint Point, PlcPoint? Feed
     public PointPreset Stop => PointFunctions.StopOf(Point)!;
 }
 
-/// <summary>已保存控制组的离线范围，冲突时不输出命令。</summary>
+/// <summary>控制组内某一类型接触器的解析结果与冲突说明。</summary>
+public sealed record ContactorResolution(string ContactorCode, IReadOnlyList<ControlCommand> Commands, string? Conflict);
+
+/// <summary>已保存控制组的离线范围，按接触器类型输出命令。</summary>
 public sealed class ControlPlan
 {
     internal ControlPlan(Guid id, string path, IReadOnlyList<TopologyNode> nodes, IEnumerable<Guid> channels,
-        IEnumerable<ControlCommand> commands, string? conflict)
+        IReadOnlyDictionary<string, ContactorResolution> contactors)
     {
         (GroupId, Path, NodeCount, BarcodeTotal) = (id, path, nodes.Count, nodes.Sum(node => node.BarcodeCount));
         Channels = Array.AsReadOnly(channels.ToArray());
-        Commands = conflict is null ? Array.AsReadOnly(commands.ToArray()) : [];
-        Conflict = conflict;
+        Contactors = contactors;
+        var main = GetContactor(PlcContactorTypes.MainPower.Code);
+        Commands = main.Commands;
+        Conflict = main.Conflict;
     }
 
     public Guid GroupId { get; }
@@ -27,21 +33,31 @@ public sealed class ControlPlan
     public int NodeCount { get; }
     public int BarcodeTotal { get; }
     public IReadOnlyList<Guid> Channels { get; }
+    public IReadOnlyDictionary<string, ContactorResolution> Contactors { get; }
     public IReadOnlyList<ControlCommand> Commands { get; }
     public string? Conflict { get; }
 
-    public bool SameTargets(ControlPlan other) => GroupId == other.GroupId && Conflict == other.Conflict &&
-        Channels.SequenceEqual(other.Channels) && Commands.SequenceEqual(other.Commands);
+    public ContactorResolution GetContactor(string contactorCode) =>
+        Contactors.TryGetValue(contactorCode, out var resolution) ? resolution : new(contactorCode, [], null);
+
+    public bool SameTargets(ControlPlan other) =>
+        GroupId == other.GroupId && Conflict == other.Conflict && Channels.SequenceEqual(other.Channels)
+        && PlcContactorTypes.All.All(ct =>
+        {
+            var a = GetContactor(ct.Code);
+            var b = other.GetContactor(ct.Code);
+            return a.Conflict == b.Conflict && a.Commands.SequenceEqual(b.Commands);
+        });
 }
 
-/// <summary>按逻辑子树和物理回路解析控制范围。</summary>
+/// <summary>按逻辑子树、物理回路与接触器类型解析控制范围。</summary>
 public sealed class ControlPlanner
 {
     private readonly TopologyTree _tree;
     private readonly LogicalTree _groups;
     private readonly ILookup<Guid, Guid> _channels;
-    private readonly Dictionary<Guid, PlcPoint> _power;
-    private readonly Dictionary<Guid, PlcPoint> _run;
+    private readonly Dictionary<string, Dictionary<Guid, PlcPoint>> _physicalByType = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Dictionary<Guid, PlcPoint>> _controlByType = new(StringComparer.Ordinal);
     private readonly Dictionary<PointOwner, PlcPoint> _feedback;
     private readonly Dictionary<Guid, int> _order = [];
     private readonly Dictionary<Guid, int> _leafCounts = [];
@@ -52,8 +68,7 @@ public sealed class ControlPlanner
         _groups = new(_tree, NodeGroupKind.Control, project.GetControlGroups());
         _channels = project.GetChannels().ToLookup(channel => channel.NodeId, channel => channel.Id);
         var points = project.GetPoints();
-        _power = points.Where(p => p.Role == PointRole.TestPower).ToDictionary(p => p.NodeId!.Value);
-        _run = points.Where(p => p.Role == PointRole.GroupRun).ToDictionary(p => p.ControlGroupId!.Value);
+        IndexContactors(points);
         _feedback = points.Where(p => p.Role == PointRole.RunFeedback).ToDictionary(p => p.Owner!);
         var physical = _tree.EnumerateDepthFirst(_tree.Root.Id).ToArray();
         for (var index = physical.Length - 1; index >= 0; index--)
@@ -72,22 +87,46 @@ public sealed class ControlPlanner
         // 成员互斥，只遍历当前组的物理子树。
         var roots = _groups.Resolve(groupId).MemberIds.OrderBy(id => _order[id]);
         var nodes = roots.SelectMany(_tree.EnumerateDepthFirst).ToArray();
+        var contactors = new Dictionary<string, ContactorResolution>(StringComparer.Ordinal);
+        foreach (var ct in PlcContactorTypes.All)
+            contactors[ct.Code] = ResolveContactor(groupId, nodes, ct);
+
+        return new(groupId, _groups.PathOf(groupId), nodes, nodes.SelectMany(node => _channels[node.Id]), contactors);
+    }
+
+    private void IndexContactors(IReadOnlyList<PlcPoint> points)
+    {
+        foreach (var ct in PlcContactorTypes.All)
+        {
+            _physicalByType[ct.Code] = [];
+            _controlByType[ct.Code] = [];
+        }
+        foreach (var point in points)
+        {
+            if (PointBindings.ContactorCodeOf(point.Role) is not { } code) continue;
+            if (point.NodeId is Guid nodeId) _physicalByType[code][nodeId] = point;
+            else if (point.ControlGroupId is Guid groupId) _controlByType[code][groupId] = point;
+        }
+    }
+
+    private ContactorResolution ResolveContactor(Guid groupId, IReadOnlyList<TopologyNode> nodes, PlcContactorType ct)
+    {
         var commands = new Dictionary<PointOwner, ControlCommand>();
-        var delegated = GroupCommands(groupId, commands);
-        var conflict = CheckPower(nodes, delegated, commands);
-        return new(groupId, _groups.PathOf(groupId), nodes, nodes.SelectMany(node => _channels[node.Id]),
-            commands.Values, conflict);
+        var delegated = GroupCommands(groupId, _controlByType[ct.Code], commands);
+        var conflict = CheckPhysical(nodes, delegated, _physicalByType[ct.Code], commands, ct);
+        return new(ct.Code, conflict is null ? Array.AsReadOnly(commands.Values.ToArray()) : [], conflict);
     }
 
     // 整组命令接管本分支，跳过它下方的全部命令。
-    private HashSet<Guid> GroupCommands(Guid groupId, Dictionary<PointOwner, ControlCommand> commands)
+    private HashSet<Guid> GroupCommands(
+        Guid groupId, Dictionary<Guid, PlcPoint> controlMap, Dictionary<PointOwner, ControlCommand> commands)
     {
         var delegated = new HashSet<Guid>();
         var branches = new HashSet<Guid>();
         foreach (var group in _groups.Subtree(groupId))
         {
             if (group.ParentId is Guid parent && branches.Contains(parent)) branches.Add(group.Id);
-            else if (_run.TryGetValue(group.Id, out var point) && _groups.Resolve(group.Id).MemberIds.Count != 0)
+            else if (controlMap.TryGetValue(group.Id, out var point) && _groups.Resolve(group.Id).MemberIds.Count != 0)
             {
                 branches.Add(group.Id);
                 commands.Add(point.Owner!, Command(_groups.PathOf(group.Id), point));
@@ -97,30 +136,52 @@ public sealed class ControlPlanner
         return delegated;
     }
 
-    private string? CheckPower(IReadOnlyList<TopologyNode> nodes, HashSet<Guid> delegated,
-        Dictionary<PointOwner, ControlCommand> commands)
+    private string? CheckPhysical(
+        IReadOnlyList<TopologyNode> nodes,
+        HashSet<Guid> delegated,
+        Dictionary<Guid, PlcPoint> physicalMap,
+        Dictionary<PointOwner, ControlCommand> commands,
+        PlcContactorType ct)
     {
-        if (nodes.Count == 0) return "控制组没有物理成员。";
-        if (_power.Count == 0 && commands.Count == 0) return null;
+        var isMain = ct.Code == PlcContactorTypes.MainPower.Code;
+        if (nodes.Count == 0) return isMain ? "控制组没有物理成员。" : null;
+        if (physicalMap.Count == 0 && commands.Count == 0) return null;
+
+        var uncovered = CollectUncoveredLeaves(nodes, delegated);
+        if (!isMain && commands.Count == 0 && uncovered.All(leaf => !Ancestors(leaf).Any(a => physicalMap.ContainsKey(a.Id))))
+            return null;
+
         var covered = new Dictionary<Guid, int>();
-        foreach (var node in nodes)
+        foreach (var leaf in uncovered)
         {
-            if (node.ParentId is Guid parent && delegated.Contains(parent)) delegated.Add(node.Id);
-            if (delegated.Contains(node.Id) || _tree.GetChildren(node.Id).Count != 0) continue;
-            var owners = Ancestors(node).Where(item => _power.ContainsKey(item.Id)).ToArray();
-            if (owners.Length == 0) return $"{PathOf(node)} 未绑定测试电源。";
-            if (owners.Length > 1) return $"{PathOf(node)} 的测试电源范围重叠，请检查上级和下级绑定。";
+            var owners = Ancestors(leaf).Where(item => physicalMap.ContainsKey(item.Id)).ToArray();
+            if (owners.Length == 0) return isMain ? $"{PathOf(leaf)} 未绑定测试电源。" : $"{PathOf(leaf)} 未绑定{ct.Label}。";
+            if (owners.Length > 1)
+                return isMain ? $"{PathOf(leaf)} 的测试电源范围重叠，请检查上级和下级绑定。" : $"{PathOf(leaf)} 的{ct.Label}范围重叠，请检查上级和下级绑定。";
             var owner = owners[0];
-            var point = _power[owner.Id];
+            var point = physicalMap[owner.Id];
             if (!covered.ContainsKey(owner.Id)) commands.Add(point.Owner!, Command(PathOf(owner), point));
             covered[owner.Id] = covered.GetValueOrDefault(owner.Id) + 1;
         }
         foreach (var (id, count) in covered)
         {
             if (count != _leafCounts[id])
-                return $"{PathOf(_tree.GetNode(id))} 共用电源 {_power[id].Address} 只覆盖了部分范围，禁止启动。";
+                return isMain
+                    ? $"{PathOf(_tree.GetNode(id))} 共用电源 {physicalMap[id].Address} 只覆盖了部分范围，禁止启动。"
+                    : $"{PathOf(_tree.GetNode(id))} 共用{ct.Label} {physicalMap[id].Address} 只覆盖了部分范围，禁止启动。";
         }
         return null;
+    }
+
+    private List<TopologyNode> CollectUncoveredLeaves(IReadOnlyList<TopologyNode> nodes, HashSet<Guid> delegated)
+    {
+        var leaves = new List<TopologyNode>();
+        foreach (var node in nodes)
+        {
+            if (node.ParentId is Guid parent && delegated.Contains(parent)) delegated.Add(node.Id);
+            if (!delegated.Contains(node.Id) && _tree.GetChildren(node.Id).Count == 0) leaves.Add(node);
+        }
+        return leaves;
     }
 
     private ControlCommand Command(string scope, PlcPoint point) => new(scope, point, _feedback.GetValueOrDefault(point.Owner!));

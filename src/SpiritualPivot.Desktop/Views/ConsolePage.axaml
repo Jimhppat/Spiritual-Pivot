@@ -73,7 +73,12 @@
               <TextBlock Classes="groupCount" Text="{Binding BarcodeTotal}" />
             </StackPanel>
           </WrapPanel>
-          <ScrollViewer IsVisible="{Binding HasNodes}" MaxHeight="260" HorizontalScrollBarVisibility="Disabled">
+          <Border IsVisible="{Binding HasBlockingError}" Background="{StaticResource PowerOffLockedBrush}"
+                  BorderBrush="{StaticResource LinkBadBrush}" BorderThickness="2" Padding="10,8">
+            <TextBlock Text="{Binding BlockingError}" Foreground="{StaticResource LinkBadBrush}"
+                       FontWeight="Bold" TextWrapping="Wrap" LineHeight="22" />
+          </Border>
+          <ScrollViewer IsVisible="{Binding HasNodes}" MaxHeight="320" HorizontalScrollBarVisibility="Disabled">
             <TextBlock Text="{Binding Preview}" TextWrapping="Wrap" LineHeight="24" />
           </ScrollViewer>
         </StackPanel>
@@ -97,6 +102,20 @@
             </ComboBox>
             <TextBlock Grid.Column="1" Text="{Binding SelectedItem.Status}" FontWeight="Bold"
                        VerticalAlignment="Center" />
+          </Grid>
+          <Grid IsVisible="{Binding CanSelectRecipe}" ColumnDefinitions="Auto,*" ColumnSpacing="10">
+            <TextBlock Text="测试配方" FontWeight="Bold" VerticalAlignment="Center" />
+            <ComboBox Grid.Column="1" x:Name="RecipeSelector" ItemsSource="{Binding RecipeOptions}"
+                      SelectedItem="{Binding SelectedRecipe, Mode=TwoWay}" AutomationProperties.Name="选择控制组测试配方"
+                      HorizontalAlignment="Stretch" Height="38" CornerRadius="0" BorderThickness="2"
+                      BorderBrush="{StaticResource InkBrush}" Background="{StaticResource DeckBrush}"
+                      ToolTip.Tip="{Binding SelectedRecipe.DisplayName}">
+              <ComboBox.ItemTemplate>
+                <DataTemplate DataType="vm:ConsoleRecipeOption">
+                  <TextBlock Text="{Binding DisplayName}" FontWeight="Bold" TextTrimming="CharacterEllipsis" />
+                </DataTemplate>
+              </ComboBox.ItemTemplate>
+            </ComboBox>
           </Grid>
           <Grid ColumnDefinitions="*,*,*" ColumnSpacing="10"
                 IsEnabled="{Binding SelectedItem, Converter={x:Static ObjectConverters.IsNotNull}}">
