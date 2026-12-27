@@ -138,4 +138,41 @@ public sealed class CanProtocolTests : IDisposable
         foreach (var text in malformed)
             Assert.Throws<InvalidDataException>(() => CanProtocolFormat.Parse(Encoding.UTF8.GetBytes(text), "bad.canproto"));
     }
+
+    [Fact]
+    public void CanSignalSpecAndMessageSpec_ImplementStructuralValueEqualityAndHashCode()
+    {
+        var sigA = new CanSignalSpec("Mode", 0, 4, valueTable: new Dictionary<long, string> { [0] = "Idle", [1] = "Run" });
+        var sigB = new CanSignalSpec("Mode", 0, 4, valueTable: new Dictionary<long, string> { [1] = "Run", [0] = "Idle" });
+        var sigC = new CanSignalSpec("Mode", 0, 4, valueTable: new Dictionary<long, string> { [0] = "Idle", [1] = "Stop" });
+
+        Assert.True(sigA == sigB);
+        Assert.Equal(sigA, sigB);
+        Assert.Equal(sigA.GetHashCode(), sigB.GetHashCode());
+        Assert.NotEqual(sigA, sigC);
+
+        const string json = """
+            {
+              "version": 1,
+              "name": "EqProto",
+              "messages": [
+                {
+                  "name": "Status",
+                  "id": "0x200",
+                  "length": 8,
+                  "signals": [
+                    { "name": "Mode", "startBit": 0, "bitLength": 4, "valueTable": { "0": "Idle", "1": "Run" } },
+                    { "name": "Volts", "startBit": 8, "bitLength": 16, "scale": 0.1, "unit": "V" }
+                  ]
+                }
+              ]
+            }
+            """;
+        var p1 = CanProtocolFormat.Parse(Encoding.UTF8.GetBytes(json), "a.canproto");
+        var p2 = CanProtocolFormat.Parse(Encoding.UTF8.GetBytes(json), "b.canproto");
+        Assert.True(p1.Messages[0] == p2.Messages[0]);
+        Assert.Equal(p1.Messages[0], p2.Messages[0]);
+        Assert.Equal(p1.Messages[0].GetHashCode(), p2.Messages[0].GetHashCode());
+        Assert.NotEqual(p1.Messages[0], new CanMessageSpec("Status", 0x200, 8, [sigC]));
+    }
 }

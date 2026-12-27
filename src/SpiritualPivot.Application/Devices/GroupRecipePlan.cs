@@ -175,13 +175,11 @@ public static class GroupRecipePlanner
         ControlPlan controlPlan, IReadOnlyList<PlcContactorType> requiredTypes, List<string> issues)
     {
         var list = new List<GroupContactorBinding>();
-        var hasConflict = false;
         foreach (var ct in requiredTypes)
         {
             var res = controlPlan.GetContactor(ct.Code);
             if (res.Conflict is not null)
             {
-                hasConflict = true;
                 if (!issues.Contains(res.Conflict)) issues.Add(res.Conflict);
             }
             else if (res.Commands.Count == 0)
@@ -193,7 +191,7 @@ public static class GroupRecipePlanner
                 list.Add(new(ct.Code, ct.Label, res.Commands));
             }
         }
-        return hasConflict ? [] : Array.AsReadOnly(list.ToArray());
+        return Array.AsReadOnly(list.ToArray());
     }
 
     private static (int Power, int Load) CountChannelRoles(

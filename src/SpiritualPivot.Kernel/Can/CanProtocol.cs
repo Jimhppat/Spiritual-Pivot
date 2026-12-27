@@ -66,6 +66,42 @@ public sealed record CanSignalSpec
     public string Unit { get; }
     public IReadOnlyDictionary<long, string> ValueTable { get; }
 
+    public bool Equals(CanSignalSpec? other) =>
+        other is not null
+        && string.Equals(Name, other.Name, StringComparison.Ordinal)
+        && StartBit == other.StartBit
+        && BitLength == other.BitLength
+        && ByteOrder == other.ByteOrder
+        && ValueType == other.ValueType
+        && Scale.Equals(other.Scale)
+        && Offset.Equals(other.Offset)
+        && Nullable.Equals(Min, other.Min)
+        && Nullable.Equals(Max, other.Max)
+        && string.Equals(Unit, other.Unit, StringComparison.Ordinal)
+        && ValueTable.Count == other.ValueTable.Count
+        && ValueTable.All(entry => other.ValueTable.TryGetValue(entry.Key, out var label)
+            && string.Equals(entry.Value, label, StringComparison.Ordinal));
+
+    public override int GetHashCode()
+    {
+        var hash = new HashCode();
+        hash.Add(Name, StringComparer.Ordinal);
+        hash.Add(StartBit);
+        hash.Add(BitLength);
+        hash.Add(ByteOrder);
+        hash.Add(ValueType);
+        hash.Add(Scale);
+        hash.Add(Offset);
+        hash.Add(Min);
+        hash.Add(Max);
+        hash.Add(Unit, StringComparer.Ordinal);
+        var tableHash = 0;
+        foreach (var (key, value) in ValueTable) tableHash ^= HashCode.Combine(key, StringComparer.Ordinal.GetHashCode(value));
+        hash.Add(ValueTable.Count);
+        hash.Add(tableHash);
+        return hash.ToHashCode();
+    }
+
     private static void ValidateBitLength(int bitLength, CanSignalValueType valueType)
     {
         var ok = valueType switch
@@ -95,7 +131,7 @@ public sealed record CanSignalSpec
         return trimmed;
     }
 
-    internal static string NormalizeOptional(string? text, string label, string paramName)
+    private static string NormalizeOptional(string? text, string label, string paramName)
     {
         if (string.IsNullOrEmpty(text)) return "";
         var trimmed = text.Trim();
@@ -147,6 +183,27 @@ public sealed record CanMessageSpec
     public bool IsFd { get; }
     public int Length { get; }
     public IReadOnlyList<CanSignalSpec> Signals { get; }
+
+    public bool Equals(CanMessageSpec? other) =>
+        other is not null
+        && string.Equals(Name, other.Name, StringComparison.Ordinal)
+        && ArbitrationId == other.ArbitrationId
+        && IsExtended == other.IsExtended
+        && IsFd == other.IsFd
+        && Length == other.Length
+        && Signals.SequenceEqual(other.Signals);
+
+    public override int GetHashCode()
+    {
+        var hash = new HashCode();
+        hash.Add(Name, StringComparer.Ordinal);
+        hash.Add(ArbitrationId);
+        hash.Add(IsExtended);
+        hash.Add(IsFd);
+        hash.Add(Length);
+        foreach (var signal in Signals) hash.Add(signal);
+        return hash.ToHashCode();
+    }
 
     private void ClaimSignalBits(CanSignalSpec signal, int length, string?[] ownerByBit)
     {

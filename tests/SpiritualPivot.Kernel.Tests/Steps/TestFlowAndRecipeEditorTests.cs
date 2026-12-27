@@ -298,6 +298,47 @@ public sealed class TestFlowAndRecipeEditorTests : IDisposable
         Assert.False(editor.Save());
     }
 
+    [Fact]
+    public void InvalidChoiceParam_IsPreservedAcrossSiblingEdits_UntilValidChoiceIsPicked()
+    {
+        var loadOn = new PlanStep(FlowFunctions.Load.Code, false);
+        var flow = new TestFlow(Guid.CreateVersion7(), "拉载流程", new StepPlan([loadOn, new PlanStep(FlowFunctions.Load.Code, true)]));
+        var pack = new RecipeParameterPack(Guid.CreateVersion7(), "参数1", new Dictionary<Guid, IReadOnlyDictionary<string, StepParamValue>>
+        {
+            [loadOn.StepId] = new Dictionary<string, StepParamValue>
+            {
+                [StepParameters.LoadModeKey] = StepParamValue.FromText("BAD_MODE"),
+                [StepParameters.LoadValueKey] = StepParamValue.FromNumber(2)
+            }
+        });
+        var recipe = new BurnInRecipe("坏模式配方", "SP-X")
+        {
+            FlowId = flow.Id,
+            ParameterPacks = [pack],
+            ScheduleGroups = [new(Guid.CreateVersion7(), "组1", [new RecipeStage(pack.Id, StepParamValue.FromNumber(5), "min")])]
+        };
+        var doc = new RecipeDocument(Path.Combine(_root, "badmode.burnin"), recipe, DateTimeOffset.UtcNow);
+        var editor = new RecipeEditorViewModel(doc, [flow], next => doc with { Recipe = next });
+
+        var loadCard = Assert.Single(editor.StepParamCards);
+        var modeEdit = loadCard.Setpoints[0];
+        var valueEdit = loadCard.Setpoints[1];
+        Assert.Equal(-1, modeEdit.ChoiceIndex);
+        Assert.True(modeEdit.HasError);
+
+        // 修改同卡片数值参数不得静默清空非法模式，仍应继续拦截保存。
+        valueEdit.ValueText = "3.5";
+        Assert.Equal("BAD_MODE", modeEdit.ToValue()?.Text);
+        Assert.True(modeEdit.HasError);
+        Assert.False(editor.Save());
+
+        // 显式选择合法模式后清除非法值并允许保存。
+        modeEdit.ChoiceIndex = 0;
+        Assert.Equal("CC", modeEdit.ToValue()?.Text);
+        Assert.False(modeEdit.HasError);
+        Assert.True(editor.Save());
+    }
+
     private sealed class NullSink : IBlackBoxSink
     {
         public ValueTask AppendBatchAsync(IReadOnlyList<BlackBoxEvent> events, CancellationToken cancellationToken = default) => default;

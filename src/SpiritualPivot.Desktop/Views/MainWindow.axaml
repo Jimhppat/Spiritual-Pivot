@@ -18,7 +18,7 @@
         Background="{StaticResource WorkspaceBrush}"
         Foreground="{StaticResource PrimaryTextBrush}">
   <Window.Resources>
-    <!-- 覆盖 FluentTheme 默认浅色窗口标题栏图标色，确保在 #0D0D0D 深黑标题栏上高对比清晰可见 -->
+    <!-- 标题栏图标用高对比浅色，防浅色主题黑底黑字 -->
     <SolidColorBrush x:Key="CaptionButtonForeground" Color="#EFECE3" />
     <SolidColorBrush x:Key="CaptionButtonBackground" Color="Transparent" />
     <SolidColorBrush x:Key="CaptionButtonBorderBrush" Color="Transparent" />
@@ -101,7 +101,7 @@
                   BorderThickness="2" Padding="10,4" VerticalAlignment="Center">
             <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
               <Rectangle Width="6" Height="6" Fill="{StaticResource SignalBrush}" VerticalAlignment="Center" />
-              <TextBlock x:Name="CurrentPageTitle" Text="产品监控" FontSize="13" FontWeight="ExtraBold"
+              <TextBlock x:Name="CurrentPageTitle" Text="拓扑结构" FontSize="13" FontWeight="ExtraBold"
                          LetterSpacing="0.8" Foreground="{StaticResource InkBrush}" VerticalAlignment="Center" />
             </StackPanel>
           </Border>
@@ -233,7 +233,7 @@
                 BoxShadow="6 6 0 0 #0D0D0D" Padding="10">
           <ScrollViewer HorizontalScrollBarVisibility="Disabled">
           <StackPanel Spacing="6" KeyboardNavigation.TabNavigation="Cycle" Margin="0,0,3,3">
-            <Button x:Name="MonitorButton" Classes="drawerItem current"
+            <Button x:Name="MonitorButton" Classes="drawerItem"
                     AutomationProperties.Name="产品监控" Click="OnMonitorClick">
               <StackPanel Orientation="Horizontal" Spacing="12">
                 <Path Width="20" Height="20" Stroke="{Binding $parent[Button].Foreground}"
@@ -241,7 +241,7 @@
                 <TextBlock Text="产品监控" VerticalAlignment="Center" />
               </StackPanel>
             </Button>
-            <Button x:Name="TopologyButton" Classes="drawerItem"
+            <Button x:Name="TopologyButton" Classes="drawerItem current"
                     AutomationProperties.Name="拓扑结构" Click="OnTopologyClick">
               <StackPanel Orientation="Horizontal" Spacing="12">
                 <Path Width="20" Height="20" Stroke="{Binding $parent[Button].Foreground}"
@@ -361,7 +361,7 @@
       <views:TopologyPage x:Name="Topology" />
     </SplitView>
 
-    <!-- 第四层：底部信息栏（32 DIP）。左侧切换实机与仿真，仿真时整条变为荧光黄 -->
+    <!-- 底部信息栏（32 DIP），仿真时变荧光黄 -->
     <Border Grid.Row="3" x:Name="InfoBar" Padding="20,0"
             BorderBrush="{StaticResource InkBrush}" BorderThickness="0,2,0,0">
       <Border.Styles>

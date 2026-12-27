@@ -68,14 +68,12 @@ public static class PointBindings
     {
         if (ownerKind is not (PointOwnerKind.Physical or PointOwnerKind.Control))
             throw new ArgumentOutOfRangeException(nameof(ownerKind), ownerKind, "接触器仅支持绑定物理节点或控制组。");
-        return contactorCode switch
-        {
-            "main_power" => ownerKind == PointOwnerKind.Control ? PointRole.GroupRun : PointRole.TestPower,
-            "load_output" => PointRole.LoadOutputContactor,
-            "input_switch" => PointRole.InputSwitchContactor,
-            "auxiliary" => PointRole.AuxiliaryContactor,
-            _ => throw new ArgumentOutOfRangeException(nameof(contactorCode), contactorCode, "未知的接触器类型。")
-        };
+        if (contactorCode == PlcContactorTypes.MainPower.Code)
+            return ownerKind == PointOwnerKind.Control ? PointRole.GroupRun : PointRole.TestPower;
+        if (contactorCode == PlcContactorTypes.LoadOutput.Code) return PointRole.LoadOutputContactor;
+        if (contactorCode == PlcContactorTypes.InputSwitch.Code) return PointRole.InputSwitchContactor;
+        if (contactorCode == PlcContactorTypes.Auxiliary.Code) return PointRole.AuxiliaryContactor;
+        throw new ArgumentOutOfRangeException(nameof(contactorCode), contactorCode, "未知的接触器类型。");
     }
 
     public static void Validate(PlcPoint point)

@@ -1,4 +1,3 @@
-using System.Globalization;
 using SpiritualPivot.Kernel.Recipes;
 using SpiritualPivot.Kernel.Steps;
 
@@ -159,9 +158,7 @@ internal static class TimelineDetailBuilder
             var code = value.Text ?? "";
             return spec.Choices?.FirstOrDefault(c => c.Code == code)?.Label ?? code;
         }
-        var raw = value.IsInvalidNumber
-            ? value.Text ?? ""
-            : value.Number?.ToString("G", CultureInfo.InvariantCulture) ?? value.Text ?? "";
+        var raw = StepParamEdit.FormatRaw(value) ?? "";
         if (raw.Length == 0) return "";
         var unit = StepParameters.UnitOf(functionCode, spec, modeCode);
         return unit.Length > 0 ? $"{raw} {unit}" : raw;

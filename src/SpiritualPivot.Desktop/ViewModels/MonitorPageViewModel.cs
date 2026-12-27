@@ -26,7 +26,6 @@ public sealed class MonitorPageViewModel : INotifyPropertyChanged, IDisposable
     public bool HasProject => _snapshot is not null;
     public bool HasCabinets => Cabinets.Count > 0;
     public bool ShowEmptyCabinetState => HasProject && !HasCabinets;
-    public string ProjectName => _snapshot?.ProjectName ?? "未打开项目";
 
     public IReadOnlyList<MonitorCabinetSnapshot> Cabinets =>
         _snapshot?.Cabinets ?? Array.Empty<MonitorCabinetSnapshot>();
@@ -163,7 +162,6 @@ public sealed class MonitorPageViewModel : INotifyPropertyChanged, IDisposable
             nameof(HasProject),
             nameof(HasCabinets),
             nameof(ShowEmptyCabinetState),
-            nameof(ProjectName),
             nameof(Cabinets),
             nameof(CabinetNames),
             nameof(SelectedCabinetIndex),

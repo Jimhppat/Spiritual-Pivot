@@ -37,7 +37,7 @@ public sealed class ConsolePointItemViewModel : ConsoleItemViewModel
 
     internal override void Watch(bool visible)
     {
-        if (_control is null || visible == _stop is not null) return;
+        if (_control is null || visible == (_stop is not null)) return;
         if (visible)
         {
             _stop = new CancellationTokenSource();

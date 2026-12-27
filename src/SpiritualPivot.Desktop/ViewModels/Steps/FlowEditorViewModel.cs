@@ -91,6 +91,7 @@ public sealed class FlowEditorViewModel : EditNode
     public void InsertAt(FlowFunction function, bool isEnd, FlowSlot slot)
     {
         if (slot.Index < 0 || slot.Index > slot.Container.Items.Count) return;
+        if (!function.IsPair && isEnd) return;
         if (FlowFunctions.IsHold(function.Code) && !CanInsertAt(function, isEnd, slot)) return;
         var delay = FlowFunctions.IsTiming(function.Code) && !isEnd ? StepDelay.Default : null;
         string? contactor = null;
@@ -117,7 +118,9 @@ public sealed class FlowEditorViewModel : EditNode
         var anchor = moving.Contains(_anchor) ? _anchor : moving[0];
         var lead = moving.Contains(_lead) ? _lead : moving[^1];
         Apply(moving, () => FlowPlanOps.MoveTo(moving, target));
+        var leadChanged = !ReferenceEquals(_lead, lead);
         (_anchor, _lead) = (anchor, lead);
+        if (leadChanged) Notify(nameof(SelectedRow));
         return true;
     }
 

@@ -25,8 +25,6 @@ internal static class StepFlowRowFactory
 {
     internal const double LaneWidth = 92;
     private const double RailStep = 18;
-    private static readonly IBrush UnknownBg = new SolidColorBrush(Color.Parse("#F3D9D6"));
-    private static readonly IBrush Danger = new SolidColorBrush(Color.Parse("#C81E1E"));
 
     /// <summary>流程列占剩余宽度，成对竖线列与表头共用列宽。</summary>
     public static Grid CreateGrid(int lanes)
@@ -204,7 +202,7 @@ internal static class StepFlowRowFactory
             Text = step.DisplayName, FontWeight = FontWeight.ExtraBold,
             Foreground = isStart ? BrutalTheme.White : BrutalTheme.Ink
         };
-        var background = step.IsUnknown ? UnknownBg
+        var background = step.IsUnknown ? BrutalTheme.DangerSurface
             : step.IsHold ? BrutalTheme.Acid
             : isStart ? BrutalTheme.Ink
             : step.IsPair ? BrutalTheme.White : BrutalTheme.Bone;
@@ -225,7 +223,7 @@ internal static class StepFlowRowFactory
             : name;
         return new Border
         {
-            BorderBrush = step.IsUnknown ? Danger : BrutalTheme.Ink,
+            BorderBrush = step.IsUnknown ? BrutalTheme.Danger : BrutalTheme.Ink,
             BorderThickness = new(2), Padding = new(10, 1), VerticalAlignment = VerticalAlignment.Center,
             Background = background, Child = content
         };

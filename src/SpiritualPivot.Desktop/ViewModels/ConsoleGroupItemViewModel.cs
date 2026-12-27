@@ -102,7 +102,7 @@ public sealed class ConsoleGroupItemViewModel : ConsoleItemViewModel
         {
             lines.Add($"本流程不含 PLC 吸合/断开动作　仿真通道 {plan.Channels.Count}　基线 PLC 命令 {plan.Commands.Count}");
         }
-        else if (rp.IsReady || HasNoConfiguredContactors(plan, rp.Flow))
+        else if (HasNoConfiguredContactors(plan, rp.Flow))
         {
             lines.Add($"仿真通道 {plan.Channels.Count}　本组 PLC 接触器 0 路");
         }

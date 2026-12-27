@@ -201,6 +201,33 @@ public sealed class StepEditorTests
     }
 
     [Fact]
+    public void InsertAtRejectsNonPairClosingStep_AndMoveToRenotifiesRestoredLead()
+    {
+        var editor = Open("+P +L -L -P");
+        editor.InsertAt(FlowFunctions.Wait, isEnd: true, new(editor.Plan, 0));
+        editor.InsertAt(FlowFunctions.Hold, isEnd: true, new(editor.Plan, 0));
+        Assert.Equal(4, editor.Rows.Count);
+
+        // 反向连选 [+L, -L] 使 _lead 为第一项 +L，移动后需还原 _lead 并再次通知 SelectedRow。
+        var loadOn = editor.Rows[1].Item;
+        var loadOff = editor.Rows[2].Item;
+        editor.Select(loadOff);
+        editor.Select(loadOn, extend: true);
+        Assert.Same(loadOn, editor.SelectedRow!.Item);
+
+        var selectedRowNotifications = new List<ItemEdit?>();
+        editor.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(FlowEditorViewModel.SelectedRow))
+                selectedRowNotifications.Add(editor.SelectedRow?.Item);
+        };
+
+        Assert.True(editor.MoveTo(editor.Marked, new(editor.Plan, 0)));
+        Assert.Same(loadOn, editor.SelectedRow!.Item);
+        Assert.Same(loadOn, selectedRowNotifications[^1]);
+    }
+
+    [Fact]
     public void Save_WritesKernelCodes_AndChecksFlowName()
     {
         var editor = Open("+P (+L -L)2 -P");

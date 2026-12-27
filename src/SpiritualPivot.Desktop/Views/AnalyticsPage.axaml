@@ -194,12 +194,12 @@
                       <ItemsControl.ItemTemplate>
                         <DataTemplate x:DataType="vm:AnalyticsBar">
                           <StackPanel Width="74" Background="Transparent" ToolTip.Tip="{Binding Tip}">
-                            <Border Height="146" BorderBrush="{StaticResource InkBrush}" BorderThickness="0,0,0,2">
+                            <Border Height="154" BorderBrush="{StaticResource InkBrush}" BorderThickness="0,0,0,2">
                               <StackPanel VerticalAlignment="Bottom">
                                 <TextBlock Text="{Binding Judged}" FontWeight="Bold" HorizontalAlignment="Center" />
-                                <Border Width="38" Height="{Binding FailHeight}" Background="{StaticResource FailPattern}"
+                                <Border Width="38" Height="{Binding FailHeight}" IsVisible="{Binding HasFail}" Background="{StaticResource FailPattern}"
                                         BorderBrush="{StaticResource InkBrush}" BorderThickness="1.5,1.5,1.5,0" />
-                                <Border Width="38" Height="{Binding PassHeight}" Background="{StaticResource InkBrush}" />
+                                <Border Width="38" Height="{Binding PassHeight}" IsVisible="{Binding HasPass}" Background="{StaticResource InkBrush}" />
                               </StackPanel>
                             </Border>
                             <TextBlock Text="{Binding Label}" FontFamily="Consolas" FontSize="11" HorizontalAlignment="Center" Margin="0,4,0,0" />

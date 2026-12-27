@@ -12,6 +12,7 @@ public sealed class StepParamEdit : EditNode
     private readonly Action<StepParamEdit> _onEdited;
     private string? _valueText;
     private int _choiceIndex = -1;
+    private string? _invalidChoiceCode;
 
     internal StepParamEdit(
         string functionCode,
@@ -24,10 +25,19 @@ public sealed class StepParamEdit : EditNode
         ChoiceLabels = spec.Choices is { } choices ? [.. choices.Select(choice => choice.Label)] : [];
         if (initial is null) return;
         if (IsNumber)
-            _valueText = initial.IsInvalidNumber ? initial.Text : initial.Number?.ToString("G", CultureInfo.InvariantCulture) ?? initial.Text;
+            _valueText = FormatRaw(initial);
         else if (spec.Choices is { } list && initial.Text is { } code)
+        {
             _choiceIndex = list.Index().FirstOrDefault(item => item.Item.Code == code, (-1, null!)).Index;
+            if (_choiceIndex < 0) _invalidChoiceCode = code;
+        }
     }
+
+    internal static string? FormatRaw(StepParamValue? value) => value is null
+        ? null
+        : value.IsInvalidNumber
+            ? value.Text
+            : value.Number?.ToString("G", CultureInfo.InvariantCulture) ?? value.Text;
 
     public StepParamSpec Spec { get; }
     public string Key => Spec.Key;
@@ -52,8 +62,9 @@ public sealed class StepParamEdit : EditNode
         get => _choiceIndex;
         set
         {
-            if (value < 0 || value >= ChoiceLabels.Count || _choiceIndex == value) return;
+            if (value < 0 || value >= ChoiceLabels.Count || (_choiceIndex == value && _invalidChoiceCode is null)) return;
             _choiceIndex = value;
+            _invalidChoiceCode = null;
             Notify(nameof(ChoiceIndex), nameof(ChoiceCode));
             _onEdited(this);
         }
@@ -64,7 +75,7 @@ public sealed class StepParamEdit : EditNode
 
     internal StepParamValue? ToValue()
     {
-        if (IsChoice) return ChoiceCode is { } code ? StepParamValue.FromText(code) : null;
+        if (IsChoice) return (ChoiceCode ?? _invalidChoiceCode) is { } code ? StepParamValue.FromText(code) : null;
         var text = _valueText?.Trim() ?? "";
         if (text.Length == 0) return null;
         return double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var number) && double.IsFinite(number)
@@ -76,8 +87,9 @@ public sealed class StepParamEdit : EditNode
     {
         if (Spec.Choices is not { } list) return;
         var index = list.Index().FirstOrDefault(item => item.Item.Code == code, (-1, null!)).Index;
-        if (index < 0 || _choiceIndex == index) return;
+        if (index < 0 || (_choiceIndex == index && _invalidChoiceCode is null)) return;
         _choiceIndex = index;
+        _invalidChoiceCode = null;
         Notify(nameof(ChoiceIndex), nameof(ChoiceCode));
     }
 
@@ -173,7 +185,7 @@ internal static class FlowPreviewBuilder
         if (edited.Key == StepParameters.LoadValueKey && !string.IsNullOrWhiteSpace(edited.ValueText))
         {
             var mode = card.Params.FirstOrDefault(param => param.Key == StepParameters.LoadModeKey);
-            if (mode is not null && mode.ChoiceCode is null)
+            if (mode is not null && mode.ToValue() is null)
             {
                 mode.SetChoiceCodeQuiet("CC");
                 edited.NotifyUnitChanged();

@@ -37,8 +37,7 @@ public sealed class NodeGroupSectionViewModel : INotifyPropertyChanged
     public string EmptyText => $"暂无{Label}";
 
     /// <summary>当前分组可绑定的点位列表。</summary>
-    public ZonePointsViewModel? Points { get; }
-    public bool CanBindPoints => Points is not null;
+    public ZonePointsViewModel Points { get; }
     public IReadOnlyList<string> Views { get; } = ["节点", "点位"];
 
     /// <summary>0 勾选节点，1 勾选点位。</summary>
@@ -210,7 +209,7 @@ public sealed class NodeGroupSectionViewModel : INotifyPropertyChanged
 
         SelectedGroup = Groups.FirstOrDefault(item => item.Id == selectId) ?? Groups.FirstOrDefault();
         UpdateMembership();
-        Points?.Reload(SelectedGroup?.Id);
+        Points.Reload(SelectedGroup?.Id);
         Notify(nameof(HasGroups));
     }
 
@@ -226,7 +225,7 @@ public sealed class NodeGroupSectionViewModel : INotifyPropertyChanged
         ParentChoice = Parents.FirstOrDefault(item => item.Id == selected?.ParentId);
         Notify(nameof(ParentChoice));
         foreach (var root in Roots) root.Update();
-        Points?.Select(SelectedGroup?.Id);
+        Points.Select(SelectedGroup?.Id);
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;

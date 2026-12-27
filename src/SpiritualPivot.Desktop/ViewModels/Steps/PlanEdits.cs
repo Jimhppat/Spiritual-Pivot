@@ -52,7 +52,7 @@ public sealed class StepEdit : ItemEdit
         if (idx >= 0)
         {
             _delayUnitIndex = idx;
-            _delayText = FormatRawDelay(delay.Duration);
+            _delayText = StepParamEdit.FormatRaw(delay.Duration);
         }
         else if (StepParameters.TryConvertDelaySeconds(delay.Duration, delay.Unit, out var sec))
         {
@@ -64,14 +64,9 @@ public sealed class StepEdit : ItemEdit
         {
             _delayUnitIndex = -1;
             _rawUnit = delay.Unit;
-            _delayText = FormatRawDelay(delay.Duration);
+            _delayText = StepParamEdit.FormatRaw(delay.Duration);
         }
     }
-
-    private static string? FormatRawDelay(StepParamValue duration) =>
-        duration.IsInvalidNumber
-            ? duration.Text
-            : duration.Number?.ToString("G", CultureInfo.InvariantCulture) ?? duration.Text;
 
     public Guid StepId { get; }
     public string FunctionCode { get; }

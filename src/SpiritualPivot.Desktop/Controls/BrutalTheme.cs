@@ -14,6 +14,8 @@ internal static class BrutalTheme
     public static readonly IBrush White = new SolidColorBrush(Color.Parse("#FFFFFF"));
     public static readonly IBrush Signal = new SolidColorBrush(Color.Parse("#FF4D00"));
     public static readonly IBrush Separator = new SolidColorBrush(Color.Parse("#CFCBC0"));
+    public static readonly IBrush DangerSurface = new SolidColorBrush(Color.Parse("#F3D9D6"));
+    public static readonly IBrush Danger = new SolidColorBrush(Color.Parse("#C81E1E"));
     public static readonly FontFamily DisplayFont = new("Bahnschrift, Microsoft YaHei UI");
     public static FontFamily MonoFont { get; } = new("Consolas");
     public static Cursor HandCursor { get; } = new(StandardCursorType.Hand);

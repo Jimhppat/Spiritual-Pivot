@@ -102,7 +102,7 @@ internal static class SqliteTopologyStore
         {
             var row = connection.QuerySingleOrDefault<BarcodeDefaultsRow>(
                 """
-                SELECT ProjectId, CabinetDefaultCount, LayerDefaultCount, SlotDefaultCount,
+                SELECT CabinetDefaultCount, LayerDefaultCount, SlotDefaultCount,
                        FixtureDefaultCount, ProductPositionDefaultCount
                 FROM ProjectSettings WHERE ProjectId = @ProjectId;
                 """, new { ProjectId = projectId }, transaction);
@@ -289,7 +289,6 @@ internal static class SqliteTopologyStore
 
     private sealed class BarcodeDefaultsRow
     {
-        public Guid ProjectId { get; init; }
         public int CabinetDefaultCount { get; init; }
         public int LayerDefaultCount { get; init; }
         public int SlotDefaultCount { get; init; }

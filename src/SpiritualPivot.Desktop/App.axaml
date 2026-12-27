@@ -4,7 +4,7 @@
              x:Class="SpiritualPivot.Desktop.App"
              RequestedThemeVariant="Light">
   <Application.Resources>
-    <!-- 工业新野兽派协调色板：60% 骨白/纯白 | 30% 纯黑骨架 | 8% 安全荧光黄 | 2% 信号橙 -->
+    <!-- 工业新野兽派色板：骨白骨架与黄橙强调 -->
     <SolidColorBrush x:Key="WorkspaceBrush" Color="#EFECE3" />
     <SolidColorBrush x:Key="DeckBrush" Color="#F7F5EE" />
     <SolidColorBrush x:Key="SurfaceBrush" Color="#FFFFFF" />
@@ -47,7 +47,7 @@
       <Setter Property="Foreground" Value="{StaticResource PrimaryTextBrush}" />
     </Style>
 
-    <!-- 深黑标题栏下的窗口控制按钮：同时覆盖 Button / ContentPresenter / Path.Fill，解决 Light 主题黑底黑字 -->
+    <!-- 深黑标题栏按钮用浅色，防浅色主题黑底黑字 -->
     <Style Selector="Window.mainShell WindowDrawnDecorations Button#PART_MinimizeButton,
                      Window.mainShell WindowDrawnDecorations Button#PART_MaximizeButton,
                      Window.mainShell WindowDrawnDecorations Button#PART_CloseButton">
@@ -94,7 +94,7 @@
       <Setter Property="Fill" Value="#FFFFFF" />
     </Style>
 
-    <!-- 工业新野兽派按钮：硬黑框 + 直角 + 明确常态/悬停/按压态 -->
+    <!-- 工业新野兽派按钮：硬黑框直角三态 -->
     <Style Selector="Button.projectAction">
       <Setter Property="Height" Value="38" />
       <Setter Property="Padding" Value="14,0" />

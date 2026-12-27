@@ -82,7 +82,7 @@ public partial class PartitionPage : ContentPage
                 checkBox.SetCurrentValue(ToggleButton.IsCheckedProperty, node.IsChecked);
                 break;
             case ZonePointRow row:
-                Run("无法绑定点位", vm => vm.Points?.SetBinding(row, include));
+                Run("无法绑定点位", vm => vm.Points.SetBinding(row, include));
                 checkBox.SetCurrentValue(ToggleButton.IsCheckedProperty, row.IsChecked);
                 break;
         }
@@ -93,7 +93,7 @@ public partial class PartitionPage : ContentPage
         if (sender is not ComboBox { DataContext: ZonePointRow row } comboBox) return;
         var next = comboBox.SelectedIndex;
         if (next < 0 || next == row.SelectedRoleIndex) return;
-        Run("无法修改接触器类型", vm => vm.Points?.SetContactorRole(row, next));
+        Run("无法修改接触器类型", vm => vm.Points.SetContactorRole(row, next));
         comboBox.SetCurrentValue(SelectingItemsControl.SelectedIndexProperty, row.SelectedRoleIndex);
     }
 

@@ -11,7 +11,11 @@ public sealed record AnalyticsRecipeChoice(ProductionRecipe? Recipe, string Text
 public sealed record AnalyticsGroupChoice(ProductionGroup? Group, string Text);
 
 /// <summary>趋势图的一根柱，高度已换算好。</summary>
-public sealed record AnalyticsBar(string Label, string Judged, string Yield, string Aborted, double PassHeight, double FailHeight, string Tip);
+public sealed record AnalyticsBar(string Label, string Judged, string Yield, string Aborted, double PassHeight, double FailHeight, string Tip)
+{
+    public bool HasPass => PassHeight > 0;
+    public bool HasFail => FailHeight > 0;
+}
 
 /// <summary>配方或控制组的一行统计。</summary>
 public sealed record AnalyticsBreakdown(string Name, ProductionCounts Counts)
@@ -44,7 +48,7 @@ public sealed record AnalyticsSection(
     public static AnalyticsSection From(ProductionModeSummary mode, bool withProject)
     {
         var summary = mode.Summary;
-        var peak = Math.Max(1, summary.Buckets.Max(static bucket => bucket.Counts.Judged));
+        var peak = summary.Buckets.Count == 0 ? 1 : Math.Max(1, summary.Buckets.Max(static bucket => bucket.Counts.Judged));
         return new(
             ProductionText.ModeOf(mode.IsSimulated), mode.IsSimulated, summary.Counts, ProductionText.DurationOf(summary.AverageDuration),
             [.. summary.Buckets.Select(bucket => ToBar(summary, bucket, peak))],

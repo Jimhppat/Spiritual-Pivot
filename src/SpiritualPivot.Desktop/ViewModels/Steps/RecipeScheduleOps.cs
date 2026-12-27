@@ -45,9 +45,7 @@ internal static class RecipeScheduleOps
     public static (string? Text, int UnitIndex) ReadDurationFields(RecipeDuration? duration, int defaultUnitIndex = 1)
     {
         if (duration is null) return (null, defaultUnitIndex);
-        var text = duration.Duration.IsInvalidNumber
-            ? duration.Duration.Text
-            : duration.Duration.Number?.ToString("G", CultureInfo.InvariantCulture) ?? duration.Duration.Text;
+        var text = StepParamEdit.FormatRaw(duration.Duration);
         var idx = StepParameters.DurationUnitChoices.Index()
             .FirstOrDefault(c => c.Item.Code == duration.Unit, (-1, null!)).Index;
         return (text, idx >= 0 ? idx : defaultUnitIndex);

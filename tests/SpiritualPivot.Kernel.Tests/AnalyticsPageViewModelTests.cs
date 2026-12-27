@@ -273,6 +273,27 @@ public sealed class AnalyticsPageViewModelTests
         Assert.Equal((beforeQueries, "日期超出可统计的范围"), (_store.Queries.Count, _page.Notice));
     }
 
+    [Fact]
+    public void AnalyticsSection_HandlesEmptyBuckets_AndBarVisibilityMatchesHeights()
+    {
+        var emptySummary = new ProductionSummary(new(0, 0, 0), null, ProductionGranularity.Day, [], [], [], []);
+        var emptySection = AnalyticsSection.From(new(false, emptySummary), withProject: false);
+        Assert.Empty(emptySection.Bars);
+
+        var buckets = new ProductionBucket[]
+        {
+            new(T0, T0.AddHours(1), new(0, 0, 0)),
+            new(T0.AddHours(1), T0.AddHours(2), new(5, 0, 0)),
+            new(T0.AddHours(2), T0.AddHours(3), new(0, 2, 0))
+        };
+        var summary = new ProductionSummary(new(5, 2, 0), null, ProductionGranularity.Hour, buckets, [], [], []);
+        var section = AnalyticsSection.From(new(false, summary), withProject: false);
+
+        Assert.Equal((false, false), (section.Bars[0].HasPass, section.Bars[0].HasFail));
+        Assert.Equal((true, false), (section.Bars[1].HasPass, section.Bars[1].HasFail));
+        Assert.Equal((false, true), (section.Bars[2].HasPass, section.Bars[2].HasFail));
+    }
+
     private Task Open(Guid? project)
     {
         _page.Activate(project);
