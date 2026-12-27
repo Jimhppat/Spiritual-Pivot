@@ -41,9 +41,7 @@ public partial class MainWindow : Window
 
     internal string ProjectDirectory => _settings.ProjectDirectory;
 
-    public MainWindow() : this(null)
-    {
-    }
+    public MainWindow() : this(null) { }
 
     internal MainWindow(AuthSession? auth)
     {
@@ -168,7 +166,7 @@ public partial class MainWindow : Window
         var simulating = ModeSlider.SelectedIndex == 1;
         if (simulating == _run.IsSimulating) return;
         ModeSlider.SelectedIndex = _run.IsSimulating ? 1 : 0;
-        if (_scan.IsBusy) return;
+        if (_topology.IsBusy || _scan.IsBusy) return;
         try
         {
             await _run.SwitchAsync(simulating);
@@ -183,30 +181,23 @@ public partial class MainWindow : Window
     private async void OnResetClick(object? sender, RoutedEventArgs e)
     {
         // 只有一个点位时直接复位，不用再选。
-        if (_reset.Items is [var only]) await _reset.RunAsync(only);
+        if (_reset.Items is [var only]) await RunSafeAsync("复位失败", () => _reset.RunAsync(only));
         else FlyoutBase.ShowAttachedFlyout(ResetButton);
     }
 
-    private async void OnPowerOnClick(object? sender, RoutedEventArgs e)
-    {
-        try { await _power.PowerOnAsync(_connections.GetUnsavedBuses()); }
-        catch (Exception ex) { ProjectError.Show("开机失败", ex); }
-    }
+    private async void OnPowerOnClick(object? sender, RoutedEventArgs e) =>
+        await RunSafeAsync("开机失败", () => _power.PowerOnAsync(_connections.GetUnsavedBuses()));
 
-    private async void OnPowerOffClick(object? sender, RoutedEventArgs e)
+    private async void OnPowerOffClick(object? sender, RoutedEventArgs e) => await RunSafeAsync("关机失败", async () =>
     {
-        try
-        {
-            await _reset.WhenIdleAsync();
-            if (await _power.PowerOffAsync() is { } reason) ProjectError.ShowLogged("关机失败", reason);
-        }
-        catch (Exception ex) { ProjectError.Show("关机失败", ex); }
-    }
+        await _reset.WhenIdleAsync();
+        if (await _power.PowerOffAsync() is { } reason) ProjectError.ShowLogged("关机失败", reason);
+    });
 
     private void OnDrawerOpened(object? sender, RoutedEventArgs e) => MonitorButton.Focus();
     private void OnDrawerClosed(object? sender, RoutedEventArgs e) => DrawerToggle.Focus();
 
-    private async void OnMonitorClick(object? sender, RoutedEventArgs e)
+    private async void OnMonitorClick(object? sender, RoutedEventArgs e) => await RunSafeAsync("打开产品监控失败", async () =>
     {
         MainContent.IsPaneOpen = false;
         if (!await Topology.CanLeaveProjectAsync(this)) return;
@@ -214,7 +205,7 @@ public partial class MainWindow : Window
         _console.Attach(_topology.Project as TopologyProject);
         _monitor.Attach(_topology.Project);
         ShowMonitor();
-    }
+    });
 
     private void ShowMonitor()
     {
@@ -253,21 +244,21 @@ public partial class MainWindow : Window
         SwitchPage(_pages.Recipes(), "测试配方", RecipeButton, showTopologyStatus: false);
     }
 
-    private async void OnScanClick(object? sender, RoutedEventArgs e)
+    private async void OnScanClick(object? sender, RoutedEventArgs e) => await RunSafeAsync("打开条码扫描失败", async () =>
     {
         MainContent.IsPaneOpen = false;
         if (!await Topology.CanLeaveProjectAsync(this)) return;
         _scan.Attach(_topology.Project as TopologyProject, _topology.SelectedNode?.Id);
         SwitchPage(_pages.Scan(), "条码扫描", ScanButton, showTopologyStatus: false);
-    }
+    });
 
-    private async void OnConsoleClick(object? sender, RoutedEventArgs e)
+    private async void OnConsoleClick(object? sender, RoutedEventArgs e) => await RunSafeAsync("打开控制台失败", async () =>
     {
         MainContent.IsPaneOpen = false;
         if (!await Topology.CanLeaveProjectAsync(this)) return;
         _console.Attach(_topology.Project as TopologyProject);
         SwitchPage(_pages.Console(), "控制台", ConsoleButton, showTopologyStatus: false);
-    }
+    });
 
     private void OnAnalyticsClick(object? sender, RoutedEventArgs e) =>
         SwitchPage(_pages.Analytics((_topology.Project as TopologyProject)?.Root.Id), "产能分析", AnalyticsButton, showTopologyStatus: false);
@@ -290,7 +281,7 @@ public partial class MainWindow : Window
         foreach (var button in navButtons) button.Classes.Set("current", ReferenceEquals(button, activeButton));
     }
 
-    private async void OnSettingsClick(object? sender, RoutedEventArgs e)
+    private async void OnSettingsClick(object? sender, RoutedEventArgs e) => await RunSafeAsync("打开设置失败", async () =>
     {
         MainContent.IsPaneOpen = false;
         var currentPath = (_topology.Project as TopologyProject)?.DatabaseFilePath;
@@ -311,6 +302,12 @@ public partial class MainWindow : Window
             try { SyncRecipeDirectories(_settings.RecipeDirectory); }
             catch (Exception ex) { ProjectError.Show("读取配方目录失败", ex); }
         }
+    });
+
+    private async Task RunSafeAsync(string title, Func<Task> action)
+    {
+        try { await action(); }
+        catch (Exception ex) { ProjectError.Show(title, ex); }
     }
 
     private static string FlowDirectoryOf(string recipeDirectory) => Path.Combine(recipeDirectory, "Flows");
@@ -391,6 +388,7 @@ public partial class MainWindow : Window
     protected override void OnClosed(EventArgs e)
     {
         if (_auth is not null) _auth.CurrentUserChanged -= OnCurrentUserChanged;
+        _monitor.Dispose();
         _log.Dispose();
         _scan.Dispose();
         _pages.Dispose();

@@ -144,10 +144,10 @@ public sealed class TopologyPageViewModel : INotifyPropertyChanged
         if (!CanGenerateTopology || _editor is not { } editor)
             throw new InvalidOperationException("请先打开空项目，并确认没有待应用的数量。");
 
+        var project = Project ?? throw new InvalidOperationException("当前没有打开项目。");
         IsBusy = true;
         try
         {
-            var project = Project ?? throw new InvalidOperationException("当前没有打开项目。");
             await Task.Run(() =>
             {
                 editor.GenerateRegularTopology(plan, cancellationToken);
@@ -164,6 +164,12 @@ public sealed class TopologyPageViewModel : INotifyPropertyChanged
             SelectedNode = root;
             CountText = CurrentCount.ToString();
             Notify(nameof(CurrentCount));
+        }
+        catch
+        {
+            _editor = await Task.Run(() => new TopologyEditor(project));
+            Notify(nameof(HasUnsavedChanges), nameof(CanSave), nameof(CanGenerateTopology), nameof(Status));
+            throw;
         }
         finally
         {

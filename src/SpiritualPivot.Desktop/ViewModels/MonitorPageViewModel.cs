@@ -7,7 +7,7 @@ using SpiritualPivot.Kernel.Topology;
 
 namespace SpiritualPivot.Desktop.ViewModels;
 
-public sealed class MonitorPageViewModel : INotifyPropertyChanged
+public sealed class MonitorPageViewModel : INotifyPropertyChanged, IDisposable
 {
     private static readonly IReadOnlyDictionary<Guid, MonitorProductInfo> NoProducts = new Dictionary<Guid, MonitorProductInfo>();
 
@@ -108,7 +108,7 @@ public sealed class MonitorPageViewModel : INotifyPropertyChanged
         var generation = _scanGeneration;
         var refresh = new CancellationTokenSource();
         var token = refresh.Token;
-        _scanRefresh = refresh;
+        Interlocked.Exchange(ref _scanRefresh, refresh)?.Cancel();
         MonitorScanResult result;
         try
         {
@@ -125,7 +125,7 @@ public sealed class MonitorPageViewModel : INotifyPropertyChanged
         }
         finally
         {
-            if (ReferenceEquals(_scanRefresh, refresh)) _scanRefresh = null;
+            Interlocked.CompareExchange(ref _scanRefresh, null, refresh);
             refresh.Dispose();
         }
 
@@ -137,8 +137,13 @@ public sealed class MonitorPageViewModel : INotifyPropertyChanged
     internal void CancelScanRefresh()
     {
         _scanGeneration++;
-        _scanRefresh?.Cancel();
-        _scanRefresh = null;
+        Interlocked.Exchange(ref _scanRefresh, null)?.Cancel();
+    }
+
+    public void Dispose()
+    {
+        CancelScanRefresh();
+        ProductDataChanged = null;
     }
 
     private void Load(MonitorProjectSnapshot? snapshot)

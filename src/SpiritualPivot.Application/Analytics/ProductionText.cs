@@ -39,7 +39,12 @@ public static class ProductionText
     };
 
     public static string FailureOf(Quantity quantity, FailureDirection direction) =>
-        QuantityOf(quantity) + (direction == FailureDirection.High ? "过高" : "过低");
+        QuantityOf(quantity) + direction switch
+        {
+            FailureDirection.High => "过高",
+            FailureDirection.Low => "过低",
+            _ => throw new ArgumentOutOfRangeException(nameof(direction), direction, "未知的超限方向。")
+        };
 
     public static string RecipeOf(ProductionRecipe recipe) =>
         recipe.ProductModel is { } model ? $"{recipe.RecipeName} · {model}" : recipe.RecipeName;
@@ -55,9 +60,12 @@ public static class ProductionText
         yield is { } value ? value.ToString("0.00%", CultureInfo.InvariantCulture) : Undefined;
 
     /// <summary>时长写成时:分:秒，超过一天继续累加小时。</summary>
-    public static string DurationOf(TimeSpan? duration) => duration is { } value
-        ? string.Create(CultureInfo.InvariantCulture, $"{(long)value.TotalHours:00}:{value.Minutes:00}:{value.Seconds:00}")
-        : Undefined;
+    public static string DurationOf(TimeSpan? duration)
+    {
+        if (duration is not { } value) return Undefined;
+        if (value < TimeSpan.Zero) throw new ArgumentOutOfRangeException(nameof(duration), value, "测试时长不能为负。");
+        return string.Create(CultureInfo.InvariantCulture, $"{(long)value.TotalHours:00}:{value.Minutes:00}:{value.Seconds:00}");
+    }
 
     /// <summary>时段名称，当天有重复小时时标出时差。</summary>
     public static string BucketOf(ProductionSummary summary, ProductionBucket bucket)

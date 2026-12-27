@@ -125,9 +125,13 @@ public sealed class CanSignalCodecTests
             ["Voltage"] = 61, ["Enable"] = 1
         }));
 
-        // 解码错误 ID、远程帧与短载荷。
+        // 解码错误 ID、远程帧、短载荷与 Classic/FD 帧类型不匹配。
         Assert.Throws<ArgumentException>(() => CanSignalCodec.Decode(spec, new CanFrame(0x121, new byte[8]), T0));
         Assert.Throws<FormatException>(() => CanSignalCodec.Decode(spec, new CanFrame(0x120, [], isRemote: true), T0));
         Assert.Throws<FormatException>(() => CanSignalCodec.Decode(spec, new CanFrame(0x120, new byte[4]), T0));
+        Assert.Throws<FormatException>(() => CanSignalCodec.Decode(spec, new CanFrame(0x120, new byte[8], isFd: true), T0));
+
+        var fdSpec = new CanMessageSpec("FdCtrl", 0x122, 8, [new CanSignalSpec("Enable", 0, 1)], isFd: true);
+        Assert.Throws<FormatException>(() => CanSignalCodec.Decode(fdSpec, new CanFrame(0x122, new byte[8], isFd: false), T0));
     }
 }

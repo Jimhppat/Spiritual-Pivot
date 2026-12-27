@@ -42,6 +42,10 @@ internal static class StepPlanFormat
                 writer.WriteNumber(RepeatField, loop.Count);
                 WriteItems(writer, ItemsField, loop.Items);
             }
+            else
+            {
+                throw new InvalidDataException($"不支持的流程项类型：{item?.GetType().Name ?? "null"}。");
+            }
             writer.WriteEndObject();
         }
         writer.WriteEndArray();
@@ -77,13 +81,16 @@ internal static class StepPlanFormat
         if (element.ValueKind != JsonValueKind.Object || !element.TryGetProperty(RepeatField, out _))
             return ReadStep(element);
         var loop = new JsonFields(element, "循环", RepeatField, ItemsField);
-        return new PlanLoop(loop.Integer(RepeatField), ReadItems(loop, ItemsField));
+        var repeat = loop.Integer(RepeatField);
+        if (repeat < 1) throw new InvalidDataException("循环次数必须为正整数。");
+        return new PlanLoop(repeat, ReadItems(loop, ItemsField));
     })];
 
     private static PlanStep ReadStep(JsonElement element)
     {
         var step = new JsonFields(element, "步骤", IdField, FunctionField, EndField, ContactorField, DurationField, UnitField);
         var id = step.Id(IdField);
+        if (id == Guid.Empty) throw new InvalidDataException("步骤标识不能为空 UUID。");
         var code = step.Text(FunctionField);
         if (string.IsNullOrWhiteSpace(code) || code.Any(char.IsControl))
             throw new InvalidDataException("步骤字段“function”不能为空或包含控制字符。");
@@ -100,7 +107,7 @@ internal static class StepPlanFormat
         StepDelay? delay = null;
         if (step.Has(DurationField) || step.Has(UnitField))
         {
-            if (!FlowFunctions.IsTiming(code))
+            if (!FlowFunctions.IsTiming(code) || isEnd)
                 throw new InvalidDataException($"步骤“{code}”不支持延时字段。");
             var duration = step.Number(DurationField);
             if (duration <= 0)
@@ -123,10 +130,12 @@ internal static class StepPlanFormat
             .OrderBy(key => ParamOrder.TryGetValue(key, out var idx) ? idx : int.MaxValue)
             .ThenBy(key => key, StringComparer.Ordinal))
         {
+            if (string.IsNullOrWhiteSpace(key) || key.Any(char.IsControl))
+                throw new InvalidDataException("步骤参数名不能为空或包含控制字符。");
             var value = values[key];
             if (value.IsNumber && value.Number is { } number && double.IsFinite(number))
                 writer.WriteNumber(key, number);
-            else if (!value.IsNumber && value.Text is { } text)
+            else if (!value.IsNumber && value.Text is { } text && !text.Any(char.IsControl))
                 writer.WriteString(key, text);
             else
                 throw new InvalidDataException($"步骤参数“{key}”数值无效。");

@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Media;
@@ -9,6 +10,7 @@ namespace SpiritualPivot.Desktop.Views;
 public partial class MonitorPage : ContentPage
 {
     private MonitorPageViewModel? _observed;
+    private bool _isAttached;
     private bool _isDetailOpen;
 
     public event EventHandler? NavigateToTopologyRequested;
@@ -21,11 +23,37 @@ public partial class MonitorPage : ContentPage
 
     private MonitorPageViewModel? ViewModel => DataContext as MonitorPageViewModel;
 
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        _isAttached = true;
+        SyncObserved();
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        _isAttached = false;
+        if (_observed is not null)
+        {
+            _observed.ProductDataChanged -= OnProductDataChanged;
+            _observed.CancelScanRefresh();
+            _observed = null;
+        }
+        base.OnDetachedFromVisualTree(e);
+    }
+
     protected override void OnDataContextChanged(EventArgs e)
     {
         base.OnDataContextChanged(e);
+        SyncObserved();
+    }
+
+    private void SyncObserved()
+    {
+        var target = _isAttached ? ViewModel : null;
+        if (ReferenceEquals(_observed, target)) return;
         if (_observed is not null) _observed.ProductDataChanged -= OnProductDataChanged;
-        _observed = ViewModel;
+        _observed = target;
         if (_observed is not null) _observed.ProductDataChanged += OnProductDataChanged;
     }
 

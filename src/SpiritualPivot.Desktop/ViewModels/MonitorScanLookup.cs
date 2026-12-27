@@ -46,14 +46,22 @@ internal static class MonitorScanLookup
         string? current = null;
         try
         {
-            foreach (var path in SqliteScanSessionStore.ListSessionFiles(source.DatabaseFilePath, source.IsSimulated))
+            cancellationToken.ThrowIfCancellationRequested();
+            var files = SqliteScanSessionStore.ListSessionFiles(source.DatabaseFilePath, source.IsSimulated);
+            var otherDir = Path.GetFullPath(SqliteScanSessionStore.GetSessionsDirectory(source.DatabaseFilePath, !source.IsSimulated));
+            if (source.Active is { } external && external.ProjectId == source.ProjectId
+                && !IsInDirectory(source.ActiveFilePath, otherDir)
+                && !files.Any(path => IsSameFile(path, source.ActiveFilePath)))
+                Collect(external, expectedCounts, found);
+
+            foreach (var path in files)
             {
+                if (found.Count == expectedCounts.Count) break;
                 cancellationToken.ThrowIfCancellationRequested();
                 current = path;
                 var session = source.Active is { } active && IsSameFile(path, source.ActiveFilePath)
                     ? active : Copy(SqliteScanSessionStore.ReadOnlySnapshot(path));
                 if (session.ProjectId == source.ProjectId) Collect(session, expectedCounts, found);
-                if (found.Count == expectedCounts.Count) break;
             }
 
             return new(found, true);
@@ -79,6 +87,16 @@ internal static class MonitorScanLookup
 
     private static bool IsSameFile(string path, string? activeFilePath) =>
         string.Equals(Path.GetFullPath(path), activeFilePath, StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsInDirectory(string? filePath, string directory)
+    {
+        if (string.IsNullOrWhiteSpace(filePath)) return false;
+        var parent = Path.GetDirectoryName(Path.GetFullPath(filePath));
+        return string.Equals(
+            parent?.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
+            directory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
+            StringComparison.OrdinalIgnoreCase);
+    }
 
     private static MonitorScanSnapshot Copy(ScanSession session) =>
         new(session.SessionId, session.ProjectId, session.CreatedAt, session.Nodes

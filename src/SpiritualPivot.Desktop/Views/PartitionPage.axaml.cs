@@ -52,17 +52,22 @@ public partial class PartitionPage : ContentPage
     private async void OnDeleteGroupClick(object? sender, RoutedEventArgs e)
     {
         if (ViewModel is not { SelectedGroup: { } group } vm || Owner is not { } owner) return;
-        if (vm.IsBranch)
+        try
         {
-            owner.ProjectError.Show($"无法删除{vm.Label}", new InvalidOperationException($"请先移出下级{vm.Label}。"));
-            return;
-        }
-        var bound = vm.HasBoundPoints;
-        if ((group.MemberCount > 0 || bound) &&
-            !await ProjectDialog.ConfirmAsync(owner, $"删除{vm.Label}", $"{group.Name}\n\n删除后其中的节点不再属于任何{vm.Label}。{(bound ? "绑定的点位会保留，变为未绑定。" : "")}", "删除"))
-            return;
+            if (vm.IsBranch)
+            {
+                owner.ProjectError.Show($"无法删除{vm.Label}", new InvalidOperationException($"请先移出下级{vm.Label}。"));
+                return;
+            }
+            var bound = vm.HasBoundPoints;
+            if ((group.MemberCount > 0 || bound) &&
+                !await ProjectDialog.ConfirmAsync(owner, $"删除{vm.Label}", $"{group.Name}\n\n删除后其中的节点不再属于任何{vm.Label}。{(bound ? "绑定的点位会保留，变为未绑定。" : "")}", "删除"))
+                return;
+            if (ViewModel?.SelectedGroup?.Id != group.Id) return;
 
-        Run($"无法删除{vm.Label}", vm => vm.DeleteSelectedGroup());
+            Run($"无法删除{vm.Label}", current => current.DeleteSelectedGroup());
+        }
+        catch (Exception ex) { owner.ProjectError.Show($"无法删除{vm.Label}", ex); }
     }
 
     private void OnMemberClick(object? sender, RoutedEventArgs e)

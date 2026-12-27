@@ -166,10 +166,10 @@ public sealed class ZonePointRow(PlcPoint point, string module, bool showRolePic
     private static int IndexOfRole(PointRole role)
     {
         var code = PointBindings.ContactorCodeOf(role);
-        if (code is null) return 0;
+        if (code is null) return -1;
         for (var i = 0; i < PlcContactorTypes.All.Count; i++)
             if (PlcContactorTypes.All[i].Code == code) return i;
-        return 0;
+        return -1;
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;

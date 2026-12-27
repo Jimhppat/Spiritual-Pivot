@@ -91,7 +91,7 @@ public static class GroupRecipePlanner
         ArgumentNullException.ThrowIfNull(recipe);
 
         var issues = new List<string>();
-        if (controlPlan.Conflict is not null) issues.Add(controlPlan.Conflict);
+        if (controlPlan.Nodes.Count == 0) issues.Add("控制组没有物理成员。");
 
         var (powerCount, loadCount) = CountChannelRoles(controlPlan.Channels, projectChannels);
         if (!TryValidateFlowBinding(recipe, flow, issues))
@@ -175,7 +175,7 @@ public static class GroupRecipePlanner
         ControlPlan controlPlan, IReadOnlyList<PlcContactorType> requiredTypes, List<string> issues)
     {
         var list = new List<GroupContactorBinding>();
-        var hasConflict = controlPlan.Conflict is not null;
+        var hasConflict = false;
         foreach (var ct in requiredTypes)
         {
             var res = controlPlan.GetContactor(ct.Code);

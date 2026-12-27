@@ -184,6 +184,23 @@ public sealed class StepEditorTests
     }
 
     [Fact]
+    public void UnknownDelayUnitAndUnknownContactor_ArePreservedWithNegativeIndexAndFlagged()
+    {
+        var editor = Open(new StepPlan([
+            new PlanStep("wait", delay: new(StepParamValue.FromNumber(5), "days")),
+            new PlanStep("plc", false, contactor: "custom_xyz")
+        ]));
+        var waitStep = (StepEdit)editor.Rows[0].Item;
+        var plcStep = (StepEdit)editor.Rows[1].Item;
+
+        Assert.Equal((-1, "days", true), (waitStep.DelayUnitIndex, waitStep.DelayUnitCode, waitStep.IsDelayInvalid));
+        Assert.Equal((-1, "custom_xyz", "custom_xyz"), (plcStep.ContactorIndex, plcStep.ContactorCode, plcStep.LaneLabel));
+        Assert.Contains(Problems(editor), text => text.Contains("days"));
+        Assert.Contains(Problems(editor), text => text.Contains("custom_xyz"));
+        Assert.False(editor.Save());
+    }
+
+    [Fact]
     public void Save_WritesKernelCodes_AndChecksFlowName()
     {
         var editor = Open("+P (+L -L)2 -P");

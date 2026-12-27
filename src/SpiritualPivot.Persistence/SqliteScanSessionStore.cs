@@ -104,6 +104,8 @@ public sealed class SqliteScanSessionStore : IScanSessionStore
     public static SqliteScanSessionStore Create(string projectDatabaseFilePath, ScanSession session, bool simulated = false)
     {
         ArgumentNullException.ThrowIfNull(session);
+        if (session.ScannedTotal > 0)
+            throw new ArgumentException("新建扫描会话文件前不能已有已扫条码。", nameof(session));
 
         var directory = GetSessionsDirectory(projectDatabaseFilePath, simulated);
         Directory.CreateDirectory(directory);
@@ -142,8 +144,15 @@ public sealed class SqliteScanSessionStore : IScanSessionStore
     public static ScanSession ReadOnlySnapshot(string filePath)
     {
         var fullPath = Path.GetFullPath(filePath);
-        using var connection = SqliteDatabase.OpenConnection(fullPath, SqliteOpenMode.ReadOnly, defaultTimeout: 1, foreignKeys: true);
-        return Load(connection, ReadFormatVersion(connection), fullPath);
+        try
+        {
+            using var connection = SqliteDatabase.OpenConnection(fullPath, SqliteOpenMode.ReadOnly, defaultTimeout: 1, foreignKeys: true);
+            return Load(connection, ReadFormatVersion(connection), fullPath);
+        }
+        catch (SqliteException ex) when (ex.SqliteErrorCode is SqliteDatabase.CorruptErrorCode or SqliteDatabase.NotADatabaseErrorCode)
+        {
+            throw new InvalidDataException($"扫描会话文件损坏或不是有效的 SQLite 数据库：{fullPath}。", ex);
+        }
     }
 
     public void SaveBarcode(ScanSlot slot, string value, DateTimeOffset scannedAt)
@@ -219,6 +228,11 @@ public sealed class SqliteScanSessionStore : IScanSessionStore
             connection.Dispose();
             throw new IOException($"扫描会话正被其他程序使用：{filePath}。", ex);
         }
+        catch (SqliteException ex) when (ex.SqliteErrorCode is SqliteDatabase.CorruptErrorCode or SqliteDatabase.NotADatabaseErrorCode)
+        {
+            connection.Dispose();
+            throw new InvalidDataException($"扫描会话文件损坏或不是有效的 SQLite 数据库：{filePath}。", ex);
+        }
         catch { connection.Dispose(); throw; }
     }
 
@@ -253,7 +267,7 @@ public sealed class SqliteScanSessionStore : IScanSessionStore
                 header.ControlGroupId is null ? null : ParseGuid(header.ControlGroupId),
                 header.ControlGroupName);
         }
-        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or FormatException or SqliteException)
+        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or FormatException or KeyNotFoundException or SqliteException)
         {
             throw new InvalidDataException($"扫描会话文件损坏或内容非法：{filePath}。{ex.Message}", ex);
         }

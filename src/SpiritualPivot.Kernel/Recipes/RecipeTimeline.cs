@@ -130,7 +130,9 @@ public sealed class RecipeTimeline
             gScan.GroupCycleSeconds = ScanItems(groups[i].Items, 0, gScan, packMap, rails, railSteps, out _);
             if (groups[i].TotalDuration is { } gd && StepParameters.TryConvertDurationSeconds(gd.Duration, gd.Unit, out var gTarget))
                 gScan.GroupTargetSeconds = gTarget;
-            gScan.EffectiveSeconds = gScan.GroupTargetSeconds ?? (gScan.IsOverflow ? 0 : gScan.GroupCycleSeconds);
+            gScan.EffectiveSeconds = gScan.GroupCycleSeconds > 0 || gScan.IsOverflow
+                ? (gScan.GroupTargetSeconds ?? (gScan.IsOverflow ? 0 : gScan.GroupCycleSeconds))
+                : 0;
 
             plan.Groups.Add(gScan);
             plan.InvalidCount += gScan.InvalidCount;

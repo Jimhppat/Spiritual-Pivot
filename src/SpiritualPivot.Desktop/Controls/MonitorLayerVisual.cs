@@ -8,7 +8,7 @@ using SpiritualPivot.Application.Monitoring;
 namespace SpiritualPivot.Desktop.Controls;
 
 /// <summary>产品格的按下与悬停回调。</summary>
-internal sealed record MonitorCellHandlers(Action<Guid, int> Pressed, Func<Guid, Control?> OpenTip);
+internal sealed record MonitorCellHandlers(Action<Guid, int> Pressed, Func<Guid, Control?> OpenTip, Action<Guid> CloseTip);
 
 /// <summary>单层监控卡片与产品格视觉构建器。</summary>
 internal sealed class MonitorLayerVisual(
@@ -181,6 +181,11 @@ internal sealed class MonitorLayerVisual(
         {
             if (handlers.OpenTip(productId) is { } content) tip.Content = content;
             else e.Cancel = true;
+        });
+        ToolTip.AddToolTipClosingHandler(cellBorder, (_, _) =>
+        {
+            tip.Content = null;
+            handlers.CloseTip(productId);
         });
 
         return cellBorder;

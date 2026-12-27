@@ -59,7 +59,7 @@ internal sealed class MainPages(
         {
             _partitionPage = new PartitionPage { DataContext = partitions };
             _partitionPage.NavigateToTopologyRequested += (_, _) => showTopology();
-            _partitionPage.SaveRequested += async (_, _) => { await saveTopologyAsync(); partitions.Reload(); };
+            _partitionPage.SaveRequested += (_, _) => SaveAndReload(partitions.Reload);
         }
 
         partitions.Reload();
@@ -72,7 +72,7 @@ internal sealed class MainPages(
         {
             _channelMapPage = new ChannelMapPage { DataContext = channelMap };
             _channelMapPage.NavigateToTopologyRequested += (_, _) => showTopology();
-            _channelMapPage.SaveRequested += async (_, _) => { await saveTopologyAsync(); channelMap.Reload(); };
+            _channelMapPage.SaveRequested += (_, _) => SaveAndReload(channelMap.Reload);
         }
 
         channelMap.Reload();
@@ -85,7 +85,7 @@ internal sealed class MainPages(
         {
             _connectionPage = new ConnectionPage { DataContext = connections };
             _connectionPage.NavigateToTopologyRequested += (_, _) => showTopology();
-            _connectionPage.SaveRequested += async (_, _) => await saveTopologyAsync();
+            _connectionPage.SaveRequested += (_, _) => SaveAndReload();
         }
 
         connections.Reload();
@@ -102,7 +102,7 @@ internal sealed class MainPages(
                 if (points.HasProject) showConnections();
                 else showTopology();
             };
-            _pointPage.SaveRequested += async (_, _) => { await saveTopologyAsync(); points.Reload(); };
+            _pointPage.SaveRequested += (_, _) => SaveAndReload(points.Reload);
         }
 
         points.Reload();
@@ -162,5 +162,15 @@ internal sealed class MainPages(
         monitor.CancelScanRefresh();
         (_blackBoxPage?.DataContext as IDisposable)?.Dispose();
         _analyticsPage?.ViewModel.Dispose();
+    }
+
+    private async void SaveAndReload(Action? reload = null)
+    {
+        try
+        {
+            await saveTopologyAsync();
+            reload?.Invoke();
+        }
+        catch (Exception ex) { AppLog.Failure("项目", "保存项目失败", ex); }
     }
 }

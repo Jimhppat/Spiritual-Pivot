@@ -51,7 +51,7 @@ public sealed class TransportFactory : ITransportFactory
     {
         token.ThrowIfCancellationRequested();
         // Windows 下端口不存在时直接返回，不调用 Open。
-        if (OperatingSystem.IsWindows() && serial.PortName.StartsWith("COM", StringComparison.Ordinal)
+        if (OperatingSystem.IsWindows() && serial.PortName.StartsWith("COM", StringComparison.OrdinalIgnoreCase)
             && QueryDosDevice(serial.PortName, new char[512], 512) == 0 && Marshal.GetLastWin32Error() == 2)
             return new TransportOpenResult(ConnectionFailure.MissingPort(serial, available:
                 [.. SerialPort.GetPortNames().Distinct().OrderBy(name => name.Length).ThenBy(name => name, StringComparer.Ordinal)]));
@@ -69,6 +69,7 @@ public sealed class TransportFactory : ITransportFactory
                 SerialFlowControl.Software => Handshake.XOnXOff, _ => throw new ArgumentOutOfRangeException(nameof(serial))
             };
             port.ReadTimeout = 50;
+            port.WriteTimeout = 2000;
             token.ThrowIfCancellationRequested();
             port.Open();
             token.ThrowIfCancellationRequested();

@@ -72,8 +72,9 @@ public static class FlowFunctions
             : functionCode;
 
     /// <summary>解析配对键对应的功能及可选接触器类型。</summary>
-    public static bool TryParsePairKey(string key, out FlowFunction function, out PlcContactorType? contactor)
+    public static bool TryParsePairKey(string? key, out FlowFunction function, out PlcContactorType? contactor)
     {
+        if (string.IsNullOrEmpty(key)) { function = null!; contactor = null; return false; }
         if (key.StartsWith($"{Plc.Code}:", StringComparison.Ordinal))
         {
             function = Plc;
@@ -81,7 +82,7 @@ public static class FlowFunctions
             return contactor is not null;
         }
         contactor = null;
-        if (Find(key) is { } found) { function = found; return true; }
+        if (Find(key) is { IsPair: true } found && !IsPlc(found.Code)) { function = found; return true; }
         function = null!;
         return false;
     }
@@ -91,8 +92,9 @@ public static class FlowFunctions
     {
         if (Find(functionCode) is not { } fn) return functionCode;
         if (!IsPlc(functionCode)) return fn.TextOf(isEnd);
-        var label = PlcContactorTypes.Resolve(contactorCode)?.Label ?? contactorCode ?? PlcContactorTypes.Default.Label;
-        return $"{fn.TextOf(isEnd)} · {label}";
+        var label = contactorCode is null ? PlcContactorTypes.Default.Label
+            : PlcContactorTypes.Find(contactorCode)?.Label ?? contactorCode.Trim();
+        return label.Length > 0 ? $"{fn.TextOf(isEnd)} · {label}" : fn.TextOf(isEnd);
     }
 
     /// <summary>判断在当前已开启集合下能否插入该步骤。</summary>

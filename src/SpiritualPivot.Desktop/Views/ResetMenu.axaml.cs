@@ -1,5 +1,6 @@
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using SpiritualPivot.Desktop.Logging;
 using SpiritualPivot.Desktop.ViewModels;
 
 namespace SpiritualPivot.Desktop.Views;
@@ -11,6 +12,12 @@ public partial class ResetMenu : UserControl
 
     private async void OnItemClick(object? sender, RoutedEventArgs e)
     {
-        if (DataContext is ResetViewModel reset && sender is Button { DataContext: ResetItemViewModel item }) await reset.RunAsync(item);
+        if (DataContext is not ResetViewModel reset || sender is not Button { DataContext: ResetItemViewModel item }) return;
+        try { await reset.RunAsync(item); }
+        catch (Exception ex)
+        {
+            if (TopLevel.GetTopLevel(this) is MainWindow owner) owner.ProjectError.Show("复位失败", ex);
+            else AppLog.Failure("复位", "执行复位失败", ex);
+        }
     }
 }

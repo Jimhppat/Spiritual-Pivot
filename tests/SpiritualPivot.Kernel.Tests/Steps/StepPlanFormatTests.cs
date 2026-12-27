@@ -218,11 +218,11 @@ public sealed class StepPlanFormatTests : IDisposable
     [Fact]
     public void UnknownCodeAndWrongOrderInFlow_StillOpen_AndAreReportedByKernel()
     {
-        var edited = GoodFlow.Replace(",\"end\":true", "").Replace("\"repeat\":3", "\"repeat\":0")
+        var edited = GoodFlow.Replace(",\"end\":true", "")
             .Replace("\"function\":\"load\"", "\"function\":\"legacy_fan\"");
         var flow = LoadFlow(edited);
         Assert.Equal(
-            ["循环次数应为正整数。", "不支持的功能“legacy_fan”。", "不支持的功能“legacy_fan”。", "前一次“上电”还没有“下电”。", "前一次“吸合 · 主电源接触器”还没有“断开 · 主电源接触器”。", "缺少“断开 · 主电源接触器”。", "缺少“下电”。"],
+            ["不支持的功能“legacy_fan”。", "不支持的功能“legacy_fan”。", "前一次“上电”还没有“下电”。", "前一次“吸合 · 主电源接触器”还没有“断开 · 主电源接触器”。", "缺少“断开 · 主电源接触器”。", "缺少“下电”。"],
             StepPlanAnalysis.Run(flow.Plan).Problems.Select(item => item.Message));
     }
 
@@ -230,8 +230,10 @@ public sealed class StepPlanFormatTests : IDisposable
     [InlineData("\"function\":\"power\"", "\"function\":\"\"", "不能为空或包含控制字符")]
     [InlineData("\"function\":\"power\"", "\"function\":123", "必须为字符串")]
     [InlineData($"\"id\":\"{PowerOnIdText}\"", "\"id\":\"not-a-uuid\"", "必须为标准 UUID")]
+    [InlineData($"\"id\":\"{PowerOnIdText}\"", "\"id\":\"00000000-0000-0000-0000-000000000000\"", "步骤标识不能为空")]
     [InlineData("\"function\":\"power\"", "\"function\":\"power\",\"params\":{\"voltage\":12}", "步骤包含未知字段“params”")]
     [InlineData("\"function\":\"power\"", "\"function\":\"power\",\"duration\":500,\"unit\":\"ms\"", "不支持延时字段")]
+    [InlineData("\"function\":\"wait\",\"duration\":500,\"unit\":\"ms\"", "\"function\":\"wait\",\"end\":true,\"duration\":500,\"unit\":\"ms\"", "不支持延时字段")]
     [InlineData("\"function\":\"plc\"", "\"function\":\"plc\",\"duration\":500,\"unit\":\"ms\"", "不支持延时字段")]
     [InlineData("\"function\":\"plc\"", "\"function\":\"plc\",\"contactor\":\"bogus\"", "不支持的接触器类型")]
     [InlineData("\"function\":\"power\"", "\"function\":\"power\",\"contactor\":\"main_power\"", "不支持接触器类型字段")]
@@ -240,6 +242,7 @@ public sealed class StepPlanFormatTests : IDisposable
     [InlineData("\"duration\":500", "\"duration\":0", "必须大于 0")]
     [InlineData("\"unit\":\"ms\"", "\"unit\":\"us\"", "不支持的时间单位")]
     [InlineData("\"end\":true", "\"end\":1", "必须为 true 或 false")]
+    [InlineData("\"repeat\":3", "\"repeat\":0", "循环次数必须为正整数")]
     [InlineData("\"repeat\":3", "\"repeat\":1.5", "必须为整数")]
     [InlineData("\"repeat\":3,", "\"repeat\":3,\"repeat\":4,", "重复的“repeat”")]
     [InlineData("\"version\": 1", "\"version\": 2", "升级软件")]
@@ -278,6 +281,28 @@ public sealed class StepPlanFormatTests : IDisposable
         var overflow = GoodRecipeV3.Replace("\"duration\":20,\"unit\":\"min\"", "\"duration\":1e308,\"unit\":\"h\"");
         Assert.NotEqual(GoodRecipeV3, overflow);
         Assert.Contains("超出可计算范围", Assert.Throws<InvalidDataException>(() => LoadRecipe(overflow)).Message);
+    }
+
+    [Fact]
+    public void WriteParamMap_RejectsBlankOrControlCharactersOnSave()
+    {
+        var flowId = Guid.Parse(FlowIdText);
+        var stepId = Guid.Parse(PowerOnIdText);
+        var badKeyPack = new RecipeParameterPack(Guid.CreateVersion7(), "坏键",
+            new Dictionary<Guid, IReadOnlyDictionary<string, StepParamValue>>
+            {
+                [stepId] = new Dictionary<string, StepParamValue> { ["bad\nkey"] = StepParamValue.FromNumber(1) }
+            });
+        var badValPack = new RecipeParameterPack(Guid.CreateVersion7(), "坏值",
+            new Dictionary<Guid, IReadOnlyDictionary<string, StepParamValue>>
+            {
+                [stepId] = new Dictionary<string, StepParamValue> { ["mode"] = StepParamValue.FromText("CC\0") }
+            });
+
+        Assert.Throws<InvalidDataException>(() => _recipeStore.Create(_root, "bad-key",
+            new BurnInRecipe("配方", "产品") { FlowId = flowId, ParameterPacks = [badKeyPack] }));
+        Assert.Throws<InvalidDataException>(() => _recipeStore.Create(_root, "bad-val",
+            new BurnInRecipe("配方", "产品") { FlowId = flowId, ParameterPacks = [badValPack] }));
     }
 
     private TestFlow LoadFlow(string text)

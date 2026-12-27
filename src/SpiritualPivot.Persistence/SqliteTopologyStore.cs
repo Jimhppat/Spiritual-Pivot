@@ -1,3 +1,4 @@
+using System.Data;
 using Dapper;
 using Microsoft.Data.Sqlite;
 using SpiritualPivot.Application.Topology;
@@ -97,23 +98,26 @@ internal static class SqliteTopologyStore
         if (!SqliteDatabase.TableExists(connection, transaction, SettingsTableName))
             return BarcodeDefaultProfile.Empty;
 
-        var row = connection.QuerySingleOrDefault<BarcodeDefaultsRow>(
-            """
-            SELECT ProjectId, CabinetDefaultCount, LayerDefaultCount, SlotDefaultCount,
-                   FixtureDefaultCount, ProductPositionDefaultCount
-            FROM ProjectSettings WHERE ProjectId = @ProjectId;
-            """, new { ProjectId = projectId }, transaction);
-        if (row is null) return BarcodeDefaultProfile.Empty;
-
         try
         {
+            var row = connection.QuerySingleOrDefault<BarcodeDefaultsRow>(
+                """
+                SELECT ProjectId, CabinetDefaultCount, LayerDefaultCount, SlotDefaultCount,
+                       FixtureDefaultCount, ProductPositionDefaultCount
+                FROM ProjectSettings WHERE ProjectId = @ProjectId;
+                """, new { ProjectId = projectId }, transaction);
+            if (row is null) return BarcodeDefaultProfile.Empty;
+
             var profile = new BarcodeDefaultProfile(
                 row.CabinetDefaultCount, row.LayerDefaultCount, row.SlotDefaultCount,
                 row.FixtureDefaultCount, row.ProductPositionDefaultCount);
             profile.Validate();
             return profile;
         }
-        catch (ArgumentException ex) { throw new InvalidDataException("项目默认条码数量配置非法。", ex); }
+        catch (Exception ex) when (ex is ArgumentException or DataException or SqliteException { SqliteErrorCode: 1 })
+        {
+            throw new InvalidDataException("项目默认条码数量配置非法。", ex);
+        }
     }
 
     public static void UpsertBarcodeDefaults(

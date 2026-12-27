@@ -39,10 +39,12 @@ public sealed record FlowPhases(IReadOnlyList<PlanItem> Startup, PlanStep? Hold,
 /// <summary>纯流程结构编排：含功能先后、循环、稳定步骤标识与流程级延时。</summary>
 public sealed class StepPlan(IReadOnlyList<PlanItem> items)
 {
+    private const int MaxWalkDepth = StepPlanAnalysis.MaxDepth + 2;
+
     public IReadOnlyList<PlanItem> Items { get; } = items;
 
     /// <summary>有没有步骤用到指定功能码。</summary>
-    public bool Uses(string functionCode) => Uses(Items, functionCode);
+    public bool Uses(string functionCode) => Uses(Items, functionCode, 0);
 
     /// <summary>按顶层保持运行锚点拆分为启动段、保持运行节点与收尾段。</summary>
     public FlowPhases SplitPhases()
@@ -60,14 +62,15 @@ public sealed class StepPlan(IReadOnlyList<PlanItem> items)
     {
         var result = new List<FlowParameterStep>();
         var number = 0;
-        Collect(Items);
+        Collect(Items, 0);
         return result;
 
-        void Collect(IReadOnlyList<PlanItem> list)
+        void Collect(IReadOnlyList<PlanItem> list, int depth)
         {
+            if (depth > MaxWalkDepth) return;
             foreach (var item in list)
             {
-                if (item is PlanLoop loop) { Collect(loop.Items); continue; }
+                if (item is PlanLoop loop) { Collect(loop.Items, depth + 1); continue; }
                 var step = (PlanStep)item;
                 number++;
                 if (step.IsEnd || FlowFunctions.IsTiming(step.FunctionCode)
@@ -83,14 +86,15 @@ public sealed class StepPlan(IReadOnlyList<PlanItem> items)
     public IReadOnlyList<PlcContactorType> UsedPlcContactors()
     {
         var used = new HashSet<string>(StringComparer.Ordinal);
-        Collect(Items);
+        Collect(Items, 0);
         return [.. PlcContactorTypes.All.Where(ct => used.Contains(ct.Code))];
 
-        void Collect(IReadOnlyList<PlanItem> list)
+        void Collect(IReadOnlyList<PlanItem> list, int depth)
         {
+            if (depth > MaxWalkDepth) return;
             foreach (var item in list)
             {
-                if (item is PlanLoop loop) { Collect(loop.Items); continue; }
+                if (item is PlanLoop loop) { Collect(loop.Items, depth + 1); continue; }
                 var step = (PlanStep)item;
                 if (FlowFunctions.IsPlc(step.FunctionCode) && PlcContactorTypes.Resolve(step.Contactor) is { } ct)
                     used.Add(ct.Code);
@@ -98,8 +102,8 @@ public sealed class StepPlan(IReadOnlyList<PlanItem> items)
         }
     }
 
-    private static bool Uses(IReadOnlyList<PlanItem> items, string functionCode) =>
-        items.Any(item => item is PlanLoop loop
-            ? Uses(loop.Items, functionCode)
+    private static bool Uses(IReadOnlyList<PlanItem> items, string functionCode, int depth) =>
+        depth <= MaxWalkDepth && items.Any(item => item is PlanLoop loop
+            ? Uses(loop.Items, functionCode, depth + 1)
             : string.Equals(((PlanStep)item).FunctionCode, functionCode, StringComparison.Ordinal));
 }

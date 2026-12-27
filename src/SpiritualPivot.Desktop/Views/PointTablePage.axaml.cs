@@ -21,7 +21,7 @@ public partial class PointTablePage : ContentPage
     {
         InitializeComponent();
         // 离开页面后不再占用总线。
-        Unloaded += (_, _) => ViewModel.StopReading();
+        Unloaded += (_, _) => (DataContext as PointTablePageViewModel)?.StopReading();
     }
 
     private PointTablePageViewModel ViewModel => (PointTablePageViewModel)DataContext!;
@@ -145,34 +145,34 @@ public partial class PointTablePage : ContentPage
         catch (Exception ex) { Owner.ProjectError.Show("粘贴点位失败", ex); }
     }
 
-    private async void OnCreateClick(object? sender, RoutedEventArgs e)
+    private async void OnCreateClick(object? sender, RoutedEventArgs e) => await RunAsync("新增点位失败", async owner =>
     {
         if (ViewModel is not { CanFill: true, IsBusy: false, SelectedDevice: { } device } vm) return;
-        await new PointDialog("新增点位", vm.NewRow(), device.Areas, vm.Owners!, row => vm.Save(null, row)).ShowDialog(Owner);
-    }
+        await new PointDialog("新增点位", vm.NewRow(), device.Areas, vm.Owners!, row => vm.Save(null, row)).ShowDialog(owner);
+    });
 
-    private async void OnInsertClick(object? sender, RoutedEventArgs e)
+    private async void OnInsertClick(object? sender, RoutedEventArgs e) => await RunAsync("插入点位失败", async owner =>
     {
         if (ViewModel is not { CanEdit: true, IsBusy: false, SelectedDevice: { } device } vm) return;
         var before = vm.Selection[0];
         await new PointDialog($"插入到 {before.Address} 前面", vm.NewRow(before), device.Areas, vm.Owners!,
-            row => vm.Save(null, row, before)).ShowDialog(Owner);
-    }
+            row => vm.Save(null, row, before)).ShowDialog(owner);
+    });
 
-    private async void OnEditClick(object? sender, RoutedEventArgs e) => await EditAsync();
+    private async void OnEditClick(object? sender, RoutedEventArgs e) => await RunAsync("编辑点位失败", EditAsync);
 
-    private async void OnPointDoubleTapped(object? sender, TappedEventArgs e)
+    private async void OnPointDoubleTapped(object? sender, TappedEventArgs e) => await RunAsync("编辑点位失败", async owner =>
     {
         // 双击滚动条、空白处或输入框不打开编辑。
         if (e.Source is Control { DataContext: PointItem } source && source.FindAncestorOfType<TextBox>(includeSelf: true) is null)
-            await EditAsync();
-    }
+            await EditAsync(owner);
+    });
 
-    private async Task EditAsync()
+    private async Task EditAsync(MainWindow owner)
     {
         if (ViewModel is not { CanEdit: true, IsBusy: false, SelectedDevice: { } device } vm) return;
         var point = vm.Selection[0];
-        await new PointDialog("编辑点位", PointTable.RowOf(point), device.Areas, vm.Owners!, row => vm.Save(point, row)).ShowDialog(Owner);
+        await new PointDialog("编辑点位", PointTable.RowOf(point), device.Areas, vm.Owners!, row => vm.Save(point, row)).ShowDialog(owner);
     }
 
     private async void OnDeleteClick(object? sender, RoutedEventArgs e) => await RunAsync("删除点位失败", async owner =>
@@ -214,7 +214,7 @@ public partial class PointTablePage : ContentPage
 
     private async Task RunAsync(string title, Func<MainWindow, Task> action)
     {
-        var owner = Owner;
+        if (TopLevel.GetTopLevel(this) is not MainWindow owner) return;
         try { await action(owner); }
         catch (Exception ex) { owner.ProjectError.Show(title, ex); }
     }

@@ -25,9 +25,13 @@ public static class ProductionRecording
             throw new ArgumentException("产品位不在当前项目中。", nameof(started));
         if (started.Product.RecipeName != plan.Recipe.Name)
             throw new ArgumentException("配方与正在进行的测试不一致。", nameof(plan));
+        if (!plan.ControlPlan.Nodes.Any(member => member.NodeId == started.NodeId))
+            throw new ArgumentException("产品位不属于当前控制组。", nameof(plan));
+        if (session.Nodes.FirstOrDefault(member => member.NodeId == started.NodeId) is not { } scannedNode)
+            throw new ArgumentException("产品位不在当前扫描会话中。", nameof(session));
 
         return new(
-            runId, tree.Root.Id, tree.Root.Name, isSimulated, started.NodeId, session.GetNode(started.NodeId).Path,
+            runId, tree.Root.Id, tree.Root.Name, isSimulated, started.NodeId, scannedNode.Path,
             plan.Recipe.Name, plan.Recipe.ProductName, plan.ControlPlan.GroupId, plan.ControlPlan.Path);
     }
 

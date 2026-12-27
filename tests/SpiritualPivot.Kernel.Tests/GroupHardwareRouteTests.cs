@@ -278,6 +278,11 @@ public sealed class GroupHardwareRouteTests : IDisposable
         Assert.Contains("改名层1", afterRename.Nodes[0].Path);
 
         // 2. 仿真模式（RequireHardwareBindings: false）在未配置映射/驱动时仍允许就绪。
+        var simEditor = new TopologyEditor(spec.Project);
+        simEditor.SetChannelFunctions(
+            spec.Channels[..3].ToDictionary(id => id, _ => ChannelFunction.DcSupply),
+            models);
+        simEditor.Save();
         var (powerFlow, powerRecipe) = CreateFlowAndRecipe(includePower: true, includeLoad: false);
         var simCtx = ContextOf(spec.Project, models, requireHardwareBindings: false);
         var simReady = GroupRecipePlanner.Resolve(afterRename, powerRecipe, powerFlow, simCtx);
@@ -303,6 +308,62 @@ public sealed class GroupHardwareRouteTests : IDisposable
         Assert.True(plcOnly.IsReady);
         Assert.Single(plcOnly.ContactorBindings);
         Assert.Empty(plcOnly.FunctionHardware);
+    }
+
+    [Fact]
+    public void DuplicateLineConflict_CyclicScopeNodes_AndSimulationFunctionMismatch_FailClosedSafely()
+    {
+        using var spec = new OfflineControlProject(power: false);
+        var editor = new TopologyEditor(spec.Project);
+        var bus = editor.GetBuses().Single();
+        var psu = editor.CreateDevices(bus.Id, Supply4, "电源A", 10)[0];
+        var models = ModelLookup(TestDevices.Smart, Supply4);
+        editor.SetChannelFunctions(
+            spec.Channels[..3].ToDictionary(id => id, _ => ChannelFunction.DcSupply),
+            models);
+        editor.Save();
+
+        var controlPlan = new ControlPlanner(spec.Project).Resolve(spec.Group);
+        var (powerFlow, powerRecipe) = CreateFlowAndRecipe(includePower: true, includeLoad: false);
+
+        // 1. 同组内两条通道映射到同一 (DeviceId, Line) 必须阻断。
+        ChannelBinding[] duplicateLine =
+        [
+            new(spec.Channels[0], psu.Id, 1),
+            new(spec.Channels[1], psu.Id, 1),
+            new(spec.Channels[2], psu.Id, 2)
+        ];
+        var dupCtx = new HardwareRouteContext(
+            spec.Project.GetChannels(), duplicateLine, spec.Project.GetBuses(), spec.Project.GetDevices(), models, RequireHardwareBindings: true);
+        var dupResult = GroupRecipePlanner.Resolve(controlPlan, powerRecipe, powerFlow, dupCtx);
+        Assert.False(dupResult.IsReady);
+        Assert.Contains(dupResult.Issues, issue => issue.Contains("重复映射"));
+
+        // 2. 仿真模式下，仅配置直流供电的控制组运行拉载配方必须阻断。
+        var (loadFlow, loadRecipe) = CreateFlowAndRecipe(includePower: false, includeLoad: true, loadMode: "CC");
+        var simMismatch = GroupRecipePlanner.Resolve(controlPlan, loadRecipe, loadFlow,
+            ContextOf(spec.Project, models, requireHardwareBindings: false));
+        Assert.False(simMismatch.IsReady);
+        Assert.Contains(simMismatch.Issues, issue => issue.Contains("拉载"));
+
+        // 3. 构造带环的 ControlScopeNode 不得陷入死循环。
+        var idA = Guid.CreateVersion7();
+        var idB = Guid.CreateVersion7();
+        var cyclicPlan = (ControlPlan)Activator.CreateInstance(
+            typeof(ControlPlan),
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic,
+            null,
+            [
+                spec.Group,
+                "环组",
+                Array.Empty<TopologyNode>(),
+                new ControlScopeNode[] { new(idA, idB, "A", IsLeaf: true), new(idB, idA, "B", IsLeaf: false) },
+                new[] { spec.Channels[0] },
+                new Dictionary<string, ContactorResolution>()
+            ],
+            null)!;
+        var cyclicResult = GroupRecipePlanner.Resolve(cyclicPlan, powerRecipe, powerFlow, dupCtx);
+        Assert.False(cyclicResult.IsReady);
     }
 
     private static HardwareRouteContext ContextOf(

@@ -162,6 +162,24 @@ public sealed class PointSwitchTests
         Assert.Equal([On, Off], plc.Written);
     }
 
+    [Fact]
+    public async Task PulseSwitch_TimeoutDuringOffWrite_RetriesAndCompletes()
+    {
+        var offAttempts = 0;
+        _access.Reads.Enqueue(Task.FromResult<ushort?>(0));
+        _access.Write = () =>
+        {
+            if (_access.Written[^1] == Off && ++offAttempts == 1)
+                return Task.FromException<PointWriteResult>(new TimeoutException("写超时"));
+            return Access.Confirm();
+        };
+
+        await using var pulse = new PulseSwitch(_access, Plc, Start, On, Off, TimeSpan.Zero);
+        var result = await pulse.SetAsync(On).WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.True(result.IsConfirmed);
+        Assert.Equal([On, Off, Off], _access.Written);
+    }
+
     private PointSwitch Create(PlcPoint point) => new LatchingSwitch(_access, Plc, point, TimeSpan.FromMilliseconds(1));
 
     private sealed class Access : IPointAccess

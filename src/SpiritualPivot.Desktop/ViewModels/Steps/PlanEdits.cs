@@ -38,6 +38,7 @@ public sealed class StepEdit : ItemEdit
     private readonly PlanEdit _plan;
     private string? _delayText;
     private int _delayUnitIndex;
+    private string? _rawUnit;
     private string? _contactorCode;
 
     internal StepEdit(PlanEdit plan, Guid stepId, string functionCode, bool isEnd, StepDelay? delay = null, string? contactor = null)
@@ -61,6 +62,8 @@ public sealed class StepEdit : ItemEdit
         }
         else
         {
+            _delayUnitIndex = -1;
+            _rawUnit = delay.Unit;
             _delayText = FormatRawDelay(delay.Duration);
         }
     }
@@ -81,11 +84,16 @@ public sealed class StepEdit : ItemEdit
     public bool IsUnknown => Function is null;
     public string DisplayName => Function?.TextOf(IsEnd) ?? FunctionCode;
     public IReadOnlyList<string> DelayUnitLabels => DefaultUnitLabels;
-    public string DelayUnitCode => StepParameters.DelayUnitChoices[_delayUnitIndex].Code;
+    public string DelayUnitCode =>
+        _delayUnitIndex >= 0 && _delayUnitIndex < StepParameters.DelayUnitChoices.Count
+            ? StepParameters.DelayUnitChoices[_delayUnitIndex].Code
+            : _rawUnit ?? StepParameters.DelayUnitChoices[0].Code;
     public IReadOnlyList<string> ContactorLabels => DefaultContactorLabels;
     public string? ContactorCode => _contactorCode;
     public string PairKey => FlowFunctions.PairKey(FunctionCode, ContactorCode);
-    public string LaneLabel => IsPlc ? PlcContactorTypes.Resolve(ContactorCode)?.Label ?? FunctionCode : Function?.Name ?? FunctionCode;
+    public string LaneLabel => IsPlc
+        ? PlcContactorTypes.Resolve(ContactorCode)?.Label ?? (string.IsNullOrWhiteSpace(ContactorCode) ? FunctionCode : ContactorCode)
+        : Function?.Name ?? FunctionCode;
 
     /// <summary>切换内容时下拉框会短暂写入 -1，忽略。</summary>
     public int ContactorIndex
@@ -95,7 +103,7 @@ public sealed class StepEdit : ItemEdit
             if (!IsPlc) return 0;
             for (var i = 0; i < PlcContactorTypes.All.Count; i++)
                 if (PlcContactorTypes.All[i].Code == _contactorCode) return i;
-            return 0;
+            return -1;
         }
         set
         {
@@ -126,8 +134,9 @@ public sealed class StepEdit : ItemEdit
         get => _delayUnitIndex;
         set
         {
-            if (value < 0 || value >= DelayUnitLabels.Count || _delayUnitIndex == value) return;
+            if (value < 0 || value >= DelayUnitLabels.Count || (_delayUnitIndex == value && _rawUnit is null)) return;
             _delayUnitIndex = value;
+            _rawUnit = null;
             Notify(nameof(DelayUnitIndex), nameof(DelayUnitCode), nameof(IsDelayInvalid));
             _plan.OnEdited();
         }
@@ -155,7 +164,8 @@ public sealed class StepEdit : ItemEdit
         var copy = new StepEdit(_plan, Guid.CreateVersion7(), FunctionCode, IsEnd, contactor: _contactorCode)
         {
             _delayText = _delayText,
-            _delayUnitIndex = _delayUnitIndex
+            _delayUnitIndex = _delayUnitIndex,
+            _rawUnit = _rawUnit
         };
         return copy;
     }

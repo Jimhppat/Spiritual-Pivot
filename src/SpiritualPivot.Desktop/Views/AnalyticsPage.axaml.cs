@@ -22,7 +22,7 @@ public partial class AnalyticsPage : ContentPage
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnDetachedFromVisualTree(e);
-        ViewModel.Deactivate();
+        (DataContext as AnalyticsPageViewModel)?.Deactivate();
     }
 
     private void OnTodayClick(object? sender, RoutedEventArgs e) => ViewModel.UsePreset(1);
@@ -50,6 +50,7 @@ public partial class AnalyticsPage : ContentPage
             if (file.TryGetLocalPath() is { } path) await ViewModel.ExportAsync(report, path);
             else owner.ProjectError.Show("无法导出", "请选择本地文件夹。");
         }
+        catch (OperationCanceledException) { }
         catch (Exception ex) { owner.ProjectError.Show("导出产能报表失败", ex); }
     }
 }

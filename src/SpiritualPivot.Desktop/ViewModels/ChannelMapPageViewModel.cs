@@ -143,7 +143,8 @@ public sealed class ChannelMapPageViewModel : INotifyPropertyChanged
         var channels = AllChannels(editor);
         var occupied = editor.GetChannelBindings().ToLookup(item => item.DeviceId);
         var devices = editor.GetDevices().ToLookup(device => device.BusId);
-        return [.. editor.GetBuses().SelectMany(bus => devices[bus.Id].OrderBy(device => device.IsExclusive ? 0 : int.Parse(device.Address)))
+        return [.. editor.GetBuses().SelectMany(bus => devices[bus.Id]
+            .OrderBy(device => device.IsExclusive ? 0 : int.TryParse(device.Address, out var addr) ? addr : int.MaxValue))
             .Select(device => new LineModule(device, _connections.Drivers.ModelOf(device))).Where(module => module.LineCount > 0)
             .Select(module => new ModuleOption(module, ModuleName(editor, module.Device),
                 occupied[module.Device.Id].ToDictionary(item => item.Line, item => channels[item.ChannelId])))];

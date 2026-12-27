@@ -12,6 +12,7 @@ namespace SpiritualPivot.Drivers;
 public sealed class DriverLibrary
 {
     private readonly Dictionary<string, IDriver> _drivers;
+    private readonly Dictionary<string, DeviceModel> _modelsById;
 
     public DriverLibrary(IEnumerable<IDriver> drivers)
     {
@@ -20,6 +21,7 @@ public sealed class DriverLibrary
             driver.Info.Id, driver.Info.Name, driver.Profile.CategoryName, driver.MaxAddress,
             CanConfirm: driver.CanConfirm, LineCount: LinesOf(driver.Profile))
             { Modes = FunctionModes.Of(driver.Profile) })];
+        _modelsById = Models.ToDictionary(model => model.Id);
     }
 
     private static int LinesOf(DeviceLibrary.DeviceProfile profile) => profile switch
@@ -43,12 +45,21 @@ public sealed class DriverLibrary
     public static DriverLibrary Load(string directory)
     {
         var catalog = DriverCatalog.Load(directory);
+        var failures = new List<string>();
         foreach (var failure in catalog.Failures)
-            Trace.TraceWarning("[SpiritualPivot] 驱动没有加载：{0}，{1}", failure.Path, failure.Reason);
-        var library = new DriverLibrary(catalog.Drivers)
         {
-            Failures = [.. catalog.Failures.Select(failure => $"{Path.GetFileName(failure.Path)}：{failure.Reason}")]
-        };
+            Trace.TraceWarning("[SpiritualPivot] 驱动没有加载：{0}，{1}", failure.Path, failure.Reason);
+            failures.Add($"{Path.GetFileName(failure.Path)}：{failure.Reason}");
+        }
+        var unique = new List<IDriver>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var driver in catalog.Drivers)
+        {
+            if (seen.Add(driver.Info.Id)) { unique.Add(driver); continue; }
+            Trace.TraceWarning("[SpiritualPivot] 忽略重复驱动型号：{0}", driver.Info.Id);
+            failures.Add($"重复驱动型号“{driver.Info.Id}”，已跳过。");
+        }
+        var library = new DriverLibrary(unique) { Failures = [.. failures] };
         if (library.Models.Count > 0)
             Trace.TraceInformation("[SpiritualPivot] 已加载驱动：{0}", string.Join("、", library.Models.Select(model => model.Name)));
         return library;
@@ -56,7 +67,7 @@ public sealed class DriverLibrary
 
     /// <summary>缺少驱动时返回占位型号，模块仍可查看和删除。</summary>
     public DeviceModel ModelOf(DeviceDefinition device) =>
-        Models.FirstOrDefault(model => model.Id == device.Model) ??
+        _modelsById.GetValueOrDefault(device.Model) ??
         new DeviceModel(device.Model, $"缺少驱动 {device.Model}", "缺少驱动", device.IsExclusive ? null : int.MaxValue, IsMissing: true);
 
     /// <summary>有驱动的模块，只有它们能测延迟。</summary>
@@ -93,9 +104,19 @@ public sealed class DriverLibrary
                 ScanOutcome.Garbled => ScanState.Garbled,
                 _ => ScanState.Silent
             };
+            int? station = null;
+            if (result.Address.Length > 0)
+            {
+                if (!int.TryParse(result.Address, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed))
+                {
+                    Trace.TraceWarning("[SpiritualPivot] 忽略扫描到的非数字从站地址：{0}", result.Address);
+                    continue;
+                }
+                station = parsed;
+            }
             yield return new ScannedAddress(
-                result.Address.Length == 0 ? null : int.Parse(result.Address, CultureInfo.InvariantCulture), state,
-                [.. result.Drivers.Select(info => Models.Single(model => model.Id == info.Id))], result.Detail, result.Elapsed);
+                station, state,
+                [.. result.Drivers.Select(info => _modelsById[info.Id])], result.Detail, result.Elapsed);
         }
     }
 

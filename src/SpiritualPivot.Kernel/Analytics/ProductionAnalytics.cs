@@ -13,13 +13,14 @@ public static class ProductionAnalytics
         if (!Enum.IsDefined(granularity)) throw new ArgumentOutOfRangeException(nameof(granularity), granularity, "未知的时间粒度。");
         var (from, to) = GetRange(fromDate, toDate, timeZone);
 
-        var items = records.Where(record => record.EndedAt >= from && record.EndedAt < to).ToArray();
+        var all = ValidateRecords(records);
+        var items = all.Where(record => record.EndedAt >= from && record.EndedAt < to).ToArray();
         if (items.Any(record => record.IsSimulated != items[0].IsSimulated))
             throw new ArgumentException("实机和仿真的记录不能合并统计。", nameof(records));
 
         return new(
             Count(items),
-            items.Length == 0 ? null : TimeSpan.FromTicks((long)items.Average(static record => (double)record.Duration.Ticks)),
+            AverageDuration(items),
             granularity,
             CountBuckets(items, GetBoundaries(fromDate, toDate, granularity, timeZone)),
             CountRecipes(items),
@@ -41,9 +42,9 @@ public static class ProductionAnalytics
     /// <summary>列出出现过的控制组，每组取最近的名称。</summary>
     public static IReadOnlyList<ProductionGroup> ListGroups(IEnumerable<ProductionRecord> records)
     {
-        ArgumentNullException.ThrowIfNull(records);
+        var valid = ValidateRecords(records);
         var groups = new List<ProductionGroup>();
-        foreach (var project in records.GroupBy(static record => record.ProjectId))
+        foreach (var project in valid.GroupBy(static record => record.ProjectId))
         {
             var projectName = Latest(project).ProjectName;
             groups.AddRange(project.GroupBy(static record => record.ControlGroupId)
@@ -57,13 +58,35 @@ public static class ProductionAnalytics
     /// <summary>列出出现过的配方与机种。</summary>
     public static IReadOnlyList<ProductionRecipe> ListRecipes(IEnumerable<ProductionRecord> records)
     {
-        ArgumentNullException.ThrowIfNull(records);
-        return [.. records.Select(RecipeOf).Distinct()
+        var valid = ValidateRecords(records);
+        return [.. valid.Select(RecipeOf).Distinct()
             .OrderBy(static recipe => recipe.RecipeName, StringComparer.Ordinal)
             .ThenBy(static recipe => recipe.ProductModel, StringComparer.Ordinal)];
     }
 
     public static ProductionRecipe RecipeOf(ProductionRecord record) => new(record.RecipeName, record.ProductModel);
+
+    private static ProductionRecord[] ValidateRecords(IEnumerable<ProductionRecord> records)
+    {
+        ArgumentNullException.ThrowIfNull(records);
+        var list = new List<ProductionRecord>();
+        var ids = new HashSet<Guid>();
+        foreach (var record in records)
+        {
+            if (record is null) throw new ArgumentException("产能记录列表包含空项。", nameof(records));
+            if (!ids.Add(record.RecordId)) throw new ArgumentException("产能记录包含重复的测试标识。", nameof(records));
+            list.Add(record);
+        }
+        return [.. list];
+    }
+
+    private static TimeSpan? AverageDuration(ProductionRecord[] items)
+    {
+        if (items.Length == 0) return null;
+        var totalTicks = 0m;
+        foreach (var record in items) totalTicks += record.Duration.Ticks;
+        return TimeSpan.FromTicks((long)Math.Round(totalTicks / items.Length, MidpointRounding.AwayFromZero));
+    }
 
     private static ProductionRecord Latest(IEnumerable<ProductionRecord> records) =>
         records.MaxBy(static record => (record.StartedAt, record.RecordId))!;

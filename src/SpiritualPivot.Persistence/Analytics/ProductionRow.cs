@@ -61,8 +61,14 @@ internal sealed record ProductionRow
     {
         try
         {
+            var isSimulated = IsSimulated switch
+            {
+                0 => false,
+                1 => true,
+                _ => throw new FormatException($"非法的仿真标记：{IsSimulated}。")
+            };
             var context = new ProductionRunContext(
-                Guid.ParseExact(RecordId, "D"), Guid.ParseExact(ProjectId, "D"), ProjectName, IsSimulated != 0,
+                Guid.ParseExact(RecordId, "D"), Guid.ParseExact(ProjectId, "D"), ProjectName, isSimulated,
                 Guid.ParseExact(NodeId, "D"), PositionPath, RecipeName, ProductModel,
                 ControlGroupId is null ? null : Guid.ParseExact(ControlGroupId, "D"), ControlGroupPath);
             return new(context, JsonSerializer.Deserialize<string[]>(BarcodesJson) ?? [], OutcomeOf(Outcome),
@@ -76,7 +82,9 @@ internal sealed record ProductionRow
 
     private LimitViolation? ToViolation()
     {
-        if (ViolationQuantity is null && ViolationValue is null && ViolationChannelId is null && ViolationAtUtc is null) return null;
+        if (ViolationQuantity is null && ViolationValue is null && ViolationMin is null && ViolationMax is null
+            && ViolationChannelId is null && ViolationAtUtc is null && ViolationStage is null)
+            return null;
         if (ViolationQuantity is not { } quantity || ViolationValue is not { } value || ViolationChannelId is not { } channel || ViolationAtUtc is not { } at)
             throw new FormatException("超限证据不完整。");
         return new((Quantity)quantity, value, ViolationMin, ViolationMax, Guid.ParseExact(channel, "D"), At(at), ViolationStage);

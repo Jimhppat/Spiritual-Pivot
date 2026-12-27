@@ -138,6 +138,19 @@ public sealed class MonitorScanLookupTests : IDisposable
         Assert.False(File.Exists(path));
     }
 
+    [Fact]
+    public void ExternalActiveSessionOutsideScansDirectory_ReturnsLiveBarcodes()
+    {
+        var session = NewSession(day: 2, scope: null, []);
+        session.Fill(new(_products[0], 1), "EXT-001");
+        var externalPath = Path.Combine(_directory.FullName, "external.scan.db");
+        var source = MonitorScanLookup.Capture(_project, simulated: false, externalPath, session);
+
+        var result = MonitorScanLookup.Find(source, Expected(), default);
+        Assert.True(result.IsComplete);
+        Assert.Equal(["EXT-001", null], result.Products[_products[0]].Slots);
+    }
+
     private MonitorScanResult Find(ActiveSession? active = null, bool simulated = false) => MonitorScanLookup.Find(
         MonitorScanLookup.Capture(_project, simulated, active?.Store.FilePath, active?.Session), Expected(), default);
 

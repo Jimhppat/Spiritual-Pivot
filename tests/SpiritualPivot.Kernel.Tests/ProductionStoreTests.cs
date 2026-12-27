@@ -132,6 +132,7 @@ public sealed class ProductionStoreTests : IDisposable
 
     [Theory]
     [InlineData("UPDATE ProductionRecords SET Outcome = 9;")]
+    [InlineData("UPDATE ProductionRecords SET IsSimulated = 2;")]
     [InlineData("UPDATE ProductionRecords SET BarcodesJson = 'x';")]
     [InlineData("UPDATE ProductionRecords SET ViolationValue = NULL;")]
     [InlineData("UPDATE ProductionRecords SET ProjectId = 'x';")]
@@ -169,6 +170,14 @@ public sealed class ProductionStoreTests : IDisposable
         using var verify = Open();
         Assert.Equal(0, verify.ExecuteScalar<long>("PRAGMA user_version;"));
         Assert.Equal(["ForeignTable"], verify.Query<string>("SELECT name FROM sqlite_master WHERE type='table';").ToArray());
+    }
+
+    [Fact]
+    public async Task PassRowWithStrayViolationColumns_IsRejectedAsInvalidData()
+    {
+        await Store().AppendAsync(Record(ProductState.Pass, T0));
+        using (var connection = Open()) connection.Execute("UPDATE ProductionRecords SET ViolationMin = 10.0;");
+        await Assert.ThrowsAsync<InvalidDataException>(() => Store().QueryAsync(All));
     }
 
     private SqliteProductionStore Store() => new(DatabasePath);

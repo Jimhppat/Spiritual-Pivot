@@ -37,10 +37,12 @@ public sealed class StepPlanAnalysis
 
     public static StepPlanAnalysis Run(StepPlan plan)
     {
+        ArgumentNullException.ThrowIfNull(plan);
         var analysis = new StepPlanAnalysis();
         analysis.Walk(plan.Items, 0);
         analysis.Unfinished = [.. analysis._moments.Select(moment => moment.Item).OfType<PlanStep>()
-            .Where(step => analysis._open.GetValueOrDefault(FlowFunctions.PairKey(step.FunctionCode, step.Contactor)) == step)];
+            .Where(step => step.FunctionCode is not null
+                && analysis._open.GetValueOrDefault(FlowFunctions.PairKey(step.FunctionCode, step.Contactor)) == step)];
         foreach (var step in analysis.Unfinished)
             analysis.Add(step, $"缺少“{FlowFunctions.DescribeStep(step.FunctionCode, true, step.Contactor)}”。");
         analysis.Remaining = analysis.Snapshot();

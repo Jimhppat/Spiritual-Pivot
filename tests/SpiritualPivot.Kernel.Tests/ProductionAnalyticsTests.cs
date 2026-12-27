@@ -149,6 +149,36 @@ public sealed class ProductionAnalyticsTests
         Assert.Throws<ArgumentOutOfRangeException>(() => Calculate([], Day, DateOnly.MaxValue));
     }
 
+    [Fact]
+    public void DuplicateRecordIdsNullElementsMaxDurationAverage_AndInvalidTextInputs_AreHandledSafely()
+    {
+        var id = Guid.CreateVersion7();
+        var r1 = Record(ProductState.Pass, T0, Context(id: id));
+        var r2 = Record(ProductState.Pass, T0.AddMinutes(1), Context(id: id));
+        Assert.Throws<ArgumentException>(() => Calculate([r1, r2], Day, Day));
+        Assert.Throws<ArgumentException>(() => ProductionAnalytics.ListGroups([r1, r2]));
+        Assert.Throws<ArgumentException>(() => ProductionAnalytics.ListRecipes([r1, r2]));
+        Assert.Throws<ArgumentException>(() => Calculate([r1, null!], Day, Day));
+        Assert.Throws<ArgumentException>(() =>
+            SpiritualPivot.Application.Analytics.ProductionReport.Create(new(Day, Day), [r1, r2], China));
+
+        // 多条极大时长（约万年级 + 1 tick）求均值保持精确不溢出。
+        var maxStart = DateTimeOffset.MinValue;
+        var maxEnd = new DateTimeOffset(9999, 12, 29, 0, 0, 0, TimeSpan.Zero).AddTicks(1);
+        var maxDay = DateOnly.FromDateTime(maxEnd.UtcDateTime);
+        var expectedDuration = maxEnd - maxStart;
+        var maxRecords = Enumerable.Range(0, 4)
+            .Select(i => new ProductionRecord(Context(), [$"M{i}"], ProductState.Pass, maxStart, maxEnd))
+            .ToArray();
+        var maxSummary = ProductionAnalytics.Calculate(maxRecords, maxDay, maxDay, ProductionGranularity.Day, TimeZoneInfo.Utc);
+        Assert.Equal(expectedDuration, maxSummary.AverageDuration);
+
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            SpiritualPivot.Application.Analytics.ProductionText.DurationOf(TimeSpan.FromSeconds(-1)));
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            SpiritualPivot.Application.Analytics.ProductionText.FailureOf(Quantity.Voltage, (FailureDirection)99));
+    }
+
     private static ProductionSummary Calculate(ProductionRecord[] records, DateOnly from, DateOnly to) =>
         ProductionAnalytics.Calculate(records, from, to, from == to ? ProductionGranularity.Hour : ProductionGranularity.Day, China);
 

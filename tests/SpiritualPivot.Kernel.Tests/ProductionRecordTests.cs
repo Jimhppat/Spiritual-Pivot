@@ -92,4 +92,19 @@ public sealed class ProductionRecordTests
         Assert.Throws<ArgumentException>(() => new ProductionRunContext(Group, Project, "产线", false, Group, "位1", "老化", controlGroupPath: "A组"));
         Assert.Null(Context(model: " ", groupPath: null).ProductModel);
     }
+
+    [Fact]
+    public void DuplicateBarcodes_AreRejected_AndStructuralEqualityComparesBarcodes()
+    {
+        Assert.Throws<ArgumentException>(() => new ProductionRecord(Context(), ["SN1", " SN1 "], ProductState.Pass, T0, T0));
+
+        var ctx = Context();
+        var a = new ProductionRecord(ctx, ["SN1", "SN2"], ProductState.Pass, T0, T0.AddSeconds(5));
+        var b = new ProductionRecord(ctx, ["SN1", "SN2"], ProductState.Pass, T0, T0.AddSeconds(5));
+        var c = new ProductionRecord(ctx, ["SN2", "SN1"], ProductState.Pass, T0, T0.AddSeconds(5));
+
+        Assert.Equal(a, b);
+        Assert.Equal(a.GetHashCode(), b.GetHashCode());
+        Assert.NotEqual(a, c);
+    }
 }

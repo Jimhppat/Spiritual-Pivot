@@ -16,6 +16,7 @@ public sealed class AnalyticsPageViewModel : INotifyPropertyChanged, IDisposable
     private readonly TimeZoneInfo _timeZone;
     private IReadOnlyList<ProductionRecord>? _loaded;
     private CancellationTokenSource? _work;
+    private CancellationTokenSource? _export;
     private Guid? _projectId;
     private int? _presetDays = 1;
     private DateTime? _from;
@@ -45,12 +46,13 @@ public sealed class AnalyticsPageViewModel : INotifyPropertyChanged, IDisposable
     public IReadOnlyList<AnalyticsGroupChoice> Groups { get; private set; } = [AllGroups];
 
     public bool IsLoading => _work is not null;
+    public bool IsExporting => _export is not null;
     public bool HasFailed { get; private set; }
     public bool HasReport => Report is not null;
     public bool HasDetails => Details.Count > 0;
-    public bool CanExport => HasDetails && !IsLoading && !HasFailed;
+    public bool CanExport => HasDetails && !IsLoading && !IsExporting && !HasFailed;
     public bool HasNotice => Notice.Length > 0;
-    public string Status => IsLoading ? "查询中…" : HasReport ? $"{Details.Count} 条" : "";
+    public string Status => IsExporting ? "导出中…" : IsLoading ? "查询中…" : HasReport ? $"{Details.Count} 条" : "";
     public string Notice => IsLoading ? ""
         : NeedsProject ? "未打开项目"
         : DateError ?? (HasFailed ? "查询失败" : HasReport && !HasDetails ? "暂无记录" : "");
@@ -59,8 +61,25 @@ public sealed class AnalyticsPageViewModel : INotifyPropertyChanged, IDisposable
     public bool IsLast7Days => _presetDays == 7;
     public bool IsLast30Days => _presetDays == 30;
 
-    public DateTime? FromDate { get => _from; set { if (_from != value) { _from = value; UseCustomDates(); } } }
-    public DateTime? ToDate { get => _to; set { if (_to != value) { _to = value; UseCustomDates(); } } }
+    public DateTime? FromDate
+    {
+        get => _from;
+        set
+        {
+            var normalized = value?.Date;
+            if (_from != normalized) { _from = normalized; UseCustomDates(); }
+        }
+    }
+
+    public DateTime? ToDate
+    {
+        get => _to;
+        set
+        {
+            var normalized = value?.Date;
+            if (_to != normalized) { _to = normalized; UseCustomDates(); }
+        }
+    }
 
     // 0 为当前项目，1 为全部项目。
     public int ScopeIndex { get; set { if (field != value) { field = value; Restart(reload: true); } } }
@@ -89,6 +108,8 @@ public sealed class AnalyticsPageViewModel : INotifyPropertyChanged, IDisposable
     {
         (null, _) or (_, null) => "请选择日期",
         var (from, to) when from > to => "开始日期不能晚于结束日期",
+        var (from, to) when DateOnly.FromDateTime(from.Value) == DateOnly.MinValue
+            || DateOnly.FromDateTime(to.Value) >= DateOnly.MaxValue.AddDays(-1) => "日期超出可统计的范围",
         _ => null
     };
 
@@ -118,11 +139,25 @@ public sealed class AnalyticsPageViewModel : INotifyPropertyChanged, IDisposable
         Refresh();
     }
 
-    internal Task ExportAsync(ProductionReport report, string path) => _exporter.ExportAsync(report, path);
+    internal async Task ExportAsync(ProductionReport report, string path)
+    {
+        if (IsExporting) return;
+        var cts = _export = new CancellationTokenSource();
+        NotifyState();
+        try { await _exporter.ExportAsync(report, path, cts.Token); }
+        finally
+        {
+            if (ReferenceEquals(_export, cts)) _export = null;
+            cts.Dispose();
+            NotifyState();
+        }
+    }
 
     public void Dispose()
     {
         Deactivate();
+        _export?.Cancel();
+        _export = null;
         LoadFailed = null;
     }
 
@@ -153,7 +188,11 @@ public sealed class AnalyticsPageViewModel : INotifyPropertyChanged, IDisposable
         if (reload) _loaded = null;
         if (!_active) return;
         HasFailed = false;
-        if (NeedsProject || DateError is not null) Publish(null, [], []);
+        if (NeedsProject || DateError is not null)
+        {
+            if (NeedsProject) ResetChoices();
+            Publish(null, [], []);
+        }
         else Refreshing = RunAsync(delay);
     }
 
@@ -173,7 +212,11 @@ public sealed class AnalyticsPageViewModel : INotifyPropertyChanged, IDisposable
                 return (created, created.Summaries.Select(mode => AnalyticsSection.From(mode, filter.ProjectId is null)).ToArray(),
                     created.Records.Select(record => new AnalyticsDetail(record, _timeZone)).ToArray());
             }, work.Token);
-            if (_work == work) Publish(report, sections, details);
+            if (_work == work)
+            {
+                _work = null;
+                Publish(report, sections, details);
+            }
         }
         catch (OperationCanceledException) when (work.IsCancellationRequested)
         {
@@ -182,7 +225,9 @@ public sealed class AnalyticsPageViewModel : INotifyPropertyChanged, IDisposable
         catch (Exception ex)
         {
             if (_work != work) return;
+            _work = null;
             (_loaded, HasFailed) = (null, true);
+            ResetChoices();
             Publish(null, [], []);
             LoadFailed?.Invoke(ex);
         }
@@ -214,6 +259,8 @@ public sealed class AnalyticsPageViewModel : INotifyPropertyChanged, IDisposable
         return true;
     }
 
+    private void ResetChoices() => ShowChoices([AllRecipes], [AllGroups]);
+
     // 原来选中的仍存在就保留，否则回到全部。
     private void ShowChoices(AnalyticsRecipeChoice[] recipes, AnalyticsGroupChoice[] groups)
     {
@@ -239,7 +286,7 @@ public sealed class AnalyticsPageViewModel : INotifyPropertyChanged, IDisposable
         Notify(nameof(FromDate), nameof(ToDate), nameof(IsToday), nameof(IsLast7Days), nameof(IsLast30Days));
 
     private void NotifyState() =>
-        Notify(nameof(IsLoading), nameof(HasFailed), nameof(CanExport), nameof(Status), nameof(Notice), nameof(HasNotice));
+        Notify(nameof(IsLoading), nameof(IsExporting), nameof(HasFailed), nameof(CanExport), nameof(Status), nameof(Notice), nameof(HasNotice));
 
     public event PropertyChangedEventHandler? PropertyChanged;
 

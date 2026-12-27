@@ -52,29 +52,45 @@ internal static class GroupHardwareResolver
 
         if (demands.Count == 0 || controlPlan.Nodes.Count == 0) return [];
 
-        var index = BuildIndex(controlPlan, hardware);
+        var index = BuildIndex(controlPlan, hardware, issues);
         var groups = new List<GroupFunctionHardware>();
+        var usedLines = new Dictionary<(Guid DeviceId, int Line), string>();
         foreach (var demand in demands)
         {
             if (hardware.RequireHardwareBindings)
                 CheckLeafCoverage(controlPlan, demand, index, issues);
+            else
+                CheckSimulationDemandCoverage(controlPlan, demand, index, issues);
 
-            var targets = ResolveDemandTargets(controlPlan, demand, hardware, index, issues);
+            var targets = ResolveDemandTargets(controlPlan, demand, hardware, index, usedLines, issues);
             if (targets.Count > 0)
                 groups.Add(new(demand.FunctionCode, demand.Category, demand.ChannelFunction, demand.RequiredModes, targets));
         }
         return Array.AsReadOnly(groups.ToArray());
     }
 
-    private static RouteIndex BuildIndex(ControlPlan controlPlan, HardwareRouteContext hardware)
+    private static RouteIndex BuildIndex(ControlPlan controlPlan, HardwareRouteContext hardware, List<string> issues)
     {
         var nodesById = controlPlan.Nodes.ToDictionary(n => n.NodeId);
         var channelsByNode = hardware.Channels.ToLookup(c => c.NodeId);
+        var groupChannels = controlPlan.Channels.ToHashSet();
         var bindingByChannel = new Dictionary<Guid, ChannelBinding>();
-        foreach (var binding in hardware.Bindings) bindingByChannel.TryAdd(binding.ChannelId, binding);
+        foreach (var binding in hardware.Bindings)
+        {
+            if (!bindingByChannel.TryAdd(binding.ChannelId, binding) && groupChannels.Contains(binding.ChannelId))
+                AddUniqueIssue(issues, $"通道 {binding.ChannelId:D} 存在重复的硬件映射记录。");
+        }
         var busById = hardware.Buses.ToDictionary(b => b.Id);
         var deviceById = hardware.Devices.ToDictionary(d => d.Id);
         return new(nodesById, channelsByNode, bindingByChannel, busById, deviceById);
+    }
+
+    private static void CheckSimulationDemandCoverage(
+        ControlPlan controlPlan, FlowFunctionCapability demand, RouteIndex index, List<string> issues)
+    {
+        var hasAny = controlPlan.Nodes.Any(node => index.ChannelsByNode[node.NodeId].Any(c => c.Function == demand.ChannelFunction));
+        if (!hasAny)
+            AddUniqueIssue(issues, $"当前控制组缺少“{ChannelFunctions.TextOf(demand.ChannelFunction)}”逻辑通道，无法执行该配方。");
     }
 
     private static void CheckLeafCoverage(
@@ -93,7 +109,8 @@ internal static class GroupHardwareResolver
     // 仅在控制组物理范围内向上查，不越界到组外上级节点。
     private static bool HasMatchingChannelInScope(ControlScopeNode leaf, ChannelFunction required, RouteIndex index)
     {
-        for (ControlScopeNode? current = leaf; current is not null;
+        var visited = new HashSet<Guid>();
+        for (ControlScopeNode? current = leaf; current is not null && visited.Add(current.NodeId);
              current = current.ParentId is { } parentId && index.NodesById.TryGetValue(parentId, out var parent) ? parent : null)
         {
             if (index.ChannelsByNode[current.NodeId].Any(c => c.Function == required)) return true;
@@ -106,6 +123,7 @@ internal static class GroupHardwareResolver
         FlowFunctionCapability demand,
         HardwareRouteContext hardware,
         RouteIndex index,
+        Dictionary<(Guid DeviceId, int Line), string> usedLines,
         List<string> issues)
     {
         var targets = new List<ResolvedChannelTarget>();
@@ -116,7 +134,15 @@ internal static class GroupHardwareResolver
             {
                 if (channel.Function != demand.ChannelFunction || !seen.Add(channel.Id)) continue;
                 var target = ResolveChannel(node, channel, demand, hardware, index, issues);
-                if (target is not null) targets.Add(target);
+                if (target is null) continue;
+                var label = $"{target.NodePath} / {target.ChannelName}";
+                if (!usedLines.TryAdd((target.DeviceId, target.Line), label))
+                {
+                    if (hardware.RequireHardwareBindings)
+                        AddUniqueIssue(issues, $"模块“{target.DeviceName}”第 {target.Line} 路被多个通道重复映射（{usedLines[(target.DeviceId, target.Line)]} 与 {label}）。");
+                    continue;
+                }
+                targets.Add(target);
             }
         }
         return Array.AsReadOnly(targets.ToArray());

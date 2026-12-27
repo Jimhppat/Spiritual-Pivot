@@ -376,6 +376,7 @@
       </Border.Styles>
       <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
         <controls:CabinetCapsuleSlider x:Name="ModeSlider" IsCompact="True" VerticalAlignment="Center"
+                                       IsEnabled="{Binding !IsBusy}"
                                        AutomationProperties.Name="实机与仿真切换" />
         <TextBlock x:Name="TopologyStatusText" Grid.Column="1" Text="{Binding Status}"
                    FontSize="12" FontWeight="Bold" VerticalAlignment="Center" />

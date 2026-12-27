@@ -32,6 +32,8 @@ public sealed class ResetViewModel : INotifyPropertyChanged
     /// <summary>换项目、保存或切换模式后重新列出。</summary>
     internal void Attach(TopologyProject? project)
     {
+        _showDone = false;
+        _finished++;
         // 没有改动的点位沿用原来的，保留状态和结果。
         Items = project is null ? [] : [.. FunctionPoints.Of(project, PointFunction.Reset).Select(point =>
             Items.FirstOrDefault(item => item.IsFor(point.Device, point.Point, point.Name))
@@ -47,8 +49,13 @@ public sealed class ResetViewModel : INotifyPropertyChanged
         var run = item.RunAsync();
         _running.Add(run);
         Notify();
-        var error = await run;
-        _running.Remove(run);
+        string? error;
+        try { error = await run; }
+        finally
+        {
+            _running.Remove(run);
+            Notify();
+        }
         var finished = ++_finished;
         _showDone = error is null;
         Notify();

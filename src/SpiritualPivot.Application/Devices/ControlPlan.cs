@@ -155,7 +155,7 @@ public sealed class ControlPlanner
         if (physicalMap.Count == 0 && commands.Count == 0) return null;
 
         var uncovered = CollectUncoveredLeaves(nodes, delegated);
-        if (!isMain && commands.Count == 0 && uncovered.All(leaf => !Ancestors(leaf).Any(a => physicalMap.ContainsKey(a.Id))))
+        if (commands.Count == 0 && uncovered.All(leaf => !Ancestors(leaf).Any(a => physicalMap.ContainsKey(a.Id))))
             return null;
 
         var covered = new Dictionary<Guid, int>();

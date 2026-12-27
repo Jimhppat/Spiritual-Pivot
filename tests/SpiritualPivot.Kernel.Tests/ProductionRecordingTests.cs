@@ -21,10 +21,13 @@ public sealed class ProductionRecordingTests : IDisposable
     private static readonly DateTimeOffset T0 = new(2026, 12, 27, 8, 0, 0, TimeSpan.Zero);
     private static readonly DateOnly Day = new(2026, 12, 27);
     private readonly DirectoryInfo _directory = Directory.CreateTempSubdirectory("SpiritualPivot.Recording.");
+    private readonly TopologyProject _project;
     private readonly TopologyTree _tree;
     private readonly IReadOnlyList<ChannelTwin> _channels;
     private readonly Guid[] _positions;
     private readonly Guid _group;
+    private readonly TestFlow _flow;
+    private readonly BurnInRecipe _recipe;
     private readonly GroupRecipePlan _plan;
     private readonly TestLimitSet _limits;
     private readonly ProductSlotBoard _board;
@@ -44,10 +47,11 @@ public sealed class ProductionRecordingTests : IDisposable
         editor.AddToGroup(NodeGroupKind.Control, _group, [cabinet]);
         editor.Save();
 
+        _project = project;
         (_tree, _channels) = (project.SnapshotTree(), project.GetChannels());
-        var (flow, recipe) = CreateRecipe();
-        _plan = GroupRecipePlanner.Resolve(new ControlPlanner(project).Resolve(_group), recipe, flow, _channels);
-        _limits = TestLimitSet.FromStep(recipe.ParameterPacks[0], flow.Plan.ParameterSteps().First());
+        (_flow, _recipe) = CreateRecipe();
+        _plan = GroupRecipePlanner.Resolve(new ControlPlanner(project).Resolve(_group), _recipe, _flow, _channels);
+        _limits = TestLimitSet.FromStep(_recipe.ParameterPacks[0], _flow.Plan.ParameterSteps().First());
         _board = new(_tree, _channels);
         _session = ScanSession.Create(_tree, _tree.Root.Id);
         foreach (var (index, id) in _positions.Index()) _session.Fill(new(id, 1), $"SN{index}");
@@ -151,7 +155,16 @@ public sealed class ProductionRecordingTests : IDisposable
         Assert.NotNull(cabinet);
         Assert.Throws<ArgumentException>(() => ProductionRecording.Capture(started, foreign, _session, _plan, false));
         Assert.Throws<ArgumentException>(() => ProductionRecording.Capture(started, foreign, ScanSession.Create(foreign, foreign.Root.Id), _plan, false));
-        Assert.Throws<KeyNotFoundException>(() => ProductionRecording.Capture(started, _tree, ScanSession.Create(_tree, _positions[1]), _plan, false));
+        Assert.Throws<ArgumentException>(() => ProductionRecording.Capture(started, _tree, ScanSession.Create(_tree, _positions[1]), _plan, false));
+        var editor = new TopologyEditor(_project);
+        editor.SetChildCount(editor.Root.Id, 2);
+        var otherCabinet = editor.GetChildren(editor.Root.Id)[1].Id;
+        var otherGroup = editor.CreateGroup(NodeGroupKind.Control, "B组");
+        editor.AddToGroup(NodeGroupKind.Control, otherGroup.Id, [otherCabinet]);
+        editor.Save();
+        var otherGroupPlan = GroupRecipePlanner.Resolve(
+            new ControlPlanner(_project).Resolve(otherGroup.Id), _recipe, _flow, _project.GetChannels());
+        Assert.Throws<ArgumentException>(() => ProductionRecording.Capture(started, _tree, _session, otherGroupPlan, false));
         var ended = _board.AbortTest(id, "停止", At(3));
         Assert.Throws<InvalidOperationException>(() => ProductionRecording.Capture(ended, _tree, _session, _plan, false));
     }

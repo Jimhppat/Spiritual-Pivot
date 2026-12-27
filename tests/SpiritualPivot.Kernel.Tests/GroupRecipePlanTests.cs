@@ -217,6 +217,44 @@ public sealed class GroupRecipePlanTests
         Assert.Empty(conflict.PlcContactors);
     }
 
+    [Fact]
+    public void GroupAWithPhysicalTestPower_DoesNotBlockGroupB_NonPlcOrLoadOutputOnly_AndMainPowerReportsMissing()
+    {
+        using var spec = new OfflineControlProject(power: false);
+        var editor = new TopologyEditor(spec.Project);
+        for (var i = 0; i < 3; i++)
+            editor.AddPoint(spec.Switch(102 + i * 2).Bind(new(PointOwnerKind.Physical, spec.Layers[i]), PointRole.TestPower));
+        var groupB = editor.CreateGroup(Control, "B");
+        editor.AddToGroup(Control, groupB.Id, spec.Layers[3..]);
+        editor.AddPoint(spec.Switch(240).Bind(new(PointOwnerKind.Control, groupB.Id), PointRole.LoadOutputContactor));
+        editor.Save();
+
+        var controlB = new ControlPlanner(spec.Project).Resolve(groupB.Id);
+        var (nonPlcFlow, nonPlcRecipe) = CreateValidPair(includePlc: false, includePower: true, includeLoad: false);
+        Assert.True(GroupRecipePlanner.Resolve(controlB, nonPlcRecipe, nonPlcFlow).IsReady);
+
+        var loadOutFlow = new TestFlow(Guid.CreateVersion7(), "负载接触器流程", new StepPlan([
+            new PlanStep("plc", false, contactor: "load_output"),
+            new PlanStep("hold", false),
+            new PlanStep("plc", true, contactor: "load_output")
+        ]));
+        var pack = new RecipeParameterPack(Guid.CreateVersion7(), "参数1");
+        var loadOutRecipe = new BurnInRecipe("仅负载接触器", "SP-B")
+        {
+            FlowId = loadOutFlow.Id,
+            ParameterPacks = [pack],
+            ScheduleGroups = [new(Guid.CreateVersion7(), "组1", [new RecipeStage(pack.Id, StepParamValue.FromNumber(5), "min")])]
+        };
+        var loadOutPlan = GroupRecipePlanner.Resolve(controlB, loadOutRecipe, loadOutFlow);
+        Assert.True(loadOutPlan.IsReady);
+        Assert.Equal(["VW240"], loadOutPlan.PlcContactors.Select(c => c.Point.Address));
+
+        var (mainFlow, mainRecipe) = CreateValidPair(includePlc: true, includePower: false, includeLoad: false);
+        var mainPlan = GroupRecipePlanner.Resolve(controlB, mainRecipe, mainFlow);
+        Assert.False(mainPlan.IsReady);
+        Assert.Contains("主电源接触器", mainPlan.BlockingReason);
+    }
+
     private static (TestFlow Flow, BurnInRecipe Recipe) CreateValidPair(bool includePlc, bool includePower, bool includeLoad)
     {
         var steps = new List<PlanItem>();

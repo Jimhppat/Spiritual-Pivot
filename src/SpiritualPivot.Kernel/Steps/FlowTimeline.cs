@@ -94,9 +94,10 @@ public sealed class FlowTimeline
         {
             if (item is PlanLoop loop)
             {
+                if (loop.Count <= 0) continue;
                 var body = ScanItems(loop.Items, depth + 1, state, out var bodyActive);
                 if (bodyActive) { state.ActiveLoops.Add(loop); hasContent = true; }
-                sum = AddDuration(sum, body * Math.Max(0, loop.Count), state);
+                sum = AddDuration(sum, body * loop.Count, state);
                 continue;
             }
             var step = (PlanStep)item;
@@ -170,9 +171,10 @@ public sealed class FlowTimeline
 
     private static void ExpandStep(PlanStep step, ScanState scan, ExpandState state)
     {
-        if (state.Emitted >= state.MaxSegments || ++state.VisitedOps > state.MaxOps) { state.IsTruncated = true; return; }
+        if (++state.VisitedOps > state.MaxOps) { state.IsTruncated = true; return; }
         if (FlowFunctions.IsTiming(step.FunctionCode) && !step.IsEnd)
         {
+            if (state.Emitted >= state.MaxSegments) { state.IsTruncated = true; return; }
             var hasDur = TryResolveSeconds(step, out var sec);
             var next = state.Cursor + sec;
             if (!double.IsFinite(next)) { state.IsTruncated = true; return; }
@@ -183,8 +185,10 @@ public sealed class FlowTimeline
         }
         if (TryTrackKey(step) is not { } key) return;
         if (!step.IsEnd) state.Open.TryAdd(key, (state.Cursor, step.StepId));
-        else if (state.Open.Remove(key, out var started))
+        else if (state.Open.ContainsKey(key))
         {
+            if (state.Emitted >= state.MaxSegments) { state.IsTruncated = true; return; }
+            state.Open.Remove(key, out var started);
             state.Segments[key].Add(new(started.Start, state.Cursor, started.StepId, step.StepId, IsClosed: true));
             state.Emitted++;
         }

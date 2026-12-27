@@ -21,6 +21,8 @@ public static class CanSignalCodec
         ArgumentNullException.ThrowIfNull(frame);
         if (frame.ArbitrationId != spec.ArbitrationId || frame.IsExtended != spec.IsExtended)
             throw new ArgumentException($"帧标识 0x{frame.ArbitrationId:X} 与报文“{spec.Name}”不匹配。", nameof(frame));
+        if (frame.IsFd != spec.IsFd)
+            throw new FormatException($"报文“{spec.Name}”帧类型（经典/FD）与定义不匹配。");
         if (frame.IsRemote)
             throw new FormatException($"报文“{spec.Name}”收到远程帧，无法解码信号。");
         if (frame.Length < spec.Length)

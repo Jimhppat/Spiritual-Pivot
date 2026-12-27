@@ -108,5 +108,9 @@ public sealed class FlowFunctionsTests
         Assert.Equal("吸合 · 主电源接触器", FlowFunctions.DescribeStep("plc", false, null));
         Assert.Equal("断开 · 负载输出接触器", FlowFunctions.DescribeStep("plc", true, "load_output"));
         Assert.Equal("上电", FlowFunctions.DescribeStep("power", false));
+        Assert.Equal("吸合", FlowFunctions.DescribeStep("plc", false, " "));
+
+        foreach (var invalidKey in new[] { null, "", "plc", "wait", "hold" })
+            Assert.False(FlowFunctions.TryParsePairKey(invalidKey!, out _, out _));
     }
 }

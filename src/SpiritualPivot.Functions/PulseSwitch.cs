@@ -87,7 +87,7 @@ public sealed class PulseSwitch : PointSwitch
                 if (result.IsConfirmed) return null;
                 error = result.Message;
             }
-            catch (Exception ex) when (ex is InvalidOperationException or IOException or OperationCanceledException) { error = ex.Message; }
+            catch (Exception ex) when (ex is InvalidOperationException or IOException or OperationCanceledException or TimeoutException) { error = ex.Message; }
         }
 
         return error;

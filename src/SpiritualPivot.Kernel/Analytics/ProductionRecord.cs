@@ -75,6 +75,8 @@ public sealed record ProductionRecord : ProductionRunContext
         ArgumentNullException.ThrowIfNull(barcodes);
         var values = barcodes.Select(ScanSession.NormalizeBarcode).ToArray();
         if (values.Length == 0) throw new ArgumentException("产能记录至少要有一个条码。", nameof(barcodes));
+        if (values.Length > 1 && values.Distinct(StringComparer.Ordinal).Count() != values.Length)
+            throw new ArgumentException("产能记录不能包含重复条码。", nameof(barcodes));
         if (outcome is not (ProductState.Pass or ProductState.Fail or ProductState.Aborted))
             throw new ArgumentOutOfRangeException(nameof(outcome), outcome, "只能记录已结束的测试。");
         if (endedAt < startedAt)
@@ -99,6 +101,31 @@ public sealed record ProductionRecord : ProductionRunContext
 
     /// <summary>中止或故障原因，不影响不良证据。</summary>
     public string? EndReason { get; }
+
+    public bool Equals(ProductionRecord? other) =>
+        other is not null
+        && base.Equals(other)
+        && Outcome == other.Outcome
+        && StartedAt == other.StartedAt
+        && EndedAt == other.EndedAt
+        && Equals(Violation, other.Violation)
+        && FailureDirection == other.FailureDirection
+        && string.Equals(EndReason, other.EndReason, StringComparison.Ordinal)
+        && Barcodes.SequenceEqual(other.Barcodes, StringComparer.Ordinal);
+
+    public override int GetHashCode()
+    {
+        var hash = new HashCode();
+        hash.Add(base.GetHashCode());
+        hash.Add(Outcome);
+        hash.Add(StartedAt);
+        hash.Add(EndedAt);
+        hash.Add(Violation);
+        hash.Add(FailureDirection);
+        hash.Add(EndReason, StringComparer.Ordinal);
+        foreach (var barcode in Barcodes) hash.Add(barcode, StringComparer.Ordinal);
+        return hash.ToHashCode();
+    }
 
     private static FailureDirection DirectionOf(LimitViolation violation, DateTimeOffset startedAt, DateTimeOffset endedAt)
     {

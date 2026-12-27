@@ -96,6 +96,22 @@ public sealed class FlowTimelineTests
         Assert.True(double.IsFinite(overflow.ExpandedDurationSeconds));
     }
 
+    [Fact]
+    public void ZeroCountLoop_AndTrailingHoldAtMaxSegments_ReportExactContentAndTruncation()
+    {
+        var zeroLoop = FlowTimeline.Build(new StepPlan([
+            new PlanLoop(0, [new PlanStep("power"), new PlanStep("wait"), new PlanStep("power", true)])
+        ]));
+        Assert.Empty(zeroLoop.Tracks);
+        Assert.Equal(0, zeroLoop.UnsetWaitCount);
+        Assert.False(zeroLoop.HasContent);
+
+        var trailingHold = FlowTimeline.Build(new StepPlan([Wait(1, "s"), Wait(1, "s"), new PlanStep("hold")]), maxExpandedSegments: 2);
+        Assert.False(trailingHold.IsTruncated);
+        Assert.Equal(2, trailingHold.Waits.Count);
+        Assert.Equal(2d, trailingHold.ExpandedDurationSeconds);
+    }
+
     private static PlanStep Wait(double value, string unit) =>
         new("wait", delay: new(StepParamValue.FromNumber(value), unit));
 }

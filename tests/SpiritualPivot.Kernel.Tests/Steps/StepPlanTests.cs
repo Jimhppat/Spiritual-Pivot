@@ -208,6 +208,22 @@ public sealed class StepPlanTests
         Expect("“延时”不能设置接触器类型。", new PlanStep("wait", false, delay: StepDelay.Default, contactor: "main_power"));
     }
 
+    [Fact]
+    public void DeeplyNestedLoops_AndNullFunctionCode_StayBoundedAndNullSafe()
+    {
+        PlanItem deep = new PlanStep("power");
+        for (var i = 0; i < 200; i++) deep = new PlanLoop(1, [deep]);
+        var plan = new StepPlan([deep]);
+
+        Assert.Empty(plan.ParameterSteps());
+        Assert.Empty(plan.UsedPlcContactors());
+        Assert.False(plan.Uses("power"));
+        Assert.Contains("循环嵌套超过 10 层。", StepPlanAnalysis.Run(plan).Problems.Select(p => p.Message));
+
+        var nullCodePlan = new StepPlan([new PlanStep(null!)]);
+        Assert.NotEmpty(StepPlanAnalysis.Run(nullCodePlan).Problems);
+    }
+
     private static PlanStep Open(FlowFunction function) => new(function.Code);
     private static PlanStep Close(FlowFunction function) => new(function.Code, isEnd: true);
     private static StepPlanAnalysis Run(params PlanItem[] items) => StepPlanAnalysis.Run(new(items));

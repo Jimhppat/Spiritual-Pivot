@@ -153,7 +153,7 @@ public sealed class RecipeTimelineTests
             TotalDuration: new(StepParamValue.FromNumber(10), "min"));
         var zeroCycleWithTarget = RecipeTimeline.Build(null, [pack], [zeroGroup],
             totalDuration: new(StepParamValue.FromNumber(30), "min"));
-        Assert.Equal((600d, 1800d), (zeroCycleWithTarget.CycleDurationSeconds, zeroCycleWithTarget.TotalDurationSeconds));
+        Assert.Equal((0d, 1800d), (zeroCycleWithTarget.CycleDurationSeconds, zeroCycleWithTarget.TotalDurationSeconds));
         Assert.True(zeroCycleWithTarget.Stages.Count > 0);
 
         var partial = RecipeTimeline.Build(null, [pack], [Group("组1",
@@ -205,6 +205,29 @@ public sealed class RecipeTimelineTests
             totalDuration: new(StepParamValue.FromNumber(10), "s"));
         Assert.True(capped.ExpandedDurationSeconds <= 10d + 1e-6);
         Assert.All(capped.Stages, s => Assert.True(s.EndSeconds <= 10d + 1e-6));
+    }
+
+    [Fact]
+    public void ExactBoundaryOuterCapClipping_AndEmptyGroupTargetDuration_AreAccurate()
+    {
+        var pack = new RecipeParameterPack(Guid.CreateVersion7(), "参数1");
+
+        // 组内 [10s, 10s, 10s] 在外层 20s 截断时恰好落于边界，组仍应标记 IsClipped = true。
+        var threeStages = Group("三段组",
+            new RecipeStage(pack.Id, StepParamValue.FromNumber(10), "s"),
+            new RecipeStage(pack.Id, StepParamValue.FromNumber(10), "s"),
+            new RecipeStage(pack.Id, StepParamValue.FromNumber(10), "s"));
+        var boundaryClip = RecipeTimeline.Build(null, [pack], [threeStages],
+            totalDuration: new(StepParamValue.FromNumber(20), "s"));
+        Assert.True(Assert.Single(boundaryClip.Groups).IsClipped);
+        Assert.Equal(2, boundaryClip.Stages.Count);
+
+        // 空组带 TotalDuration = 10s + [5s] 组，总时长与展开时长均为 5s 且未截断。
+        var emptyTargeted = new RecipeScheduleGroup(Guid.CreateVersion7(), "空组", [],
+            TotalDuration: new(StepParamValue.FromNumber(10), "s"));
+        var validGroup = Group("有效组", new RecipeStage(pack.Id, StepParamValue.FromNumber(5), "s"));
+        var combined = RecipeTimeline.Build(null, [pack], [emptyTargeted, validGroup]);
+        Assert.Equal((5d, 5d, false), (combined.TotalDurationSeconds, combined.ExpandedDurationSeconds, combined.IsTruncated));
     }
 
     private static RecipeScheduleGroup Group(string name, params RecipeScheduleItem[] items) =>

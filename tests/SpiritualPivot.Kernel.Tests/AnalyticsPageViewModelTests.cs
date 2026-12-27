@@ -232,6 +232,47 @@ public sealed class AnalyticsPageViewModelTests
         Assert.Equal("电压过高 13 V，范围 11.4–12.6 V，满载", _page.Details.Single().Reason);
     }
 
+    [Fact]
+    public async Task ExportReentrancy_LoadFailedState_DropdownReset_AndMinDate_AreHandledSafely()
+    {
+        _store.Records = [Record(ProductState.Pass, T0, Context(recipe: "老化A", groupPath: "组A"))];
+        await Open(Project);
+        Assert.Equal((2, 2), (_page.Recipes.Count, _page.Groups.Count));
+
+        // 导出期间禁止重入且 CanExport 为 false。
+        var holdExport = _exporter.Hold();
+        var firstExport = _page.ExportAsync(_page.Report!, "a.csv");
+        Assert.Equal((true, false, "导出中…"), (_page.IsExporting, _page.CanExport, _page.Status));
+        await _page.ExportAsync(_page.Report!, "b.csv");
+        Assert.Single(_exporter.Reports);
+        holdExport.SetResult();
+        await firstExport;
+        Assert.Equal((false, true), (_page.IsExporting, _page.CanExport));
+
+        // LoadFailed 回调时 IsLoading 已为 false，且下拉项已清空。
+        bool? loadingDuringCallback = null;
+        _page.LoadFailed += _ => loadingDuringCallback = _page.IsLoading;
+        _store.Hold().SetException(new IOException("读取失败"));
+        _page.Refresh();
+        await _page.Refreshing;
+        Assert.Equal(false, loadingDuringCallback);
+        Assert.Equal((1, 1), (_page.Recipes.Count, _page.Groups.Count));
+
+        // 重新加载后切换无项目时重置下拉项。
+        _page.Refresh();
+        await _page.Refreshing;
+        Assert.Equal((2, 2), (_page.Recipes.Count, _page.Groups.Count));
+        await Open(null);
+        Assert.Equal((1, 1), (_page.Recipes.Count, _page.Groups.Count));
+
+        // 极端边界日期在前端拦截为 DateError，不抛异常。
+        _page.ScopeIndex = 1;
+        await _page.Refreshing;
+        var beforeQueries = _store.Queries.Count;
+        _page.FromDate = DateTime.MinValue;
+        Assert.Equal((beforeQueries, "日期超出可统计的范围"), (_store.Queries.Count, _page.Notice));
+    }
+
     private Task Open(Guid? project)
     {
         _page.Activate(project);
@@ -280,12 +321,16 @@ public sealed class AnalyticsPageViewModelTests
 
     private sealed class FakeExporter : IProductionReportExporter
     {
+        private TaskCompletionSource? _held;
         public List<ProductionReport> Reports { get; } = [];
+
+        public TaskCompletionSource Hold() => _held = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public Task ExportAsync(ProductionReport report, string filePath, CancellationToken cancellationToken = default)
         {
             Reports.Add(report);
-            return Task.CompletedTask;
+            var held = Interlocked.Exchange(ref _held, null);
+            return held is not null ? held.Task : Task.CompletedTask;
         }
     }
 

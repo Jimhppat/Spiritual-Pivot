@@ -171,19 +171,22 @@ public sealed class PointTablePageViewModel : INotifyPropertyChanged
     /// <returns>内容可用。</returns>
     internal bool ApplyEdit(PointItem item, PointField field, string? text)
     {
-        if (IsBusy || SelectedDevice is not { } device || !_cells.Apply(device, item, field, text)) return false;
+        if (IsBusy || SelectedDevice is not { } device || item.Point.DeviceId != device.Device.Id
+            || !_cells.Apply(device, item, field, text)) return false;
         _monitor.Restart();
         return true;
     }
 
     internal void FinishEdit(PointItem item, PointField field, string? text)
     {
-        if (!IsBusy && SelectedDevice is { } device) _cells.Finish(device, item, field, text);
+        if (!IsBusy && SelectedDevice is { } device && item.Point.DeviceId == device.Device.Id)
+            _cells.Finish(device, item, field, text);
     }
 
     internal void CancelEdit(PointItem item)
     {
-        if (!IsBusy && SelectedDevice is { } device) _cells.Cancel(device, item);
+        if (!IsBusy && SelectedDevice is { } device && item.Point.DeviceId == device.Device.Id)
+            _cells.Cancel(device, item);
     }
 
     /// <summary>按列表顺序复制选中的点位。</summary>
@@ -218,6 +221,7 @@ public sealed class PointTablePageViewModel : INotifyPropertyChanged
     {
         if (IsBusy || !item.CanSend || !item.IsIdle) return null;
         var (_, device) = Context();
+        if (item.Point.DeviceId != device.Device.Id) return null;
         item.IsIdle = false;
         try
         {
@@ -334,7 +338,7 @@ public sealed class PointTablePageViewModel : INotifyPropertyChanged
     {
         var devices = editor.GetDevices().ToLookup(device => device.BusId);
         return [.. editor.GetBuses().SelectMany(bus => devices[bus.Id]
-            .OrderBy(device => device.IsExclusive ? 0 : int.Parse(device.Address))
+            .OrderBy(device => device.IsExclusive ? 0 : int.TryParse(device.Address, out var addr) ? addr : int.MaxValue)
             .Select(device => new PointDeviceItem(device, bus.Name, drivers.ModelOf(device).Name, editor.GetPoints(device.Id), drivers.AreasOf(device))))
             .Where(item => item.Count > 0 || item.Areas.Count > 0)];
     }

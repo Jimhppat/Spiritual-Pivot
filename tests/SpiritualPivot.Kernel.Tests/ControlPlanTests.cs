@@ -171,6 +171,26 @@ public sealed class ControlPlanTests
         Assert.Equal(["VW202"], plan2.GetContactor("load_output").Commands.Select(c => c.Point.Address));
     }
 
+    [Fact]
+    public void PhysicalTestPowerOnGroupA_DoesNotFlagUnrelatedGroupBAsConflicting()
+    {
+        using var spec = new OfflineControlProject(power: false);
+        var editor = new TopologyEditor(spec.Project);
+        for (var i = 0; i < 3; i++)
+            editor.AddPoint(spec.Switch(102 + i * 2).Bind(new(PointOwnerKind.Physical, spec.Layers[i]), PointRole.TestPower));
+        var groupB = editor.CreateGroup(Control, "B");
+        editor.AddToGroup(Control, groupB.Id, spec.Layers[3..]);
+        editor.Save();
+
+        var planner = new ControlPlanner(spec.Project);
+        var planA = planner.Resolve(spec.Group);
+        var planB = planner.Resolve(groupB.Id);
+        Assert.Null(planA.Conflict);
+        Assert.Equal(["VW102", "VW104", "VW106"], planA.Commands.Select(c => c.Point.Address));
+        Assert.Null(planB.Conflict);
+        Assert.Empty(planB.Commands);
+    }
+
     private static string[] Addresses(ControlPlan plan)
     {
         Assert.Null(plan.Conflict);

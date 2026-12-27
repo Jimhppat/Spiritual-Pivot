@@ -101,13 +101,13 @@ internal static class RecipeTimelineExpander
         if (depth > RecipeTimeline.DepthLimit || state.IsTruncated) return;
         foreach (var item in items)
         {
-            if (state.IsTruncated || (cap is { } lim && state.Cursor >= lim - Epsilon)) return;
+            if (state.IsTruncated || hitCap) return;
             if (item is RecipeStageLoop loop)
             {
                 if (loop.Count <= 0 || !group.ActiveLoops.Contains(loop)) continue;
-                for (var i = 0; i < loop.Count && !state.IsTruncated; i++)
+                for (var i = 0; i < loop.Count && !state.IsTruncated && !hitCap; i++)
                 {
-                    if (cap is { } t && state.Cursor >= t - Epsilon) return;
+                    if (cap is { } t && state.Cursor >= t - Epsilon) { hitCap = true; return; }
                     WalkExpand(loop.Items, depth + 1, group, state, cap, ref hitCap);
                 }
                 continue;
@@ -128,7 +128,7 @@ internal static class RecipeTimelineExpander
         var repeats = meta.UnitSec > 0 ? Math.Max(1, stage.RepeatCount) : 1;
         for (var i = 0; i < repeats; i++)
         {
-            if (cap is { } lim && state.Cursor >= lim - Epsilon) return;
+            if (cap is { } lim && state.Cursor >= lim - Epsilon) { hitCap = true; return; }
             if (state.Emitted >= state.MaxSegments || ++state.VisitedOps > state.MaxOps) { state.IsTruncated = true; return; }
 
             var sec = meta.UnitSec;

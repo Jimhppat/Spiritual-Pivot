@@ -95,7 +95,11 @@ public sealed class AdaptiveMonitorBoard : UserControl
 
     internal void CloseTip()
     {
-        if (OpenTipCell() is { } cell) ToolTip.SetIsOpen(cell, false);
+        if (OpenTipCell() is { } cell)
+        {
+            ToolTip.SetIsOpen(cell, false);
+            if (ToolTip.GetTip(cell) is ToolTip tip) tip.Content = null;
+        }
         _tipProductId = null;
     }
 
@@ -104,8 +108,14 @@ public sealed class AdaptiveMonitorBoard : UserControl
 
     private Control? OpenTip(Guid productId)
     {
-        _tipProductId = productId;
-        return CreateProductTip?.Invoke(productId);
+        var content = CreateProductTip?.Invoke(productId);
+        _tipProductId = content is not null ? productId : null;
+        return content;
+    }
+
+    private void OnTipClosing(Guid productId)
+    {
+        if (_tipProductId == productId) _tipProductId = null;
     }
 
     // 系统连击不区分产品格，换格后重新计数。
@@ -145,7 +155,7 @@ public sealed class AdaptiveMonitorBoard : UserControl
         _layerCounts = cabinet.Layers.Select(static l => l.Products.Count).ToArray();
         var selectedId = SelectedProductId;
         var showNumbers = cabinet.ShowLayerNumbers;
-        var handlers = new MonitorCellHandlers(OnCellPressed, OpenTip);
+        var handlers = new MonitorCellHandlers(OnCellPressed, OpenTip, OnTipClosing);
 
         foreach (var layer in cabinet.Layers)
         {

@@ -54,7 +54,7 @@ public sealed class ProductionReport
         ArgumentNullException.ThrowIfNull(filter);
         ArgumentNullException.ThrowIfNull(loaded);
         var (from, to) = ProductionAnalytics.GetRange(filter.FromDate, filter.ToDate, timeZone);
-        var source = loaded.ToArray();
+        var source = ValidateRecords(loaded);
         var records = source.Where(record => record.EndedAt >= from && record.EndedAt < to && filter.Matches(record)).ToArray();
         var granularity = filter.FromDate == filter.ToDate ? ProductionGranularity.Hour : ProductionGranularity.Day;
         bool[] modes = filter.IsSimulated is { } simulated ? [simulated] : [false, true];
@@ -67,5 +67,18 @@ public sealed class ProductionReport
             .. modes.Select(mode => new ProductionModeSummary(mode, ProductionAnalytics.Calculate(
                 records.Where(record => record.IsSimulated == mode), filter.FromDate, filter.ToDate, granularity, timeZone)))
         ]);
+    }
+
+    private static ProductionRecord[] ValidateRecords(IEnumerable<ProductionRecord> loaded)
+    {
+        var list = new List<ProductionRecord>();
+        var ids = new HashSet<Guid>();
+        foreach (var record in loaded)
+        {
+            if (record is null) throw new ArgumentException("产能记录列表包含空项。", nameof(loaded));
+            if (!ids.Add(record.RecordId)) throw new ArgumentException("产能记录包含重复的测试标识。", nameof(loaded));
+            list.Add(record);
+        }
+        return [.. list];
     }
 }
