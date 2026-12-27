@@ -80,17 +80,7 @@ public sealed class BusWorker
             while (true)
             {
                 foreach (var station in _stations)
-                {
-                    var applied = 0;
-                    while (applied++ < _routes.Count && TakeNext(out var targetAt) is { } target)
-                        await ApplyAsync(target, targetAt, stop.Token);
-                    await CallAsync(station, station.Channels.Values, async device =>
-                    {
-                        // 回读时间戳须取自本次读取开始前，防止在途旧读数误证实新目标。
-                        var readAt = SteadyClock.UtcNow;
-                        Publish(station, readAt, await device.ReadAsync(stop.Token));
-                    }, stop.Token);
-                }
+                    await PollStationAsync(station, stop.Token);
 
                 await _wake.WaitAsync(_interval, stop.Token);
             }
@@ -106,6 +96,19 @@ public sealed class BusWorker
             lock (_gate) { _stopped = true; _pending.Clear(); }
             foreach (var channel in _routes.Keys) _publish(new ChannelLost(channel, SteadyClock.UtcNow, reason));
         }
+    }
+
+    private async Task PollStationAsync(Station station, CancellationToken token)
+    {
+        var applied = 0;
+        while (applied++ < _routes.Count && TakeNext(out var targetAt) is { } target)
+            await ApplyAsync(target, targetAt, token);
+        await CallAsync(station, station.Channels.Values, async device =>
+        {
+            // 回读时间戳须取自本次读取开始前，防旧读数误证新目标。
+            var readAt = SteadyClock.UtcNow;
+            Publish(station, readAt, await device.ReadAsync(token));
+        }, token);
     }
 
     private ChannelTarget? TakeNext(out DateTimeOffset at)

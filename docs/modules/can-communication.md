@@ -33,7 +33,7 @@ flowchart LR
 - **`CanFrame`**：不可变值对象，支持标准 11 位 ID（`0..0x7FF`）、扩展 29 位 ID（`0..0x1FFFFFFF`）、经典 CAN（`0..8` 字节，含空载荷 RTR）及 CAN FD（`0..8, 12, 16, 20, 24, 32, 48, 64` 字节，禁止 RTR）；不携带时间戳，接收时间由运行层单调时钟统一标记。
 - **`CanSignalSpec` / `CanMessageSpec` / `CanProtocol`**：构造时严格校验 ID 范围、载荷长度、非零比例因子、信号位宽（`Unsigned`/`Signed` `1..64`、`Float32` `32`、`Float64` `64`）、无位域越界与无信号位重叠；标准帧与扩展帧允许共用同一数值 ID。
 - **`CanSignalCodec`**：
-  - **解码（`Decode`）**：提取未符号扩展原始位（`RawBits`），按值类型解释并应用 `Value = raw * Scale + Offset` 与 `ValueTable`；遇到不匹配 ID、RTR、短载荷或非有限浮点（`NaN`/`Infinity`）立即抛异常（内核使用 `FormatException` / `ArgumentException`）。
+  - **解码（`Decode`）**：提取未符号扩展原始位（`RawBits`），按值类型解释并应用 `Value = raw * Scale + Offset` 与 `ValueTable`；遇到不匹配 ID、经典/CAN FD 帧类型不匹配（`IsFd != spec.IsFd`）、RTR、短载荷或非有限浮点（`NaN`/`Infinity`）立即抛异常（内核使用 `FormatException` / `ArgumentException`）。
   - **编码（`Encode`）**：**要求传入报文的全部信号**（遗漏时列出全部缺失信号名报错，禁止静默按 `0` 发送），拒绝未知信号、非有限值及超 `Min`/`Max`；宽信号使用 `Math.ScaleB` 严格开区间上界检查，避免 `double` 舍入导致 `2^60` 溢出回绕。
 
 ### 2.2 Intel 与 Vector DBC Motorola（锯齿）位序示例
@@ -83,7 +83,7 @@ flowchart LR
 
 ### 4.2 `CanBusRuntime` 运行规则
 
-- **收发分离**：独立 `RxLoopAsync` 与串行队列 `TxLoopAsync` 并行运行；发送失败仅使对应调用者失败，不拖垮后续发送；接收循环一旦致命退出，会立即取消 `_stop` 联动停止发送循环、报错所有挂起请求并完成 `Completion` 供上层回收重连。
+- **收发分离**：独立 `RxLoopAsync` 与串行队列 `TxLoopAsync` 并行运行；单帧发送失败仅使对应调用者失败，不拖垮后续发送；`RxLoopAsync` 或 `TxLoopAsync` 任一循环一旦致命退出，均通过 `TerminateRuntime()` 对称收尾——立即取消 `_stop` 联动停止对端循环、关闭并排空待发队列、报错所有挂起请求并完成 `Completion` 供上层回收重连。
 - **时效性门禁（`TryGetLatest`）**：每条成功解码的报文均由接收循环使用构造时锚定的单调时钟打上 `ReceivedAt`；调用 `TryGetLatest(..., maxAge, out ...)` 时，若数据超过 `maxAge` 或总线已停止一律返回 `false`，杜绝过期数据冒充实时值。非有限浮点帧记警告日志并丢弃，不覆盖已有快照。
 - **无竞态请求应答（`RequestAsync`）**：先登记匹配谓词再入队发送，且超时计时在发送前启动并贯穿发送与等待全程；调用者取消或超时后，底层遗留任务若随后失败会被安全吸收，不触发未观察异常。
 

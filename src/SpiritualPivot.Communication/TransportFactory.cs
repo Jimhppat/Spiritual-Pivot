@@ -134,26 +134,32 @@ public sealed class TransportFactory : ITransportFactory
     {
         // 短时同步读轮询取消，避免挂起异步读抢帧。
         public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken) =>
-            new(Task.Run(() =>
+            new(Task.Run(() => ReadIntoBuffer(buffer, cancellationToken), cancellationToken));
+
+        private int ReadIntoBuffer(Memory<byte> buffer, CancellationToken cancellationToken)
+        {
+            var direct = MemoryMarshal.TryGetArray<byte>(buffer, out var segment);
+            var bytes = direct ? segment.Array! : ArrayPool<byte>.Shared.Rent(buffer.Length);
+            var offset = direct ? segment.Offset : 0;
+            try
             {
-                var direct = MemoryMarshal.TryGetArray<byte>(buffer, out var segment);
-                var bytes = direct ? segment.Array! : ArrayPool<byte>.Shared.Rent(buffer.Length);
-                try
+                int count;
+                while (true)
                 {
-                    while (true)
+                    cancellationToken.ThrowIfCancellationRequested();
+                    try
                     {
-                        cancellationToken.ThrowIfCancellationRequested();
-                        try
-                        {
-                            var count = port.Read(bytes, direct ? segment.Offset : 0, buffer.Length);
-                            if (!direct) bytes.AsMemory(0, count).CopyTo(buffer);
-                            return count;
-                        }
-                        catch (TimeoutException) { cancellationToken.ThrowIfCancellationRequested(); }
+                        count = port.Read(bytes, offset, buffer.Length);
+                        break;
                     }
+                    catch (TimeoutException) { cancellationToken.ThrowIfCancellationRequested(); }
                 }
-                finally { if (!direct) ArrayPool<byte>.Shared.Return(bytes); }
-            }, cancellationToken));
+
+                if (!direct) bytes.AsMemory(0, count).CopyTo(buffer);
+                return count;
+            }
+            finally { if (!direct) ArrayPool<byte>.Shared.Return(bytes); }
+        }
 
         public override ValueTask WriteAsync(ReadOnlyMemory<byte> data, CancellationToken cancellationToken) =>
             port.BaseStream.WriteAsync(data, cancellationToken);
