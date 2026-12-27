@@ -75,8 +75,10 @@
           </WrapPanel>
           <Border IsVisible="{Binding HasBlockingError}" Background="{StaticResource PowerOffLockedBrush}"
                   BorderBrush="{StaticResource LinkBadBrush}" BorderThickness="2" Padding="10,8">
-            <TextBlock Text="{Binding BlockingError}" Foreground="{StaticResource LinkBadBrush}"
-                       FontWeight="Bold" TextWrapping="Wrap" LineHeight="22" />
+            <ScrollViewer MaxHeight="140" HorizontalScrollBarVisibility="Disabled">
+              <TextBlock Text="{Binding BlockingError}" Foreground="{StaticResource LinkBadBrush}"
+                         FontWeight="Bold" TextWrapping="Wrap" LineHeight="22" />
+            </ScrollViewer>
           </Border>
           <ScrollViewer IsVisible="{Binding HasNodes}" MaxHeight="320" HorizontalScrollBarVisibility="Disabled">
             <TextBlock Text="{Binding Preview}" TextWrapping="Wrap" LineHeight="24" />

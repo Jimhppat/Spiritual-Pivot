@@ -38,23 +38,36 @@ public sealed class ProductSlotBoard
     /// <summary>按已落盘的扫码更新未开始测试的产品位。</summary>
     public ProductSlot SyncScan(ScanSession session, Guid nodeId, DateTimeOffset at)
     {
-        ArgumentNullException.ThrowIfNull(session);
         var slot = GetSlot(nodeId);
-        if (session.ProjectId != _projectId) throw new ArgumentException("扫描会话不属于当前项目。", nameof(session));
+        var (hasNode, isComplete, barcodes) = ReadScanTarget(session, _projectId, nodeId, _barcodeCounts[nodeId]);
+        var next = ApplyScanSnapshot(slot, hasNode, isComplete, barcodes, at);
+        return ReferenceEquals(slot, next) ? slot : Apply(slot, next);
+    }
 
-        var expected = _barcodeCounts[nodeId];
+    internal static (bool HasNode, bool IsComplete, string[] Barcodes) ReadScanTarget(
+        ScanSession session, Guid projectId, Guid nodeId, int expectedBarcodes)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        if (session.ProjectId != projectId) throw new ArgumentException("扫描会话不属于当前项目。", nameof(session));
+
         var node = session.Nodes.FirstOrDefault(item => item.NodeId == nodeId);
-        if (node is null && expected == 0) return slot;
+        if (node is null && expectedBarcodes == 0) return (false, false, []);
         if (node is null) throw new ArgumentException($"扫描会话不包含产品位 {nodeId:D}。", nameof(session));
-        if (node.Type != NodeType.ProductPosition || node.ExpectedCount != expected)
+        if (node.Type != NodeType.ProductPosition || node.ExpectedCount != expectedBarcodes)
             throw new ArgumentException($"扫描会话中 {node.Path} 的配置与当前项目不一致。", nameof(session));
+        return (true, IsComplete(node), Values(node));
+    }
 
+    internal static ProductSlot ApplyScanSnapshot(
+        ProductSlot slot, bool hasNode, bool isComplete, string[] barcodes, DateTimeOffset at)
+    {
+        if (!hasNode) return slot;
         return slot.State switch
         {
-            ProductPositionState.Idle when IsComplete(node) => Apply(slot, slot.Load(Values(node), at)),
-            ProductPositionState.Standby when !IsComplete(node) => Apply(slot, slot.Unload()),
-            ProductPositionState.Standby when !slot.Product!.Barcodes.SequenceEqual(Values(node), StringComparer.Ordinal) =>
-                Apply(slot, slot.Unload().Load(Values(node), at)),
+            ProductPositionState.Idle when isComplete => slot.Load(barcodes, at),
+            ProductPositionState.Standby when !isComplete => slot.Unload(),
+            ProductPositionState.Standby when !slot.Product!.Barcodes.SequenceEqual(barcodes, StringComparer.Ordinal) =>
+                slot.Unload().Load(barcodes, at),
             _ => slot
         };
     }
@@ -109,10 +122,15 @@ public sealed class ProductSlotBoard
     private ProductSlot Apply(ProductSlot previous, ProductSlot next)
     {
         _slots[next.NodeId] = next;
+        LogTransition(previous, next);
+        return next;
+    }
+
+    internal static void LogTransition(ProductSlot previous, ProductSlot next)
+    {
         if (previous.State != next.State || previous.Product?.State != next.Product?.State ||
             previous.Product?.LoadedAt != next.Product?.LoadedAt)
             Report(previous, next);
-        return next;
     }
 
     // 日志只写状态和原因，不写条码。

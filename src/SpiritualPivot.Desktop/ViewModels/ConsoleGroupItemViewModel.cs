@@ -19,7 +19,7 @@ public sealed class ConsoleGroupItemViewModel : ConsoleItemViewModel
 {
     private readonly ControlPlan _plan;
     private readonly IReadOnlyDictionary<Guid, string> _devices;
-    private readonly IReadOnlyList<ChannelTwin> _projectChannels;
+    private readonly HardwareRouteContext _hardware;
     private readonly ChannelRuntime? _runtime;
     private string _preview = "";
     private string _blockingError = "";
@@ -27,14 +27,14 @@ public sealed class ConsoleGroupItemViewModel : ConsoleItemViewModel
     internal ConsoleGroupItemViewModel(
         ControlPlan plan,
         IReadOnlyDictionary<Guid, string> devices,
-        IReadOnlyList<ChannelTwin> projectChannels,
+        HardwareRouteContext hardware,
         ChannelRuntime? runtime,
         ConsoleRecipeOption selectedRecipe)
         : base(plan.GroupId, plan.Path, plan.Conflict is not null ? "范围冲突" : runtime is null ? "仅预览" : "无通道")
     {
         _plan = plan;
         _devices = devices;
-        _projectChannels = projectChannels;
+        _hardware = hardware;
         _runtime = runtime;
         SelectedRecipe = ConsoleRecipeOption.None;
         ApplyRecipe(selectedRecipe);
@@ -66,7 +66,7 @@ public sealed class ConsoleGroupItemViewModel : ConsoleItemViewModel
         var normalized = option ?? ConsoleRecipeOption.None;
         SelectedRecipe = normalized;
         RecipePlan = normalized.Recipe is { } recipe
-            ? GroupRecipePlanner.Resolve(_plan, recipe, normalized.Flow, _projectChannels)
+            ? GroupRecipePlanner.Resolve(_plan, recipe, normalized.Flow, _hardware)
             : null;
         _preview = RecipePlan is { } rp ? DescribeRecipe(_plan, rp, _devices) : Describe(_plan, _devices);
         _blockingError = RecipePlan is { IsReady: false } invalid
@@ -102,11 +102,33 @@ public sealed class ConsoleGroupItemViewModel : ConsoleItemViewModel
         {
             lines.Add($"本流程不含 PLC 吸合/断开动作　仿真通道 {plan.Channels.Count}　基线 PLC 命令 {plan.Commands.Count}");
         }
-        else
+        else if (rp.IsReady || HasNoConfiguredContactors(plan, rp.Flow))
         {
             lines.Add($"仿真通道 {plan.Channels.Count}　本组 PLC 接触器 0 路");
         }
+
+        foreach (var group in rp.FunctionHardware)
+        {
+            var modeText = group.RequiredModes.Count > 0
+                ? $"　模式：{string.Join(" / ", group.RequiredModes.Select(ChannelFunctions.TextOf))}"
+                : "";
+            lines.Add($"[{group.Category}]（{group.Targets.Count} 路{modeText}）：");
+            lines.AddRange(group.Targets.Select(FormatHardwareTarget));
+        }
         return string.Join(Environment.NewLine, lines);
+    }
+
+    private static bool HasNoConfiguredContactors(ControlPlan plan, TestFlow? flow) =>
+        flow is not null && flow.Plan.UsedPlcContactors().All(ct =>
+        {
+            var res = plan.GetContactor(ct.Code);
+            return res.Commands.Count == 0 && res.Conflict is null;
+        });
+
+    private static string FormatHardwareTarget(ResolvedChannelTarget target)
+    {
+        var module = target.Station.Length > 0 ? $"{target.DeviceName}({target.Station})" : target.DeviceName;
+        return $"{target.NodePath} / {target.ChannelName} → {target.BusName} / {module} / 第 {target.Line} 路";
     }
 
     private static string FormatCommand(

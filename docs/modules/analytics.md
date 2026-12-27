@@ -53,12 +53,14 @@
 
 ## 3. 执行层怎么写入（`ProductionRecording`）
 
+实时并发执行层使用 `ProductSlotRuntime`（串行调用方使用 `ProductSlotBoard` 对应同步方法）：
+
 ```csharp
-var started = board.StartTest(nodeId, plan, at, settings.DebouncePolicy);
+var started = await runtime.StartTestAsync(nodeId, plan, settings.DebouncePolicy);
 var context = ProductionRecording.Capture(started, tree, session, plan, isSimulated);
-// …… 测试结束：CompleteTest、AbortTest 或 ReportFault
-await ProductionRecording.AppendCompletedAsync(context, board.GetSlot(nodeId), store, cancellationToken);
-board.Unload(nodeId);
+// …… 测试结束：CompleteTestAsync、AbortTestAsync 或 ReportFaultAsync
+await ProductionRecording.AppendCompletedAsync(context, runtime.GetSlot(nodeId), store, cancellationToken);
+await runtime.UnloadAsync(nodeId);
 ```
 
 - `Capture` 在开始测试成功后马上调用。

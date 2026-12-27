@@ -158,14 +158,22 @@ public sealed class ConsolePageViewModel : INotifyPropertyChanged
 
     private ConsoleItemViewModel[] CreateItems(TopologyProject project)
     {
-        var buses = project.GetBuses().ToDictionary(bus => bus.Id, bus => bus.Name);
-        var devices = project.GetDevices().ToDictionary(device => device.Id, device => $"{buses[device.BusId]} / {device.Name}");
-        var channels = project.GetChannels();
+        var busList = project.GetBuses();
+        var deviceList = project.GetDevices();
+        var buses = busList.ToDictionary(bus => bus.Id, bus => bus.Name);
+        var devices = deviceList.ToDictionary(device => device.Id, device => $"{buses[device.BusId]} / {device.Name}");
+        var hardware = new HardwareRouteContext(
+            project.GetChannels(),
+            project.GetChannelBindings(),
+            busList,
+            deviceList,
+            _connections.Drivers.ModelOf,
+            RequireHardwareBindings: !_run.IsSimulating);
         return
         [
             .. CreatePoints(project),
             .. _run.Plans.Select(plan => new ConsoleGroupItemViewModel(
-                plan, devices, channels, _run.Runtime, FindSavedRecipe(plan.GroupId)))
+                plan, devices, hardware, _run.Runtime, FindSavedRecipe(plan.GroupId)))
         ];
     }
 

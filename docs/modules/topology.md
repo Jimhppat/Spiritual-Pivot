@@ -117,6 +117,7 @@ flowchart LR
 - 换型号时，如果已映射的路在新型号中不存在，或新型号做不了那一路通道的功能，拒绝更换。
 - 缺少驱动时不知道路数和功能，映射照常保留和保存，列表中注明“缺少驱动”。
 - 旧项目中没有选功能就映射好的通道，映射照常保留。
+- 控制台为控制组选择测试配方时，`GroupHardwareResolver` 按控制组物理子树内的 `ChannelTwin`（`ChannelFunction`）与 `ChannelBinding` 结合驱动能力编译出精确的总线/模块/路号路由并校验全叶覆盖，详见 [device-access.md](device-access.md#控制组配方绑定plc-接触器与源载硬件路由解析)。
 
 ---
 

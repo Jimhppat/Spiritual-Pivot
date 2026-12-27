@@ -129,7 +129,7 @@
 - 双向源载的快速和慢速恒流只是上升速度不同，算同一种模式。
 - 控温和开关由 PLC 点位完成，仍在[点位表](connectivity.md)中选功能。
 - 目前没有定义各模式的设定参数，也不下发。
-- 这里的通道功能与配方流程的[内核内置功能目录](steps.md#2-内核内置功能目录)已对齐能力分类，后续再接入参数与运行层执行。
+- 通道功能与配方流程已通过 `Kernel` 的 [FlowCapabilities](../../src/SpiritualPivot.Kernel/Steps/FlowCapabilities.cs) 打通能力桥接，将 `FlowFunctions` 与排程引用的负载模式映射到 `ChannelFunction` / `FunctionMode`，用于控制台离线硬件路由编译与就绪门禁（见 [device-access.md](device-access.md)）；实机参数下发与运行层执行仍待后续接入。
 
 ## 8. 验证
 

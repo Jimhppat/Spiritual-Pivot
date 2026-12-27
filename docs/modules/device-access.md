@@ -69,7 +69,9 @@ flowchart LR
 - **关闭输出优先于其他目标**；每通道只保留最新目标。
 - 单台设备异常转为 `ChannelLost`，不进内核、不拖垮同总线其他设备；失败与恢复各记一条日志，失败后等待总线静默（`quiet`）并重新核对设备身份。
 - 断线后未送达目标作废，重连不自动恢复输出；断线、取消或总线持续杂乱数据时 `RunAsync` 返回，由上层释放管道。
-- `ChannelRuntime` 通过单队列串行消费目标与报告，内核无需加锁；时间戳统一取自单调时钟 `SteadyClock`，不受修改系统时间影响。
+- `ChannelRuntime` 支持同时托管多条并发 `BusWorker`（一条总线一个独立 Actor，跨总线故障或阻塞互不牵连），内部按 `ChannelId` 分片为无锁单读者通道消费（最多 `Environment.ProcessorCount` 份），通道不可变快照通过 `FrozenDictionary` + `Volatile` 实现无锁 O(1) 读取；时间戳统一取自单调时钟 `SteadyClock`，不受修改系统时间影响。
+- **回调与参数契约**：可选 `onSample` 事件回调会在新有效采样落盘到状态数组后直接推送给下游（如 `ProductSlotRuntime`），**可能在不同分片上并发执行，调用方必须保持非阻塞且线程安全**；多总线共用同一个 `staleAfter` 与 `settleWithin` 参数，设定值须适配最慢一条总线的单轮周期。
+- **进程内开销与物理链路边界**：硬件刷新周期受串口/TCP 物理波特率与设备应答时长约束（多总线并行以 `< 1 s` 单产品刷新为**设计目标**，尚待实机驱动接入验证）。本机 Release 实测（AMD Ryzen 9 8945HX / 32 逻辑核 / Windows / `.NET 10.0.16`）：`ChannelRuntime[id]` 无锁快照读取 `p50 = 29.50 ns`、`p99 = 33.50 ns`；`ProductSlotRuntime.GetSlot` 读取 `p50 = 35.20 ns`、`p99 = 38.90 ns`；进程内 `onSample → TryEnqueueSample → Published ProductSlot` 移交 `p50 = 3.30 μs`、`p99 = 20.80 μs`。
 
 | 时间参数 | 设定要求 |
 |---|---|
@@ -129,13 +131,16 @@ flowchart LR
 
 离线示例中，第 1 至 6 层独立电源依次绑定 `VW102` 至 `VW112`，间隔为 2。A 组从第 1、2、3 层改为第 1、3、5 层，保存后预览为 `VW102、VW106、VW110`。保留点位标识并交换第 1、2 层地址后，预览变为 `VW104、VW106、VW110`。整机单点和温区参数均不参与。
 
-### 控制组配方绑定与 PLC 接触器解析
+### 控制组配方绑定、PLC 接触器与源/载硬件路由解析
 
-控制台选中控制组后，可在右侧下拉框选择测试配方（[recipes.md](recipes.md)）。`.flow` 与 `.burnin` 保持硬件无关，只声明 `PLC`（`吸合 / 断开`）及其语义接触器类型（`主电源接触器` / `负载输出接触器` / `输入切换接触器` / `辅助接触器`），绝不硬编码点位地址；由 `ControlPlanner` 为每种接触器类型独立解析目标列表，再由 `GroupRecipePlanner` 将当前控制组的 `ControlPlan` 与所选配方及测试流程实时结合：
+控制台选中控制组后，可在右侧下拉框选择测试配方（[recipes.md](recipes.md)）。`.flow` 与 `.burnin` 保持硬件无关，只声明 `PLC`（`吸合 / 断开` 及接触器类型）与 `电源 / 电子负载` 功能及工作模式，绝不硬编码点位地址或模块路号；由 `ControlPlanner` 与 `GroupRecipePlanner` / `GroupHardwareResolver` 将当前控制组与所选配方实时编译为不可变路由表：
 
-1. **按类型精准认领接触器**：在[逻辑分区](topology.md#32-控制组与温区的点位)（控制组 → 点位）或[点位表](connectivity.md#点位归属和信号)为“启停”点位配置归属与接触器类型；`ControlPlanner` 对 `StepPlan.UsedPlcContactors()` 涉及的每种接触器类型独立套用“控制组直接绑定优先覆盖分支 → 下级控制组 → 物理子树向上查唯一归属”算法，同组其他未被引用的接触器类型互不干扰、绝不误吸合。
-2. **就绪校验与按类型安全阻断**：配方未绑定流程、流程缺失或存在未修正校验错误、配方参数/时序错误、流程引用的某种接触器在本组存在共用回路冲突或尚未绑定任何点位（精确提示缺失类型名称与配置入口），或流程含电源/负载步骤但控制组无逻辑通道时，卡片顶部标红提示原因并禁用启动。
-3. **当前边界**：此阶段仅完成控制组配方选择、分类型接触器解析预览与就绪门禁；实机 PLC 接触器下发与按配方时序计时执行仍待后续运行层接入。
+1. **PLC 接触器按类型认领**：在[逻辑分区](topology.md#32-控制组与温区的点位)（控制组 → 点位）或[点位表](connectivity.md#点位归属和信号)为“启停”点位配置归属与接触器类型；`ControlPlanner` 对 `StepPlan.UsedPlcContactors()` 涉及的每种类型独立按“控制组直接绑定优先覆盖分支 → 下级控制组 → 物理子树”解析，未引用的接触器类型互不干扰。
+2. **源/载能力桥接与严格硬件路由编译（`FlowCapabilities` + `GroupHardwareResolver`）**：
+   - **能力提取**：`FlowCapabilities.ExtractDemands` 从流程 `ParameterSteps()` 与排程实际引用到的 `ParameterPacks` 中提取 `ChannelFunction`（`power → DcSupply`、`load → Load`）与所需 `FunctionMode`（未被引用的参数包不参与模式校验）。
+   - **严格全叶覆盖（实机模式）**：实机模式下（`RequireHardwareBindings = true`），控制组内每个物理叶子节点自身或其控制组内上级节点必须覆盖所需 `ChannelFunction`（严禁越界借用组外上级通道）；所有匹配通道按物理深度优先序展开，逐路按“映射存在 → 模块/总线存在 → 驱动已加载 → 路号在上限内 → 支持通道功能 → 支持全部所需 `FunctionMode`”短路核验，模块级错误自动去重不级联。
+   - **仿真边界**：仿真模式下（`RequireHardwareBindings = false`）不因缺少物理通道映射或硬件驱动阻断虚拟仿真，仍保留零通道、范围冲突与 PLC 接触器校验，并在映射与驱动齐全时尽力展示只读硬件路由预览。
+3. **统一 Fail-Closed 门禁与当前边界**：任一流程、配方、接触器或硬件路由存在阻断问题时，`GroupRecipePlan` 统一清空 `ContactorBindings`、`PlcContactors` 与 `FunctionHardware`，控制台以可滚动红框展示完整问题清单并禁用启动。此阶段仅完成离线路由编译预览与就绪门禁；实机 PLC 与源/载模块下发执行仍待后续运行层接入。
 
 ---
 
@@ -144,7 +149,7 @@ flowchart LR
 - **安全边界**：断线、死机或程序退出后的输出状态由设备自身决定，软件不保证关断；涉及人身或产品安全的关断必须依赖硬件急停或设备通信超时保护。
 - **断线关断确认**：`ChannelState.LastSample` 保留最近有效采样，`IsShutdownConfirmed` 在通道进入 `Lost` 后仍可区分“断线前是否已由回读证实输出关闭”。
 - **当前未完成**：
-  - 实机下控制组只提供预览和扫码。控制组写入 PLC、独立反馈闭环、按通道映射装配运行层、多总线并发装配及真实通道驱动均未接入。
+  - 实机下控制组只提供预览和扫码。多总线 `ChannelRuntime` 与 `ProductSlotRuntime` 已完成并发引擎与测试，但**尚未接入实机执行层生产代码**（控制组写入 PLC、独立反馈闭环、按通道映射装配多总线运行层及真实通道驱动均待接入，实机刷新速率在接入前不会变化）。
   - 产品监控页尚未显示实时运行阶段与读数（见 [monitoring.md](monitoring.md)）。
 
 ---
@@ -152,5 +157,5 @@ flowchart LR
 ## 7. 验证
 
 ```powershell
-dotnet test tests/SpiritualPivot.Kernel.Tests/SpiritualPivot.Kernel.Tests.csproj --filter "FullyQualifiedName~KernelBoundaryTests|FullyQualifiedName~ChannelStateTests|FullyQualifiedName~BusWorkerTests|FullyQualifiedName~ChannelRuntimeTests|FullyQualifiedName~DeviceContractTests|FullyQualifiedName~LogicalTreeTests|FullyQualifiedName~PointBindingTests|FullyQualifiedName~ControlPlanTests|FullyQualifiedName~GroupRecipePlanTests"
+dotnet test tests/SpiritualPivot.Kernel.Tests/SpiritualPivot.Kernel.Tests.csproj --filter "FullyQualifiedName~KernelBoundaryTests|FullyQualifiedName~ChannelStateTests|FullyQualifiedName~BusWorkerTests|FullyQualifiedName~ChannelRuntimeTests|FullyQualifiedName~MultiBusChannelRuntimeTests|FullyQualifiedName~DeviceContractTests|FullyQualifiedName~LogicalTreeTests|FullyQualifiedName~PointBindingTests|FullyQualifiedName~ControlPlanTests|FullyQualifiedName~GroupRecipePlanTests|FullyQualifiedName~GroupHardwareRouteTests|FullyQualifiedName~FlowCapabilitiesTests"
 ```

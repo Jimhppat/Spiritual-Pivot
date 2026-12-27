@@ -54,6 +54,9 @@ public sealed class BusWorker
         _stations.RemoveAll(station => station.Channels.Count == 0);
     }
 
+    /// <summary>返回本总线已绑定的通道标识集合。</summary>
+    internal IReadOnlyCollection<Guid> BoundChannels => _routes.Keys;
+
     /// <summary>每通道仅保留最新目标，覆盖未送达旧目标。</summary>
     public void Submit(ChannelTarget target)
     {

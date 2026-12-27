@@ -128,7 +128,7 @@ flowchart LR
 
 ## 5. 当前范围
 
-- 控制台已支持为控制组选择测试配方、执行就绪校验并解析本组 PLC 接触器列表（见 [device-access.md](device-access.md)）；实机 PLC/电源/负载定时下发与通道运行层装配仍待后续接入。
+- 控制台已支持为控制组选择测试配方、按排程引用参数包校验电源/负载硬件通道映射与 `FunctionMode` 驱动能力、解析本组 PLC 接触器与源/载硬件路由预览并执行 fail-closed 就绪门禁（见 [device-access.md](device-access.md)）；实机 PLC/电源/负载定时下发与通道运行层装配仍待后续接入。
 
 ---
 

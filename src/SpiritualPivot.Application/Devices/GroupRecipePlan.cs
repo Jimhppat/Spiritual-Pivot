@@ -19,6 +19,7 @@ public sealed class GroupRecipePlan
         bool usesLoad,
         IReadOnlyList<GroupContactorBinding> contactorBindings,
         IReadOnlyList<ControlCommand> plcContactors,
+        IReadOnlyList<GroupFunctionHardware> functionHardware,
         int powerChannelCount,
         int loadChannelCount,
         double totalDurationSeconds,
@@ -33,6 +34,7 @@ public sealed class GroupRecipePlan
         UsesLoad = usesLoad;
         ContactorBindings = contactorBindings;
         PlcContactors = plcContactors;
+        FunctionHardware = functionHardware;
         PowerChannelCount = powerChannelCount;
         LoadChannelCount = loadChannelCount;
         TotalDurationSeconds = totalDurationSeconds;
@@ -48,6 +50,7 @@ public sealed class GroupRecipePlan
     public bool UsesLoad { get; }
     public IReadOnlyList<GroupContactorBinding> ContactorBindings { get; }
     public IReadOnlyList<ControlCommand> PlcContactors { get; }
+    public IReadOnlyList<GroupFunctionHardware> FunctionHardware { get; }
     public int PowerChannelCount { get; }
     public int LoadChannelCount { get; }
     public double TotalDurationSeconds { get; }
@@ -64,7 +67,25 @@ public static class GroupRecipePlanner
         ControlPlan controlPlan,
         BurnInRecipe recipe,
         TestFlow? flow,
-        IReadOnlyList<ChannelTwin>? projectChannels = null)
+        IReadOnlyList<ChannelTwin>? projectChannels = null) =>
+        ResolveCore(controlPlan, recipe, flow, projectChannels, hardware: null);
+
+    public static GroupRecipePlan Resolve(
+        ControlPlan controlPlan,
+        BurnInRecipe recipe,
+        TestFlow? flow,
+        HardwareRouteContext hardware)
+    {
+        ArgumentNullException.ThrowIfNull(hardware);
+        return ResolveCore(controlPlan, recipe, flow, hardware.Channels, hardware);
+    }
+
+    private static GroupRecipePlan ResolveCore(
+        ControlPlan controlPlan,
+        BurnInRecipe recipe,
+        TestFlow? flow,
+        IReadOnlyList<ChannelTwin>? projectChannels,
+        HardwareRouteContext? hardware)
     {
         ArgumentNullException.ThrowIfNull(controlPlan);
         ArgumentNullException.ThrowIfNull(recipe);
@@ -75,16 +96,22 @@ public static class GroupRecipePlanner
         var (powerCount, loadCount) = CountChannelRoles(controlPlan.Channels, projectChannels);
         if (!TryValidateFlowBinding(recipe, flow, issues))
         {
-            return new(controlPlan, recipe, flow, false, false, false, [], [], powerCount, loadCount, 0, false,
+            return new(controlPlan, recipe, flow, false, false, false, [], [], [], powerCount, loadCount, 0, false,
                 Array.AsReadOnly(issues.ToArray()));
         }
 
         var validFlow = flow!;
-        ValidateFlowAndRecipe(controlPlan, recipe, validFlow, issues, out var usesPlc, out var usesPower, out var usesLoad, out var bindings);
+        ValidateFlowAndRecipe(controlPlan, recipe, validFlow, hardware, issues,
+            out var usesPlc, out var usesPower, out var usesLoad, out var bindings, out var functionHardware);
         var timeline = RecipeTimeline.Build(validFlow, recipe.ParameterPacks, recipe.ScheduleGroups, recipe.TotalDuration);
-        var flatContactors = Array.AsReadOnly(bindings.SelectMany(b => b.Commands).ToArray());
 
-        return new(controlPlan, recipe, validFlow, usesPlc, usesPower, usesLoad, bindings, flatContactors,
+        // 任一阻断问题存在时统一清空输出，避免下游消费半成品计划。
+        var isReady = issues.Count == 0;
+        var finalBindings = isReady ? bindings : [];
+        var flatContactors = isReady ? Array.AsReadOnly(bindings.SelectMany(b => b.Commands).ToArray()) : [];
+        var finalHardware = isReady ? functionHardware : [];
+
+        return new(controlPlan, recipe, validFlow, usesPlc, usesPower, usesLoad, finalBindings, flatContactors, finalHardware,
             powerCount, loadCount, timeline.TotalDurationSeconds, timeline.IsOverflow, Array.AsReadOnly(issues.ToArray()));
     }
 
@@ -112,11 +139,13 @@ public static class GroupRecipePlanner
         ControlPlan controlPlan,
         BurnInRecipe recipe,
         TestFlow flow,
+        HardwareRouteContext? hardware,
         List<string> issues,
         out bool usesPlc,
         out bool usesPower,
         out bool usesLoad,
-        out IReadOnlyList<GroupContactorBinding> bindings)
+        out IReadOnlyList<GroupContactorBinding> bindings,
+        out IReadOnlyList<GroupFunctionHardware> functionHardware)
     {
         if (flow.Plan.Items.Count == 0) issues.Add("所选配方绑定的测试流程为空。");
 
@@ -136,6 +165,10 @@ public static class GroupRecipePlanner
 
         if ((usesPower || usesLoad) && controlPlan.Channels.Count == 0)
             issues.Add("配方包含电源或负载步骤，但当前控制组没有逻辑通道。");
+
+        functionHardware = hardware is not null
+            ? GroupHardwareResolver.Resolve(controlPlan, FlowCapabilities.ExtractDemands(flow.Plan, recipe), hardware, issues)
+            : [];
     }
 
     private static IReadOnlyList<GroupContactorBinding> ResolveContactorBindings(

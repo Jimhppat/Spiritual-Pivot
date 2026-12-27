@@ -14,13 +14,17 @@ public sealed record ControlCommand(string Scope, PlcPoint Point, PlcPoint? Feed
 /// <summary>控制组内某一类型接触器的解析结果与冲突说明。</summary>
 public sealed record ContactorResolution(string ContactorCode, IReadOnlyList<ControlCommand> Commands, string? Conflict);
 
+/// <summary>控制组物理范围内的单个拓扑节点元数据。</summary>
+public sealed record ControlScopeNode(Guid NodeId, Guid? ParentId, string Path, bool IsLeaf);
+
 /// <summary>已保存控制组的离线范围，按接触器类型输出命令。</summary>
 public sealed class ControlPlan
 {
-    internal ControlPlan(Guid id, string path, IReadOnlyList<TopologyNode> nodes, IEnumerable<Guid> channels,
-        IReadOnlyDictionary<string, ContactorResolution> contactors)
+    internal ControlPlan(Guid id, string path, IReadOnlyList<TopologyNode> nodes, IReadOnlyList<ControlScopeNode> scopeNodes,
+        IEnumerable<Guid> channels, IReadOnlyDictionary<string, ContactorResolution> contactors)
     {
         (GroupId, Path, NodeCount, BarcodeTotal) = (id, path, nodes.Count, nodes.Sum(node => node.BarcodeCount));
+        Nodes = scopeNodes;
         Channels = Array.AsReadOnly(channels.ToArray());
         Contactors = contactors;
         var main = GetContactor(PlcContactorTypes.MainPower.Code);
@@ -32,6 +36,7 @@ public sealed class ControlPlan
     public string Path { get; }
     public int NodeCount { get; }
     public int BarcodeTotal { get; }
+    public IReadOnlyList<ControlScopeNode> Nodes { get; }
     public IReadOnlyList<Guid> Channels { get; }
     public IReadOnlyDictionary<string, ContactorResolution> Contactors { get; }
     public IReadOnlyList<ControlCommand> Commands { get; }
@@ -87,11 +92,13 @@ public sealed class ControlPlanner
         // 成员互斥，只遍历当前组的物理子树。
         var roots = _groups.Resolve(groupId).MemberIds.OrderBy(id => _order[id]);
         var nodes = roots.SelectMany(_tree.EnumerateDepthFirst).ToArray();
+        var scopeNodes = Array.AsReadOnly(nodes.Select(node => new ControlScopeNode(
+            node.Id, node.ParentId, PathOf(node), _tree.GetChildren(node.Id).Count == 0)).ToArray());
         var contactors = new Dictionary<string, ContactorResolution>(StringComparer.Ordinal);
         foreach (var ct in PlcContactorTypes.All)
             contactors[ct.Code] = ResolveContactor(groupId, nodes, ct);
 
-        return new(groupId, _groups.PathOf(groupId), nodes, nodes.SelectMany(node => _channels[node.Id]), contactors);
+        return new(groupId, _groups.PathOf(groupId), nodes, scopeNodes, nodes.SelectMany(node => _channels[node.Id]), contactors);
     }
 
     private void IndexContactors(IReadOnlyList<PlcPoint> points)

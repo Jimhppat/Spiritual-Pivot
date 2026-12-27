@@ -53,9 +53,10 @@
    - 若单位随模式联动，更新 `UnitOf`；
    - 在 `Validate` 补充组合规则（如设定值依赖模式、上下限关系）；
    - 在 `AppendSetpoints` / `FormatSummary` 补充紧凑摘要格式（同时供预览与时间轴轨道展示）。
-2. **`src/SpiritualPivot.Persistence/StepPlanFormat.cs`**：把新参数键加入 `ParamOrder` 保持 `.burnin` JSON 写出顺序稳定。
-3. **`src/SpiritualPivot.Desktop/ViewModels/Steps/StepParamEdit.cs`**（仅需特殊联动时）：在 `FlowPreviewBuilder.SyncDynamicUnit` 补充动态单位切换逻辑；常规数值/选项参数与 4 项上下限由 `StepParamCard` 与 `TimelineDetailModel` 自动渲染。
-4. **测试**：补充 `StepParametersTests`、`TestFlowAndRecipeEditorTests` 与 `BurnInRecipeTests` / `StepPlanFormatTests`。
+2. **`src/SpiritualPivot.Kernel/Steps/FlowCapabilities.cs`**：补齐新功能码到 `ChannelFunction` 及参数模式码到 `FunctionMode` 的静态映射（如后续新增 `charge`/`discharge`），使控制组硬件路由编译与驱动模式门禁自动联动。
+3. **`src/SpiritualPivot.Persistence/StepPlanFormat.cs`**：把新参数键加入 `ParamOrder` 保持 `.burnin` JSON 写出顺序稳定。
+4. **`src/SpiritualPivot.Desktop/ViewModels/Steps/StepParamEdit.cs`**（仅需特殊联动时）：在 `FlowPreviewBuilder.SyncDynamicUnit` 补充动态单位切换逻辑；常规数值/选项参数与 4 项上下限由 `StepParamCard` 与 `TimelineDetailModel` 自动渲染。
+5. **测试**：补充 `FlowCapabilitiesTests`、`GroupHardwareRouteTests`、`StepParametersTests`、`TestFlowAndRecipeEditorTests` 与 `BurnInRecipeTests` / `StepPlanFormatTests`。
 
 ### 类型 C：特殊单步流程控制功能（例：`延时` `wait`、`保持运行` `hold`）
 

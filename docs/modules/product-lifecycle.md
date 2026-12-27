@@ -4,7 +4,7 @@
 |---|---|
 | 状态 | 两套状态的流转、上下限判定、不良防抖及其设置、扫码同步与多产品位协调已实现；**还没有接到执行层和监控界面，防抖设置目前不影响实际测试** |
 | 日期 | 2026-12-27 |
-| 涉及工程 | `Kernel`（`ProductSlot`、`TestLimitSet`、`FailDebouncePolicy`）、`Application`（`ProductSlotBoard`）、`Desktop`（设置页） |
+| 涉及工程 | `Kernel`（`ProductSlot`、`TestLimitSet`、`FailDebouncePolicy`）、`Application`（`ProductSlotBoard`、`ProductSlotRuntime`）、`Desktop`（设置页） |
 
 ---
 
@@ -121,9 +121,14 @@ stateDiagram-v2
 
 ---
 
-## 5. 多产品位协调（`ProductSlotBoard`）
+## 5. 多产品位协调（`ProductSlotBoard` 与 `ProductSlotRuntime`）
 
-一个项目、一种运行方式建一个，不加锁，由调用方串行调用。通道只影响它直属的产品位，柜体、层上的公共通道不参与判定。
+项目提供两套共享同一状态机语义的产品位协调器，按调用方式二选一：
+
+- **`ProductSlotRuntime`（实时并发执行首选）**：按 `ProductPosition` 静态分片（最多 `Environment.ProcessorCount` 个无锁单读者邮箱），同一产品位的采样判定与生命周期命令严格串行、跨产品位并发推进。读路径（`GetSlot`、`TryGetChannelFunction`）通过 `FrozenDictionary` + `Volatile` 无锁 O(1) 返回不可变快照；写路径中采样经 `TryEnqueueSample` 零阻塞推入分片，生命周期命令（`SyncScanAsync`、`StartTestAsync`、`CompleteTestAsync`、`AbortTestAsync`、`UnloadAsync`、`ReportFaultAsync`、`ClearFaultAsync`）均**在分片执行时盖时间戳**，避免并发采样早于命令入队导致时间回退误拒。`onChanged` 仅在发生可观测状态变化时触发，**可能在不同分片上并发执行，订阅方不得阻塞**。
+- **`ProductSlotBoard`（串行调用方使用）**：不加锁、同步 API，适合单线程离线仿真、回放或串行脚本场景。
+
+两者共同规则：通道只影响它直属的产品位，柜体、层上的公共通道不参与判定（`ProductSlotRuntime.TryEnqueueSample` 对非直属通道直接返回 `false`）。
 
 ### 5.1 扫码同步
 
@@ -144,12 +149,12 @@ stateDiagram-v2
 
 ## 6. 接入执行层时的约定
 
-- **防抖设置要传进来**：执行层开始测试时调用 `board.StartTest(nodeId, plan, at, settings.DebouncePolicy)`。现在程序里还没有地方调用它，所以**改设置暂时不影响实际测试**。
+- **防抖设置要传进来**：实时并发执行层通过 `ProductSlotRuntime` 调用 `await runtime.StartTestAsync(nodeId, plan, settings.DebouncePolicy)`（串行调用方使用 `board.StartTest(...)`）。现在程序里还没有生产代码调用它们，所以**改设置暂时不影响实际测试**。
 - **选对测量时段**：上电爬升等阶段不该判定的读数，由执行层决定不送进来。
-- **确认故障**：一次收发失败就会报 `ChannelLost`，不能直接当故障。何时算故障由执行层决定，再调用 `ReportFault`。
+- **确认故障**：一次收发失败就会报 `ChannelLost`，不能直接当故障。何时算故障由执行层决定，再调用 `ReportFaultAsync`（或串行 `ReportFault`）。
 - **不下发命令**：判不良只改状态，不会关输出。`Completed` 只表示测试结束，是否已断电以设备回读为准，取下前的安全检查由执行层负责。
-- **时间来源**：采样时间取自 `SteadyClock`，传入的其他时间也要用它，否则可能被当成早于上一次变更。
-- **记录产能**：开始测试后取定归属信息，结束后、取下前写入，步骤见 [产能分析](analytics.md)。
+- **时间来源**：采样时间取自 `SteadyClock`；`ProductSlotRuntime` 的异步生命周期命令在分片执行时由 `SteadyClock`（或注入的线程安全时钟）自动盖时间戳，串行调用 `ProductSlotBoard` 时传入的时间也要用 `SteadyClock`。
+- **记录产能**：开始测试后取定归属信息，结束后、取下前读取 `runtime.GetSlot(nodeId)` 写入并调用 `await runtime.UnloadAsync(nodeId)`，步骤见 [产能分析](analytics.md)。
 - **重启即清空**：状态和防抖进度只在内存里。程序重启后全部为空位，历史扫码不能恢复之前的结论，也不会续测。
 
 监控界面显示和自动排程还没有做。产能记录的存储已经有了，等执行层调用。
