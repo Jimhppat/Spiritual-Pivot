@@ -54,6 +54,9 @@ public sealed record ProductRun
 {
     internal ProductRun(IReadOnlyList<string> barcodes, DateTimeOffset loadedAt) => (Barcodes, LoadedAt) = (barcodes, loadedAt);
 
+    /// <summary>本次测试的标识，开始测试前为空。</summary>
+    public Guid? RunId { get; internal init; }
+
     public IReadOnlyList<string> Barcodes { get; }
     public DateTimeOffset LoadedAt { get; }
     public ProductState State { get; internal init; }
@@ -145,6 +148,7 @@ public sealed record ProductSlot
         {
             Product = Product with
             {
+                RunId = Guid.CreateVersion7(),
                 State = ProductState.Testing,
                 StartedAt = at,
                 RecipeName = recipeName.Trim(),

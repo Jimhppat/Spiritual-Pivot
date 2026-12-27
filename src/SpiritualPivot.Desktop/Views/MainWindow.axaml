@@ -321,6 +321,14 @@
                 <TextBlock Text="控制台" VerticalAlignment="Center" />
               </StackPanel>
             </Button>
+            <Button x:Name="AnalyticsButton" Classes="drawerItem"
+                    AutomationProperties.Name="产能分析" Click="OnAnalyticsClick">
+              <StackPanel Orientation="Horizontal" Spacing="12">
+                <mi:MaterialIcon Kind="ChartBar" Width="20" Height="20"
+                                 Foreground="{Binding $parent[Button].Foreground}" />
+                <TextBlock Text="产能分析" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
             <Button x:Name="LogButton" Classes="drawerItem"
                     AutomationProperties.Name="日志" Click="OnLogClick">
               <StackPanel Orientation="Horizontal" Spacing="12">

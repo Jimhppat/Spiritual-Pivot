@@ -120,6 +120,7 @@ public partial class MainWindow : Window
                 $"打开项目“{project.Root.Name}”", project.Root.Id, project.Root.Name);
         _scan.Attach(project, null);
         SyncRuntime();
+        if (MainContent.Content is AnalyticsPage) _pages.Analytics(project?.Root.Id);
     }
 
     private void OnCurrentUserChanged(UserAccount? user)
@@ -268,6 +269,9 @@ public partial class MainWindow : Window
         SwitchPage(_pages.Console(), "控制台", ConsoleButton, showTopologyStatus: false);
     }
 
+    private void OnAnalyticsClick(object? sender, RoutedEventArgs e) =>
+        SwitchPage(_pages.Analytics((_topology.Project as TopologyProject)?.Root.Id), "产能分析", AnalyticsButton, showTopologyStatus: false);
+
     private void OnLogClick(object? sender, RoutedEventArgs e) =>
         SwitchPage(_pages.Log(), "日志", LogButton, showTopologyStatus: false);
 
@@ -281,7 +285,8 @@ public partial class MainWindow : Window
         CurrentPageTitle.Text = title;
         TopologyStatusText.IsVisible = showTopologyStatus;
         Button[] navButtons = [MonitorButton, TopologyButton, PartitionButton, ChannelMapButton, ConnectionButton,
-            PointTableButton, ParameterButton, FlowButton, RecipeButton, ScanButton, ConsoleButton, LogButton, BlackBoxButton];
+            PointTableButton, ParameterButton, FlowButton, RecipeButton, ScanButton, ConsoleButton, AnalyticsButton,
+            LogButton, BlackBoxButton];
         foreach (var button in navButtons) button.Classes.Set("current", ReferenceEquals(button, activeButton));
     }
 

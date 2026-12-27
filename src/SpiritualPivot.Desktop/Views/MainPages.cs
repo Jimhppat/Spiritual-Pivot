@@ -1,5 +1,6 @@
 using SpiritualPivot.Desktop.Logging;
 using SpiritualPivot.Desktop.ViewModels;
+using SpiritualPivot.Persistence.Analytics;
 
 namespace SpiritualPivot.Desktop.Views;
 
@@ -35,6 +36,7 @@ internal sealed class MainPages(
     private ConsolePage? _consolePage;
     private LogPage? _logPage;
     private BlackBoxPage? _blackBoxPage;
+    private AnalyticsPage? _analyticsPage;
 
     public MonitorPage Monitor()
     {
@@ -147,9 +149,18 @@ internal sealed class MainPages(
     public BlackBoxPage BlackBox() =>
         _blackBoxPage ??= new BlackBoxPage(new BlackBoxPageViewModel(AppBlackBox.QueryService));
 
+    /// <summary>每次进入都按当前项目重新读取。</summary>
+    public AnalyticsPage Analytics(Guid? projectId)
+    {
+        _analyticsPage ??= new AnalyticsPage(new AnalyticsPageViewModel(new SqliteProductionStore(), new FileProductionReportExporter()));
+        _analyticsPage.ViewModel.Activate(projectId);
+        return _analyticsPage;
+    }
+
     public void Dispose()
     {
         monitor.CancelScanRefresh();
         (_blackBoxPage?.DataContext as IDisposable)?.Dispose();
+        _analyticsPage?.ViewModel.Dispose();
     }
 }
