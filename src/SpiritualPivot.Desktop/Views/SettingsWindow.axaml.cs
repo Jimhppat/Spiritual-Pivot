@@ -96,6 +96,12 @@ public partial class SettingsWindow : Window
     private void OnResetRecipesClick(object? sender, RoutedEventArgs e) =>
         SelectRecipes(StartupSettings.DefaultRecipeDirectory);
 
+    private void OnResetDebounceClick(object? sender, RoutedEventArgs e)
+    {
+        ProjectError.Dismiss();
+        ViewModel.ResetDebounce();
+    }
+
     private void SelectDirectory(string directory)
     {
         ProjectError.Dismiss();

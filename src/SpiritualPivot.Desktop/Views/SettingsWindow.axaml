@@ -181,6 +181,48 @@
                       IsEnabled="{Binding CanResetRecipes}" AutomationProperties.Name="恢复默认配方目录" />
             </WrapPanel>
           </StackPanel>
+          <Border Height="1.5" Background="{StaticResource SubtleDividerBrush}" />
+          <StackPanel Spacing="16">
+            <Border Classes="projectPath">
+              <Grid ColumnDefinitions="Auto,*">
+                <Border Classes="pathLabel">
+                  <StackPanel Orientation="Horizontal" Spacing="10">
+                    <mi:MaterialIcon Kind="TimerOutline" Width="24" Height="24" Foreground="{StaticResource AcidBrush}" />
+                    <TextBlock Text="连续不良时间" />
+                  </StackPanel>
+                </Border>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" Margin="6,8">
+                  <NumericUpDown x:Name="FailSeconds" Value="{Binding CurrentFailSeconds, Mode=OneWay}"
+                                 Text="{Binding FailSecondsText, Mode=TwoWay}"
+                                 Minimum="{Binding MinimumFailSeconds}" Maximum="{Binding MaximumFailSeconds}"
+                                 Increment="1" ParsingNumberStyle="Integer" VerticalContentAlignment="Center"
+                                 Width="128" Height="38" AutomationProperties.Name="连续不良时间" />
+                  <TextBlock Text="秒" FontWeight="Bold" VerticalAlignment="Center" />
+                </StackPanel>
+              </Grid>
+            </Border>
+            <Border Classes="projectPath">
+              <Grid ColumnDefinitions="Auto,*">
+                <Border Classes="pathLabel">
+                  <StackPanel Orientation="Horizontal" Spacing="10">
+                    <mi:MaterialIcon Kind="Counter" Width="24" Height="24" Foreground="{StaticResource AcidBrush}" />
+                    <TextBlock Text="连续不良次数" />
+                  </StackPanel>
+                </Border>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" Margin="6,8">
+                  <NumericUpDown x:Name="FailCount" Value="{Binding CurrentFailCount, Mode=OneWay}"
+                                 Text="{Binding FailCountText, Mode=TwoWay}"
+                                 Minimum="{Binding MinimumFailCount}" Maximum="{Binding MaximumFailCount}"
+                                 Increment="1" ParsingNumberStyle="Integer" VerticalContentAlignment="Center"
+                                 Width="128" Height="38" AutomationProperties.Name="连续不良次数" />
+                  <TextBlock Text="次" FontWeight="Bold" VerticalAlignment="Center" />
+                </StackPanel>
+              </Grid>
+            </Border>
+            <Button x:Name="ResetDebounce" Classes="projectAction" Content="恢复默认" HorizontalAlignment="Right"
+                    Click="OnResetDebounceClick" IsEnabled="{Binding CanResetDebounce}"
+                    AutomationProperties.Name="恢复默认不良防抖" />
+          </StackPanel>
         </StackPanel>
       </ScrollViewer>
       <Border Grid.Row="1" Padding="32,16" Background="{StaticResource DeckBrush}"

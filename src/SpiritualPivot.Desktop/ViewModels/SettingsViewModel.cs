@@ -1,4 +1,6 @@
 using System.ComponentModel;
+using System.Globalization;
+using SpiritualPivot.Kernel.Products;
 using SpiritualPivot.Persistence;
 
 namespace SpiritualPivot.Desktop.ViewModels;
@@ -63,12 +65,49 @@ internal sealed class SettingsViewModel(StartupSettings settings, string? curren
         }
     } = settings.DefaultProjectPath;
 
+    public int MinimumFailSeconds => FailDebouncePolicy.MinSeconds;
+    public int MaximumFailSeconds => FailDebouncePolicy.MaxSeconds;
+    public int MinimumFailCount => FailDebouncePolicy.MinCount;
+    public int MaximumFailCount => FailDebouncePolicy.MaxCount;
+    public int CurrentFailSeconds => SecondsOf(settings.DebouncePolicy);
+    public int CurrentFailCount => settings.DebouncePolicy.ContinuousFailCount;
+    public bool CanResetDebounce => FailSecondsText != $"{SecondsOf(FailDebouncePolicy.Default)}" ||
+        FailCountText != $"{FailDebouncePolicy.Default.ContinuousFailCount}";
+
+    public string? FailSecondsText
+    {
+        get;
+        set
+        {
+            if (field == value) return;
+            field = value;
+            PropertyChanged?.Invoke(this, new(nameof(FailSecondsText)));
+            PropertyChanged?.Invoke(this, new(nameof(CanResetDebounce)));
+        }
+    } = $"{SecondsOf(settings.DebouncePolicy)}";
+
+    public string? FailCountText
+    {
+        get;
+        set
+        {
+            if (field == value) return;
+            field = value;
+            PropertyChanged?.Invoke(this, new(nameof(FailCountText)));
+            PropertyChanged?.Invoke(this, new(nameof(CanResetDebounce)));
+        }
+    } = $"{settings.DebouncePolicy.ContinuousFailCount}";
+
+    public void ResetDebounce() => (FailSecondsText, FailCountText) =
+        ($"{SecondsOf(FailDebouncePolicy.Default)}", $"{FailDebouncePolicy.Default.ContinuousFailCount}");
+
     public Task<(string Title, string Message)?> SaveAsync()
     {
         var directory = ProjectDirectory;
         var path = SelectedPath;
         var drivers = DriverDirectory;
         var recipes = RecipeDirectory;
+        var (failSeconds, failCount) = (FailSecondsText, FailCountText);
         return Task.Run<(string Title, string Message)?>(() =>
         {
             // 只校验本次修改的选项，避免离线目录和失效的启动项目互相阻塞。
@@ -87,10 +126,21 @@ internal sealed class SettingsViewModel(StartupSettings settings, string? curren
                 ValidateDirectory(recipes, StartupSettings.DefaultRecipeDirectory) is { } recipeError)
                 return ("无法设置配方目录", recipeError);
 
-            settings.Save(directory, path, drivers, recipes);
+            if (!TryParse(failSeconds, FailDebouncePolicy.MinSeconds, FailDebouncePolicy.MaxSeconds, out var seconds))
+                return ("无法设置连续不良时间", $"请输入 {FailDebouncePolicy.MinSeconds} 到 {FailDebouncePolicy.MaxSeconds} 的整数。");
+            if (!TryParse(failCount, FailDebouncePolicy.MinCount, FailDebouncePolicy.MaxCount, out var count))
+                return ("无法设置连续不良次数", $"请输入 {FailDebouncePolicy.MinCount} 到 {FailDebouncePolicy.MaxCount} 的整数。");
+
+            settings.Save(directory, path, drivers, recipes, new(TimeSpan.FromSeconds(seconds), count));
             return null;
         });
     }
+
+    private static int SecondsOf(FailDebouncePolicy policy) => (int)policy.ContinuousFailDuration.TotalSeconds;
+
+    private static bool TryParse(string? text, int min, int max, out int value) =>
+        int.TryParse(text, NumberStyles.AllowLeadingWhite | NumberStyles.AllowTrailingWhite, CultureInfo.InvariantCulture, out value) &&
+        value >= min && value <= max;
 
     private static string? ValidateDirectory(string directory, string defaultDirectory)
     {
