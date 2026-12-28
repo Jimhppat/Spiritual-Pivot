@@ -11,6 +11,9 @@
     <Reference Include="DeviceLibrary.Runtime" HintPath="..\..\lib\DeviceLibrary\DeviceLibrary.Runtime.dll" />
   </ItemGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="SpiritualPivot.Kernel.Tests" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\SpiritualPivot.Application\SpiritualPivot.Application.csproj" />
   </ItemGroup>
 </Project>

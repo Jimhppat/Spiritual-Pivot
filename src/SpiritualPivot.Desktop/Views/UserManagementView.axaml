@@ -45,6 +45,8 @@
                   IsEnabled="{Binding HasSelection}" Click="OnEditClick" />
           <Button x:Name="DeleteUserButton" Classes="projectAction" Content="删除"
                   IsEnabled="{Binding CanDelete}" Click="OnDeleteClick" />
+          <Button x:Name="SwitchUserButton" Classes="projectAction" Content="切换账号"
+                  IsEnabled="{Binding CanSwitch}" Click="OnSwitchClick" />
         </WrapPanel>
         <TextBlock Grid.Column="1" Text="{Binding StatusText}" FontWeight="Bold" VerticalAlignment="Center" />
       </Grid>

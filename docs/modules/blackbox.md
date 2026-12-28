@@ -84,7 +84,10 @@ flowchart LR
 | `BusLatencyMonitor`（边缘触发） | `Device.PingFailed`、`Device.PingRecovered`、`Bus.LatencyMonitorStopped` | `Info` / `Warning` / `Fault` |
 | `ConnectionPageViewModel` | `Bus.RegisterProbe`、`Bus.DeviceScan` | `Info` / `Warning` |
 | `ConsoleGroupItemViewModel` | `Group.Start`、`Group.Stop` | `Info` |
+| `GroupRunner` | `Group.StateChanged`（控制组状态切换，故障带原因） | `Info` / `Fault` |
+| `ConsoleViewModel` | `Group.Recipe`（选择或清除配方） | `Info` |
 | `ConsolePointItemViewModel` | `Point.Start`、`Point.Stop` | `Info`，失败为 `Warning` |
+| `ResetItemViewModel` | `Point.Reset` | `Info`，失败为 `Warning` |
 | `ScanSessionService` | `Scan.Recorded`、`Scan.Cleared` | `Info` / `Warning` |
 | `ChannelRuntime`（边缘触发） | `Channel.TargetRequested`、`Channel.PhaseChanged`（关断未确认断线升为 `Critical`） | `Info` / `Fault` / `Critical` |
 

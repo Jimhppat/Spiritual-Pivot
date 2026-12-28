@@ -3,6 +3,7 @@ using Microsoft.Data.Sqlite;
 using SpiritualPivot.Application.Connections;
 using SpiritualPivot.Application.Devices;
 using SpiritualPivot.Application.Topology;
+using SpiritualPivot.Kernel.Auth;
 using SpiritualPivot.Persistence;
 using Xunit;
 
@@ -40,17 +41,46 @@ public sealed class PointFunctionTests : IDisposable
     [InlineData("D1", "浮点", "读写", "", "启停", "只能用于读写")]
     [InlineData("D1", "16位整数", "读写", "", "启停", "参数 1（开始）和 0（停止）")]
     [InlineData("D1", "16位整数", "读写", "1=复位", "启停", "参数 1（开始）和 0（停止）")]
-    [InlineData("D1", "16位整数", "读写", "", "加热", "功能“加热”不对，应为 无、启停、温区设定")]
-    [InlineData("D1", "16位整数", "读写", "", "温区设定", null)]
-    [InlineData("D1", "16位整数", "只读", "", "温区设定", "只能用于读写的 16 位整数")]
-    [InlineData("D1", "16位整数", "读写", "0=OFF;1=ON", "温区设定", "不能配置点表")]
-    [InlineData("D1", "浮点", "读写", "", "温区设定", "只能用于读写的 16 位整数")]
-    [InlineData("M1", "位", "读写", "", "温区设定", "只能用于读写的 16 位整数")]
+    [InlineData("D1", "16位整数", "读写", "", "加热", "功能“加热”不对，应为 无、启停、功能设定、温度参数、温度补偿、复位信号")]
+    [InlineData("D1", "16位整数", "读写", "1=模式一;2=模式二", "功能设定", null)]
+    [InlineData("M1", "位", "读写", "", "功能设定", null)]
+    [InlineData("D1", "16位整数", "读写", "", "温度参数", null)]
+    [InlineData("D1", "16位整数", "读写", "", "温度补偿", null)]
+    [InlineData("D1", "16位整数", "只读", "", "功能设定", "功能“功能设定”只能用于读写")]
+    [InlineData("D1", "16位整数", "只读", "", "温度参数", "功能“温度参数”只能用于读写")]
+    [InlineData("D1", "浮点", "读写", "", "温度补偿", "功能“温度补偿”只能用于读写")]
+    [InlineData("D1", "16位整数", "读写", "1=心跳复位", "复位信号", null)]
+    [InlineData("D1", "16位整数", "读写", "0=OFF;1=ON", "复位信号", null)]
+    [InlineData("M1", "位", "读写", "", "复位信号", null)]
+    [InlineData("D1", "16位整数", "读写", "1=OFF;2=ON", "复位信号", null)]
+    [InlineData("D1", "16位整数", "读写", "1=OFF;2=ON", "启停", null)]
+    [InlineData("D1", "16位整数", "读写", "OFF:1=停止;ON:2=运行", "启停", null)]
+    [InlineData("D1", "16位整数", "读写", "OFF:0=OFF;ON:2=心跳复位", "复位信号", null)]
+    [InlineData("D1", "16位整数", "读写", "1=OFF;2=ON;3=AUTO", "启停", "需要开关量")]
+    [InlineData("D1", "16位整数", "只读", "1=复位", "复位信号", "功能“复位信号”只能用于读写")]
+    [InlineData("D1", "16位整数", "读写", "", "复位信号", "参数 1（复位）")]
+    [InlineData("D1", "16位整数", "读写", "0=OFF;2=复位", "复位信号", "参数 1（复位）")]
     public void Function_IsCheckedAgainstThePoint(string address, string type, string access, string presets, string function, string? reason)
     {
         PointRow row = new(1, address, "名", type, access, "", "", presets, function);
         if (reason is null) Assert.Equal(function.Trim(), PointFunctions.TextOf(PointTable.ParseOne(_plc, row, Areas).Function));
         else Assert.Contains(reason, Assert.Throws<ArgumentException>(() => PointTable.ParseOne(_plc, row, Areas)).Message);
+    }
+
+    [Theory]
+    [InlineData(PointFunction.None, false, PointFunction.None, null)]
+    [InlineData(PointFunction.StartStop, false, PointFunction.None, null)]
+    [InlineData(PointFunction.Reset, false, PointFunction.None, null)]
+    [InlineData(PointFunction.None, true, PointFunction.TemperatureParameter, UserRole.Technician)]
+    [InlineData(PointFunction.TemperatureParameter, false, PointFunction.TemperatureParameter, UserRole.Technician)]
+    [InlineData(PointFunction.FunctionSetting, true, PointFunction.FunctionSetting, UserRole.Engineer)]
+    [InlineData(PointFunction.TemperatureCompensation, true, PointFunction.TemperatureCompensation, UserRole.Engineer)]
+    public void Parameter_BelongsToOneKind_WhichDecidesTheRole(PointFunction function, bool hasZone, PointFunction kind, UserRole? needed)
+    {
+        var point = _power with { Function = function, ZoneId = hasZone ? Guid.CreateVersion7() : null };
+        Assert.Equal(kind, PointFunctions.ParameterOf(point));
+        Assert.Equal(needed is null, PointFunctions.Allows(point, null));
+        foreach (var role in UserRoleInfo.All) Assert.Equal(needed is null || role >= needed, PointFunctions.Allows(point, role));
     }
 
     [Fact]
@@ -63,11 +93,19 @@ public sealed class PointFunctionTests : IDisposable
         Assert.Throws<InvalidOperationException>(() => editor.UpdatePoint(started, started with { Presets = "0=OFF" }));
         // 改编号和名称时功能跟着走。
         var moved = started with { Number = 200, Name = "整机启动" };
-        var heat = _voltage with { Presets = "", Scale = 0.1m, Function = PointFunction.ZoneTemperature };
+        var heat = _voltage with { Presets = "", Scale = 0.1m, Function = PointFunction.TemperatureParameter };
         editor.UpdatePoint(_voltage, heat);
         editor.UpdatePoint(started, moved);
+        var parameter = _output with { Function = PointFunction.FunctionSetting };
+        editor.UpdatePoint(_output, parameter);
+        var reset = new PlcPoint(_plc, "D", 336, "故障复位", PointType.Int16, true, "", 1, "OFF:0=OFF;ON:1=故障复位", Function: PointFunction.Reset);
+        editor.AddPoint(reset);
         editor.Save();
-        Assert.Equal([moved, _output, heat], TopologyProject.Open(_project.DatabaseFilePath).GetPoints());
+        Assert.Equal([moved, parameter, heat, reset], TopologyProject.Open(_project.DatabaseFilePath).GetPoints());
+
+        // 早期的“温区设定”并入温度参数。
+        Damage("UPDATE ConnectionPoints SET Function='ZoneTemperature' WHERE Number=101");
+        Assert.Equal([moved, parameter, heat, reset], TopologyProject.Open(_project.DatabaseFilePath).GetPoints());
 
         Damage("UPDATE ConnectionPoints SET Function='x' WHERE Number=200");
         Assert.False(TopologyProject.TryOpen(_project.DatabaseFilePath, out _, out var error));
@@ -86,7 +124,7 @@ public sealed class PointFunctionTests : IDisposable
     public void Excel_CarriesTheFunction_AndTablesWithoutTheColumnKeepIt()
     {
         var path = Path.Combine(_directory, "点表.xlsx");
-        PlcPoint[] current = [_power with { Function = PointFunction.StartStop }, _output with { Function = PointFunction.StartStop }, _voltage];
+        PlcPoint[] current = [_power with { Function = PointFunction.StartStop }, _output with { Function = PointFunction.TemperatureCompensation }, _voltage];
         PointTableFile.Write(path, current, Areas);
         Assert.Equal(current, PointTable.Parse(_plc, PointTableFile.Read(path), Areas).Points);
 

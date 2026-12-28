@@ -17,22 +17,23 @@ internal static class SqliteDatabase
         SqlMapper.AddTypeHandler(new SqliteGuidTypeHandler());
     }
 
-    public static SqliteConnection OpenConnection(string databaseFilePath, SqliteOpenMode mode)
+    public static SqliteConnection OpenConnection(
+        string databaseFilePath, SqliteOpenMode mode, int defaultTimeout = 3, bool foreignKeys = true)
     {
         var builder = new SqliteConnectionStringBuilder
         {
             DataSource = databaseFilePath,
             Mode = mode,
-            ForeignKeys = true,
+            ForeignKeys = foreignKeys,
             Pooling = false,
-            DefaultTimeout = 3
+            DefaultTimeout = defaultTimeout
         };
 
         var connection = new SqliteConnection(builder.ConnectionString);
         try
         {
             connection.Open();
-            connection.Execute("PRAGMA foreign_keys = ON;");
+            if (foreignKeys) connection.Execute("PRAGMA foreign_keys = ON;");
             return connection;
         }
         catch
@@ -49,6 +50,13 @@ internal static class SqliteDatabase
         connection.ExecuteScalar<long>(
             "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = @TableName;",
             new { TableName = tableName },
+            transaction) == 1;
+
+    public static bool ColumnExists(
+        SqliteConnection connection, SqliteTransaction? transaction, string tableName, string columnName) =>
+        connection.ExecuteScalar<long>(
+            "SELECT COUNT(*) FROM pragma_table_info(@tableName) WHERE name = @columnName;",
+            new { tableName, columnName },
             transaction) == 1;
 
     private sealed class SqliteGuidTypeHandler : SqlMapper.TypeHandler<Guid>

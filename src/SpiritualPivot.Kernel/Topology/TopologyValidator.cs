@@ -141,6 +141,7 @@ internal static class TopologyValidator
                 throw new InvalidOperationException($"拓扑树存在循环引用或重复挂载节点：{childId:D}。");
 
             var child = nodesById[childId];
+            TopologyTree.EnsureSameKind(nodesById[parentId], nodesById[childIds[0]].Type, child.Type);
             if (!siblingNames.Add(child.Name))
                 throw new InvalidOperationException($"父节点 {parentId:D} 下存在重名子节点 \"{child.Name}\"。");
 

@@ -4,7 +4,7 @@ namespace SpiritualPivot.Application.Devices;
 public interface IPointAccess
 {
     /// <summary>读一轮，每次请求之间让出总线，只读不写。</summary>
-    /// <param name="report">每次请求后回报，返回 false 时结束本轮。可能不在界面线程。</param>
+    /// <param name="report">每次请求后回报，返回 false 停止，可能不在界面线程。</param>
     /// <returns>出错原因，全部读到时为空。</returns>
     /// <exception cref="InvalidOperationException">总线没有打开，或中途断开。</exception>
     Task<string?> ReadAsync(DeviceDefinition device, IReadOnlyList<PlcPoint> points,
@@ -25,4 +25,15 @@ public readonly record struct PointSample(PlcPoint Point, ushort[]? Raw)
 
 /// <summary>一次下发的结果与原始报文。</summary>
 /// <param name="IsConfirmed">读回的值与下发的一致。</param>
-public sealed record PointWriteResult(bool IsConfirmed, string Message, byte[] Sent, byte[] Received);
+public sealed record PointWriteResult(bool IsConfirmed, PointReply Reply, string Message, byte[] Sent, byte[] Received);
+
+/// <summary>PLC 对一次写入的答复。</summary>
+public enum PointReply
+{
+    /// <summary>没有发出去。</summary>
+    NotSent,
+    /// <summary>没有正常应答，不确定有没有执行。</summary>
+    Missing,
+    Rejected,
+    Accepted
+}

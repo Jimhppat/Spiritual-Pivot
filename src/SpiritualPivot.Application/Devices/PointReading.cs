@@ -21,7 +21,7 @@ public static class PointReading
             var current = new List<PlcPoint>();
             foreach (var point in group.OrderBy(point => point.Number))
             {
-                if (current.Count > 0 && (point.Number - End(current) > MaxGap * area.Step ||
+                if (current.Count > 0 && (point.Number - End(area, current) > MaxGap * area.Step ||
                     point.Number + point.Length * area.Step - current[0].Number > maxCount * area.Step))
                 {
                     blocks.Add(Block(area, current));
@@ -53,8 +53,8 @@ public static class PointReading
         _ => $"0x{raw[0]:X4} {raw[1]:X4}"
     };
 
-    private static int End(List<PlcPoint> points) => points[^1].Number + points[^1].Span;
+    private static int End(PointArea area, List<PlcPoint> points) => points[^1].Number + points[^1].Length * area.Step;
 
     private static PointBlock Block(PointArea area, List<PlcPoint> points) =>
-        new(area, points[0].Number, (End(points) - points[0].Number) / area.Step, points.AsReadOnly());
+        new(area, points[0].Number, (End(area, points) - points[0].Number) / area.Step, points.AsReadOnly());
 }

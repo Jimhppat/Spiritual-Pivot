@@ -6,6 +6,22 @@ namespace SpiritualPivot.Kernel.Tests;
 public sealed class TopologyTreeTests
 {
     [Fact]
+    public void GetCabinet_ReturnsTopAncestorBelowRoot_AndRejectsRoot()
+    {
+        var tree = TopologyTree.CreateProject("项目A");
+        var first = tree.AddNode(tree.Root.Id, NodeType.Cabinet, "柜体01");
+        var second = tree.AddNode(tree.Root.Id, NodeType.Cabinet, "柜体02");
+        var layer = tree.AddNode(second.Id, NodeType.Layer, "层01");
+        var slot = tree.AddNode(layer.Id, NodeType.Slot, "槽位01");
+
+        Assert.Equal(first.Id, tree.GetCabinet(first.Id).Id);
+        Assert.Equal(second.Id, tree.GetCabinet(layer.Id).Id);
+        Assert.Equal(second.Id, tree.GetCabinet(slot.Id).Id);
+        Assert.Throws<InvalidOperationException>(() => tree.GetCabinet(tree.Root.Id));
+        Assert.Throws<KeyNotFoundException>(() => tree.GetCabinet(Guid.CreateVersion7()));
+    }
+
+    [Fact]
     public void CreateProject_TrimsName_GeneratesUuidV7_AndContainsOnlyRoot()
     {
         var tree = TopologyTree.CreateProject("  老化测试项目A  ");
@@ -132,7 +148,7 @@ public sealed class TopologyTreeTests
 
     [Theory]
     [InlineData((NodeType)0)]
-    [InlineData((NodeType)7)]
+    [InlineData((NodeType)11)]
     [InlineData((NodeType)(-1))]
     public void AddNode_RejectsUndefinedNodeType(NodeType invalidType)
     {

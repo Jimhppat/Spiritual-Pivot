@@ -24,7 +24,8 @@ public static partial class PointCopy
                 Step = areas.First(area => area.Name == source.Area).Step,
                 // 只读的点位不能有功能。
                 Function = canWrite ? source.Function : PointFunction.None,
-                ZoneId = null
+                PointId = source.PointId.HasValue ? Guid.CreateVersion7() : null,
+                NodeId = null, ControlGroupId = null, ZoneId = null, Role = PointRole.None
             };
             if (all.Any(point.Overlaps)) point = point with { Number = FreeNumber(all, source, areas) };
             names.Add(point.Name);

@@ -3,19 +3,24 @@ using System.Data.Common;
 using SpiritualPivot.Application.Scanning;
 using SpiritualPivot.Desktop.Logging;
 using SpiritualPivot.Kernel.Scanning;
+using SpiritualPivot.Kernel.Topology;
 using SpiritualPivot.Persistence;
 
 namespace SpiritualPivot.Desktop.ViewModels;
 
-public sealed class ScanPageViewModel : INotifyPropertyChanged
+public sealed class ScanPageViewModel : INotifyPropertyChanged, IDisposable
 {
     private TopologyProject? _project;
     private Guid? _scopeNodeId;
     private SqliteScanSessionStore? _store;
     private ScanSessionService? _service;
+    private int _version;
 
     public bool HasProject => _project is not null;
     public bool HasSession => _service is not null;
+
+    /// <summary>打开会话后录入或清空过条码。</summary>
+    internal bool HasChanges { get; private set; }
     public bool CanScan => _service is { Session.IsComplete: false } && !IsBusy;
     public string? SessionsDirectory =>
         _project is null ? null : SqliteScanSessionStore.GetSessionsDirectory(_project.DatabaseFilePath, IsSimulated);
@@ -119,19 +124,18 @@ public sealed class ScanPageViewModel : INotifyPropertyChanged
         if (_project is not { } project || IsBusy) return;
         var scope = _scopeNodeId is Guid id && project.TryGetNode(id, out _) ? id : project.Root.Id;
         var simulated = IsSimulated;
-        await RunAsync(() =>
+        if (await RunAsync(() =>
         {
             var session = ScanSession.Create(project.SnapshotTree(), scope);
             return (SqliteScanSessionStore.Create(project.DatabaseFilePath, session, simulated), session);
-        });
-        Message = "已新建扫描会话";
+        })) Message = "已新建扫描会话";
     }
 
     public async Task OpenSessionAsync(string sessionFilePath)
     {
         if (_project is not { } project || IsBusy) return;
         var simulated = IsSimulated;
-        await RunAsync(() =>
+        if (await RunAsync(() =>
         {
             // 打开另一种方式的会话会把仿真条码写进实机记录，或者相反。
             if (string.Equals(Path.GetDirectoryName(Path.GetFullPath(sessionFilePath)),
@@ -146,8 +150,7 @@ public sealed class ScanPageViewModel : INotifyPropertyChanged
             }
 
             return (store, session);
-        });
-        Message = "已打开扫描会话";
+        })) Message = "已打开扫描会话";
     }
 
     /// <summary>打开或续扫指定控制组的扫码会话。</summary>
@@ -156,11 +159,11 @@ public sealed class ScanPageViewModel : INotifyPropertyChanged
         if (_project is not { } project || IsBusy) return;
         var simulated = IsSimulated;
         var resumed = false;
-        await RunAsync(() =>
+        if (await RunAsync(() =>
         {
-            var group = project.GetControlGroups().FirstOrDefault(group => group.Id == controlGroupId)
-                ?? throw new InvalidOperationException("控制组不存在，可能已被删除。");
-            var session = ScanSession.CreateForControlGroup(project.SnapshotTree(), group);
+            var tree = project.SnapshotTree();
+            var groups = new LogicalTree(tree, NodeGroupKind.Control, project.GetControlGroups());
+            var session = ScanSession.CreateForControlGroup(tree, groups.Resolve(controlGroupId));
             if (TryResume(project.DatabaseFilePath, session, simulated) is { } existing)
             {
                 resumed = true;
@@ -168,8 +171,7 @@ public sealed class ScanPageViewModel : INotifyPropertyChanged
             }
 
             return (SqliteScanSessionStore.Create(project.DatabaseFilePath, session, simulated), session);
-        });
-        Message = resumed ? "已继续上次未扫完的会话" : "已新建扫描会话";
+        })) Message = resumed ? "已继续上次未扫完的会话" : "已新建扫描会话";
     }
 
     /// <summary>提交一次扫码输入并清空输入框。</summary>
@@ -203,7 +205,19 @@ public sealed class ScanPageViewModel : INotifyPropertyChanged
         Refresh(item.NodeId);
     }
 
+    /// <summary>在界面线程复制当前会话的产品条码。</summary>
+    internal MonitorScanSource CaptureMonitorSource() => MonitorScanLookup.Capture(
+        _project ?? throw new InvalidOperationException("当前没有打开项目。"), IsSimulated, _store?.FilePath, _service?.Session);
+
+    public void Dispose() => Close();
+
     public void Close()
+    {
+        _version++;
+        ClearSession();
+    }
+
+    private void ClearSession()
     {
         _store?.Dispose();
         _store = null;
@@ -214,18 +228,22 @@ public sealed class ScanPageViewModel : INotifyPropertyChanged
         NotifySession();
     }
 
-    private async Task RunAsync(Func<(SqliteScanSessionStore Store, ScanSession Session)> open)
+    private async Task<bool> RunAsync(Func<(SqliteScanSessionStore Store, ScanSession Session)> open)
     {
+        var version = ++_version;
         IsBusy = true;
         try
         {
             var (store, session) = await Task.Run(open);
-            Close();
+            if (version != _version) { store.Dispose(); return false; }
+            ClearSession();
             _store = store;
             _service = new ScanSessionService(session, store, AppBlackBox.Recorder);
+            HasChanges = false;
             Nodes = session.Nodes.Select(static node => new ScanNodeItemViewModel(node)).ToArray();
             NotifySession();
             RefreshCursor();
+            return true;
         }
         finally
         {
@@ -259,6 +277,7 @@ public sealed class ScanPageViewModel : INotifyPropertyChanged
 
     private void Refresh(Guid nodeId)
     {
+        HasChanges = true;
         Nodes.First(item => item.NodeId == nodeId).Refresh();
         Notify(nameof(Progress), nameof(CanScan));
         RefreshCursor();

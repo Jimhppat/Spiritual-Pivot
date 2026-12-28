@@ -1,0 +1,189 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:c="using:SpiritualPivot.Desktop.Controls"
+             xmlns:vm="using:SpiritualPivot.Desktop.ViewModels.Steps"
+             x:Class="SpiritualPivot.Desktop.Views.StepEditorView"
+             x:DataType="vm:FlowEditorViewModel" x:CompileBindings="True"
+             Background="{StaticResource WorkspaceBrush}">
+  <UserControl.Styles>
+    <Style Selector="Border.stepRow">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="MinHeight" Value="44" />
+    </Style>
+    <Style Selector="Border.flowCard">
+      <Setter Property="Background" Value="{StaticResource SurfaceBrush}" />
+      <Setter Property="BorderBrush" Value="{StaticResource InkBrush}" />
+      <Setter Property="BorderThickness" Value="2" />
+      <Setter Property="BoxShadow" Value="2 2 0 0 #0D0D0D" />
+      <Setter Property="Padding" Value="10,6" />
+      <Setter Property="Margin" Value="12,5,12,5" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Border.flowLoopCard">
+      <Setter Property="Background" Value="{StaticResource DeckBrush}" />
+      <Setter Property="BorderBrush" Value="{StaticResource InkBrush}" />
+      <Setter Property="BorderThickness" Value="2.5" />
+      <Setter Property="BoxShadow" Value="2 2 0 0 #0D0D0D" />
+      <Setter Property="Margin" Value="12,5,12,2" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Border.stepRow:pointerover Border.flowCard, Border.stepRow:pointerover Border.flowLoopCard">
+      <Setter Property="Background" Value="{StaticResource AcidBrush}" />
+    </Style>
+    <Style Selector="Border.stepRow.marked Border.flowCard, Border.stepRow.marked Border.flowLoopCard">
+      <Setter Property="Background" Value="{StaticResource SignalBrush}" />
+    </Style>
+    <Style Selector="Border.stepRow TextBlock.problem">
+      <Setter Property="Foreground" Value="{StaticResource LinkBadBrush}" />
+    </Style>
+    <Style Selector="Border.stepRow.marked TextBlock.problem">
+      <Setter Property="Foreground" Value="{StaticResource InkBrush}" />
+    </Style>
+    <Style Selector="c|StepTable ListBoxItem">
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="Foreground" Value="{StaticResource InkBrush}" />
+    </Style>
+    <Style Selector="c|StepTable ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter,
+                     c|StepTable ListBoxItem:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="Border.categoryHeader">
+      <Setter Property="Background" Value="{StaticResource InkBrush}" />
+      <Setter Property="Padding" Value="10,4" />
+      <Setter Property="HorizontalAlignment" Value="Left" />
+    </Style>
+    <Style Selector="Button.half">
+      <Setter Property="Height" Value="34" />
+      <Setter Property="Padding" Value="12,0" />
+      <Setter Property="CornerRadius" Value="0" />
+      <Setter Property="BorderThickness" Value="2" />
+      <Setter Property="FontWeight" Value="ExtraBold" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Button.half /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{StaticResource SurfaceBrush}" />
+      <Setter Property="BorderBrush" Value="{StaticResource InkBrush}" />
+      <Setter Property="Foreground" Value="{StaticResource InkBrush}" />
+      <Setter Property="BoxShadow" Value="2 2 0 0 #0D0D0D" />
+    </Style>
+    <Style Selector="Button.half.first /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{StaticResource InkBrush}" />
+      <Setter Property="Foreground" Value="{StaticResource SurfaceBrush}" />
+    </Style>
+    <Style Selector="Button.half.single /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{StaticResource WorkspaceBrush}" />
+    </Style>
+    <Style Selector="Button.half:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{StaticResource AcidBrush}" />
+      <Setter Property="BorderBrush" Value="{StaticResource InkBrush}" />
+      <Setter Property="Foreground" Value="{StaticResource InkBrush}" />
+      <Setter Property="BoxShadow" Value="1 1 0 0 #0D0D0D" />
+    </Style>
+    <Style Selector="Button.half:pressed /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{StaticResource InkBrush}" />
+      <Setter Property="BorderBrush" Value="{StaticResource InkBrush}" />
+      <Setter Property="Foreground" Value="{StaticResource AcidBrush}" />
+      <Setter Property="BoxShadow" Value="0 0 0 0 Transparent" />
+    </Style>
+    <Style Selector="Button.half:disabled /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{StaticResource DeckBrush}" />
+      <Setter Property="BorderBrush" Value="{StaticResource SubtleDividerBrush}" />
+      <Setter Property="Foreground" Value="{StaticResource SecondaryTextBrush}" />
+      <Setter Property="BoxShadow" Value="0 0 0 0 Transparent" />
+    </Style>
+    <Style Selector="Rectangle.bond">
+      <Setter Property="Width" Value="16" />
+      <Setter Property="Height" Value="6" />
+      <Setter Property="Fill" Value="{StaticResource InkBrush}" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="TextBlock.field">
+      <Setter Property="FontWeight" Value="Bold" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="TextBox.number">
+      <Setter Property="MinWidth" Value="0" />
+      <Setter Property="FontFamily" Value="Consolas" />
+      <Setter Property="TextAlignment" Value="Right" />
+    </Style>
+    <Style Selector="TextBox.invalid">
+      <Setter Property="BorderBrush" Value="{StaticResource LinkBadBrush}" />
+      <Setter Property="Background" Value="{StaticResource PowerOffLockedBrush}" />
+    </Style>
+    <Style Selector="ComboBox.paramChoice">
+      <Setter Property="CornerRadius" Value="0" />
+      <Setter Property="BorderBrush" Value="{StaticResource InkBrush}" />
+      <Setter Property="BorderThickness" Value="2" />
+    </Style>
+  </UserControl.Styles>
+
+  <Grid RowDefinitions="Auto,*">
+    <Border Background="{StaticResource DeckBrush}" BorderBrush="{StaticResource InkBrush}" BorderThickness="0,0,0,2.5" Padding="16,10">
+      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+        <WrapPanel ItemSpacing="10" LineSpacing="8">
+          <Button Classes="projectAction" Content="返回" Click="OnBackClick" />
+          <Button Classes="projectAction accent" Content="保存" IsEnabled="{Binding IsDirty}" Click="OnSaveClick" />
+          <Rectangle Width="2" Height="20" Fill="{StaticResource InkBrush}" VerticalAlignment="Center" />
+          <Button Classes="projectAction" Content="设为循环" IsEnabled="{Binding CanGroup}" Click="OnGroupClick"
+                  ToolTip.Tip="按住 Shift 可选中相邻的几步" />
+          <Button Classes="projectAction" Content="取消循环" IsEnabled="{Binding CanUngroup}" Click="OnUngroupClick" />
+          <Button Classes="projectAction" Content="复制" IsEnabled="{Binding CanCopy}" Click="OnCopyClick" />
+          <Button Classes="projectAction" Content="上移" IsEnabled="{Binding CanMoveUp}" Click="OnMoveUpClick" ToolTip.Tip="Alt + ↑" />
+          <Button Classes="projectAction" Content="下移" IsEnabled="{Binding CanMoveDown}" Click="OnMoveDownClick" ToolTip.Tip="Alt + ↓" />
+          <Button Classes="projectAction" Content="删除" IsEnabled="{Binding HasMarked}" Click="OnDeleteClick" />
+          <Button Classes="projectAction" Content="补全配对" IsEnabled="{Binding CanFillPairs}" Click="OnFillPairsClick" />
+          <TextBlock Classes="field" Text="{Binding Message}" />
+        </WrapPanel>
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Top">
+          <TextBlock Classes="field" Text="流程名称" />
+          <TextBox Width="220" Height="38" VerticalContentAlignment="Center" Text="{Binding Name, Mode=TwoWay}"
+                   AutomationProperties.Name="流程名称" />
+        </StackPanel>
+      </Grid>
+    </Border>
+
+    <Grid Grid.Row="1" ColumnDefinitions="*,340">
+      <Panel Background="{StaticResource WorkspaceBrush}">
+        <c:StepTable />
+      </Panel>
+      <Border Grid.Column="1" Background="{StaticResource DeckBrush}" BorderBrush="{StaticResource InkBrush}" BorderThickness="2.5,0,0,0">
+        <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+          <ItemsControl x:Name="BlockPalette" Margin="16,14" ItemsSource="{Binding BlockGroups}" AutomationProperties.Name="内置功能积木">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate><StackPanel Spacing="16" /></ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate DataType="vm:FlowBlockGroup">
+                <StackPanel Spacing="10">
+                  <Border Classes="categoryHeader">
+                    <TextBlock Text="{Binding Category}" Foreground="{StaticResource SurfaceBrush}" FontWeight="ExtraBold" FontSize="13" />
+                  </Border>
+                  <ItemsControl ItemsSource="{Binding Blocks}">
+                    <ItemsControl.ItemsPanel>
+                      <ItemsPanelTemplate><StackPanel Spacing="10" /></ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate DataType="vm:FlowBlockOption">
+                        <StackPanel Orientation="Horizontal">
+                          <Button Classes="half" Classes.first="{Binding IsPair}" Classes.single="{Binding !IsPair}"
+                                  Content="{Binding Name}" IsEnabled="{Binding CanOpen}" Click="OnAddFirstClick" />
+                          <Rectangle Classes="bond" IsVisible="{Binding IsPair}" />
+                          <Button Classes="half second" Content="{Binding PairName}" IsVisible="{Binding IsPair}"
+                                  IsEnabled="{Binding CanClose}" Click="OnAddSecondClick" />
+                        </StackPanel>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </StackPanel>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </ScrollViewer>
+      </Border>
+    </Grid>
+  </Grid>
+</UserControl>

@@ -51,6 +51,7 @@ public sealed class PointWriterTests : IAsyncDisposable
         Assert.Equal(3, _memory[500]);
         Assert.Equal([ModbusRtu.Seal([7, 6, 1, 244, 0, 3]), ModbusRtu.Seal([7, 3, 1, 244, 0, 1])], _requests);
         Assert.Equal(_requests.First(), result.Sent);
+        Assert.Equal(PointReply.Accepted, result.Reply);
     }
 
     [Fact]
@@ -136,6 +137,7 @@ public sealed class PointWriterTests : IAsyncDisposable
         _onWrite = request => { Store(request); return null; };
         var late = await SendAsync(_voltage, "220V");
         Assert.True(late.IsConfirmed, late.Message);
+        Assert.Equal(PointReply.Missing, late.Reply);
         Assert.Equal(4, _requests.Count(request => request[1] == 6));
 
         _muteReads = true;
@@ -197,6 +199,51 @@ public sealed class PointWriterTests : IAsyncDisposable
         Assert.Empty(_requests);
     }
 
+    [Fact]
+    public async Task WriteFailedBeforeFirstByteSent_OnClosedPipe_ThrowsNotSentDisconnect()
+    {
+        var pipe = new FailBeforeWritePipe();
+        var service = new SinglePipeService(pipe);
+        var access = new PointAccess(service, TestDevices.Drivers);
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            access.WriteAsync(_plc, _voltage, PointPresets.Of(_voltage)[0]));
+        Assert.Equal("没有下发，总线已断开。", ex.Message);
+    }
+
+    private sealed class FailBeforeWritePipe : IBytePipe
+    {
+        private readonly CancellationTokenSource _closed = new();
+        public CancellationToken Closed => _closed.Token;
+
+        public async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+            return 0;
+        }
+
+        public ValueTask WriteAsync(ReadOnlyMemory<byte> data, CancellationToken cancellationToken = default)
+        {
+            _closed.Cancel();
+            throw new ObjectDisposedException(nameof(FailBeforeWritePipe));
+        }
+
+        public ValueTask DisposeAsync() { _closed.Cancel(); return ValueTask.CompletedTask; }
+    }
+
+    private sealed class SinglePipeService(IBytePipe pipe) : IBusCommunicationService
+    {
+        public IConnectionManager Connections => throw new NotSupportedException();
+        public event Action<CommunicationSnapshot>? StateChanged { add { } remove { } }
+        public CommunicationSnapshot GetSnapshot() => throw new NotSupportedException();
+        public void ReloadBuses(IEnumerable<BusDefinition> buses, IEnumerable<DeviceDefinition>? devices = null) => throw new NotSupportedException();
+        public Task<CommunicationBatchResult> ConnectAllAsync(IReadOnlySet<Guid>? exclude = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<CommunicationBatchResult> DisconnectAllAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<ConnectionResult> ConnectBusAsync(Guid busId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task DisconnectBusAsync(Guid busId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<T> RunExclusiveAsync<T>(Guid busId, Func<IBytePipe?, Task<T>> action, CancellationToken cancellationToken = default) => action(pipe);
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
     /// <summary>开关功能经真实连接写入、读取，断线后恢复。</summary>
     [Fact]
     public async Task Switch_WritesOnce_FollowsThePlc_AndRecovers()
@@ -245,6 +292,39 @@ public sealed class PointWriterTests : IAsyncDisposable
         Assert.Equal(0, _memory[10]);
 
         int Writes() => _requests.Count(request => request[1] == 6);
+    }
+
+    /// <summary>复位经真实连接写 ON 再写 OFF，失败时说明原因。</summary>
+    [Fact]
+    public async Task Reset_PulsesOnTheRealConnection_AndExplainsFailures()
+    {
+        PlcPoint point = new(_plc.Id, "D", 336, "故障复位", PointType.Int16, true, "", 1, "0=OFF;1=ON", Function: PointFunction.Reset);
+        await using var reset = Reset.Open(Access, _plc, point, TimeSpan.FromMilliseconds(50));
+        Assert.Contains("总线没有打开", (await Assert.ThrowsAsync<InvalidOperationException>(() => reset.RunAsync())).Message);
+        await _service.ConnectAllAsync();
+        Assert.True((await reset.RunAsync()).IsConfirmed);
+        Assert.Equal([1, 0], Writes());
+
+        // 应答了但没有写进去，不算成功，仍要写 OFF。
+        _requests.Clear();
+        _onWrite = request => request;
+        await Refuse("读回的是“OFF”");
+        Assert.Equal([1, 0], Writes());
+
+        // 被拒绝时没有写进去，不用写 OFF。
+        _requests.Clear();
+        _onWrite = request => ModbusRtu.Seal([request[0], 0x86, 3]);
+        await Refuse("没有执行。");
+        Assert.Equal([1], Writes());
+
+        int[] Writes() => [.. _requests.Where(request => request[1] == 6).Select(request => (int)request[5])];
+
+        async Task Refuse(string reason)
+        {
+            var result = await reset.RunAsync();
+            Assert.False(result.IsConfirmed);
+            Assert.Contains(reason, result.Message);
+        }
     }
 
     private static async Task WaitUntilAsync(Func<bool> condition)

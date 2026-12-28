@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.Text;
 using Dapper;
@@ -104,7 +105,7 @@ public sealed class SqliteBlackBoxStore : IBlackBoxSink, IBlackBoxQuery
     private void WriteDayBatchLocked(string dateKey, IEnumerable<BlackBoxEvent> batch)
     {
         var connection = EnsureWriterLocked(dateKey);
-        using var transaction = connection.BeginTransaction();
+        using var transaction = SqliteDatabase.BeginImmediateTransaction(connection);
         connection.Execute(InsertEventSql, batch.Select(static e => new
         {
             RunId = e.RunId.ToString("D"),
@@ -134,12 +135,15 @@ public sealed class SqliteBlackBoxStore : IBlackBoxSink, IBlackBoxQuery
         _activeDate = null;
 
         var path = Path.Combine(_directory, dateKey + FileSuffix);
-        var connection = OpenConnection(path, SqliteOpenMode.ReadWriteCreate);
+        var connection = SqliteDatabase.OpenConnection(path, SqliteOpenMode.ReadWriteCreate, defaultTimeout: 3, foreignKeys: false);
         try
         {
+            var version = connection.ExecuteScalar<long>("PRAGMA user_version;");
+            if (version > FormatVersion)
+                throw new InvalidDataException($"不支持的黑匣子库格式版本：{version}（支持最高 {FormatVersion}）。");
             connection.Execute("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;");
             connection.Execute(CreateSchemaSql);
-            connection.Execute($"PRAGMA user_version = {FormatVersion};");
+            if (version < FormatVersion) connection.Execute($"PRAGMA user_version = {FormatVersion};");
             _writer = connection;
             _activeDate = dateKey;
             return connection;
@@ -167,10 +171,17 @@ public sealed class SqliteBlackBoxStore : IBlackBoxSink, IBlackBoxQuery
             if (remaining <= 0) break;
 
             parameters.Add("Limit", remaining);
-            using var connection = OpenConnection(file, SqliteOpenMode.ReadOnly);
-            if (!SqliteDatabase.TableExists(connection, null, "BlackBoxEvents")) continue;
-            var rows = connection.Query<EventRow>(sql, parameters);
-            foreach (var row in rows) results.Add(ToEvent(row));
+            try
+            {
+                using var connection = SqliteDatabase.OpenConnection(file, SqliteOpenMode.ReadOnly, defaultTimeout: 3, foreignKeys: false);
+                if (!SqliteDatabase.TableExists(connection, null, "BlackBoxEvents")) continue;
+                var rows = connection.Query<EventRow>(sql, parameters);
+                foreach (var row in rows) results.Add(ToEvent(row));
+            }
+            catch (Exception ex) when (ex is SqliteException or IOException or FormatException)
+            {
+                Trace.TraceWarning("[SpiritualPivot] 读取黑匣子库失败，已跳过：{0}，原因：{1}", file, ex.Message);
+            }
         }
 
         return Array.AsReadOnly(results.ToArray());
@@ -187,6 +198,8 @@ public sealed class SqliteBlackBoxStore : IBlackBoxSink, IBlackBoxQuery
             {
                 var name = Path.GetFileName(path);
                 var key = name[..^FileSuffix.Length];
+                if (!DateOnly.TryParseExact(key, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _))
+                    return false;
                 if (fromKey is not null && string.CompareOrdinal(key, fromKey) < 0) return false;
                 if (toKey is not null && string.CompareOrdinal(key, toKey) > 0) return false;
                 return true;
@@ -233,16 +246,6 @@ public sealed class SqliteBlackBoxStore : IBlackBoxSink, IBlackBoxQuery
         row.TargetId is null ? null : Guid.ParseExact(row.TargetId, "D"),
         row.TargetName,
         row.DetailJson);
-
-    private static SqliteConnection OpenConnection(string filePath, SqliteOpenMode mode)
-    {
-        var connection = new SqliteConnection(new SqliteConnectionStringBuilder
-        {
-            DataSource = filePath, Mode = mode, Pooling = false, DefaultTimeout = 3
-        }.ConnectionString);
-        connection.Open();
-        return connection;
-    }
 
     private static string FormatDate(DateTimeOffset utcAt) =>
         utcAt.ToUniversalTime().ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);

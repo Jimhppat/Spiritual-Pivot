@@ -82,7 +82,9 @@ internal sealed class BusDeviceDraft
     public bool ReplacePoints(Guid deviceId, IReadOnlyList<PlcPoint> points)
     {
         var device = _devices[FindDevice(deviceId)];
-        PlcPoint.Validate(points, [device]);
+        if (points.Any(point => point.DeviceId != device.Id))
+            throw new InvalidOperationException($"点位不属于模块“{device.Name}”。");
+        PlcPoint.Validate(_points.Where(point => point.DeviceId != deviceId).Concat(points), _devices);
         if (_points.Where(point => point.DeviceId == deviceId).SequenceEqual(points)) return false;
         _points.RemoveAll(point => point.DeviceId == deviceId);
         _points.AddRange(points);
@@ -113,19 +115,12 @@ internal sealed class BusDeviceDraft
         return ReplacePoints(deviceId, [.. GetPoints(deviceId).Where(point => !removed.Contains(point))]);
     }
 
-    /// <summary>绑定到温区，为空时解除。</summary>
-    /// <returns>更新后的点位。</returns>
-    public PlcPoint SetZone(PlcPoint point, Guid? zoneId)
+    public void ReleaseOwners(PointOwnerKind kind, IEnumerable<Guid> ids)
     {
-        var index = FindPoint(_points, point);
-        return _points[index] = point with { ZoneId = zoneId };
-    }
-
-    /// <summary>温区删除后，点位保留并解除绑定。</summary>
-    public void ReleaseZone(Guid zoneId)
-    {
+        var removed = ids.ToHashSet();
         for (var i = 0; i < _points.Count; i++)
-            if (_points[i].ZoneId == zoneId) _points[i] = _points[i] with { ZoneId = null };
+            if (_points[i].Owner is { } owner && owner.Kind == kind && removed.Contains(owner.Id))
+                _points[i] = _points[i].Bind(null);
     }
 
     public List<PlcPoint> GetPoints(Guid deviceId) => [.. _points.Where(point => point.DeviceId == deviceId)];

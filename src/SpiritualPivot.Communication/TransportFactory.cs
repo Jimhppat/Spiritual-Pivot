@@ -28,6 +28,7 @@ public sealed class TransportFactory : ITransportFactory
         try
         {
             await client.ConnectAsync(address, tcp.Port, cancellationToken).ConfigureAwait(false);
+            client.NoDelay = true;
             return new TransportOpenResult(new TcpPipe(client));
         }
         catch (SocketException ex)
@@ -50,7 +51,7 @@ public sealed class TransportFactory : ITransportFactory
     {
         token.ThrowIfCancellationRequested();
         // Windows 下端口不存在时直接返回，不调用 Open。
-        if (OperatingSystem.IsWindows() && serial.PortName.StartsWith("COM", StringComparison.Ordinal)
+        if (OperatingSystem.IsWindows() && serial.PortName.StartsWith("COM", StringComparison.OrdinalIgnoreCase)
             && QueryDosDevice(serial.PortName, new char[512], 512) == 0 && Marshal.GetLastWin32Error() == 2)
             return new TransportOpenResult(ConnectionFailure.MissingPort(serial, available:
                 [.. SerialPort.GetPortNames().Distinct().OrderBy(name => name.Length).ThenBy(name => name, StringComparer.Ordinal)]));
@@ -68,6 +69,7 @@ public sealed class TransportFactory : ITransportFactory
                 SerialFlowControl.Software => Handshake.XOnXOff, _ => throw new ArgumentOutOfRangeException(nameof(serial))
             };
             port.ReadTimeout = 50;
+            port.WriteTimeout = 2000;
             token.ThrowIfCancellationRequested();
             port.Open();
             token.ThrowIfCancellationRequested();
@@ -88,19 +90,29 @@ public sealed class TransportFactory : ITransportFactory
     private abstract class TransportPipe : IBytePipe
     {
         private readonly CancellationTokenSource _closed = new();
+        private readonly SemaphoreSlim _closeGate = new(1, 1);
         private bool _disposed;
-        public CancellationToken Closed => _closed.Token;
+
+        protected TransportPipe() => Closed = _closed.Token;
+
+        public CancellationToken Closed { get; }
         public abstract ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken);
         public abstract ValueTask WriteAsync(ReadOnlyMemory<byte> data, CancellationToken cancellationToken);
         protected abstract ValueTask CloseAsync();
 
         public async ValueTask DisposeAsync()
         {
-            if (_disposed) return;
-            _closed.Cancel();
-            await CloseAsync().ConfigureAwait(false);
-            _disposed = true;
-            _closed.Dispose();
+            if (Volatile.Read(ref _disposed)) return;
+            await _closeGate.WaitAsync().ConfigureAwait(false);
+            try
+            {
+                if (_disposed) return;
+                if (!_closed.IsCancellationRequested) _closed.Cancel();
+                await CloseAsync().ConfigureAwait(false);
+                Volatile.Write(ref _disposed, true);
+                _closed.Dispose();
+            }
+            finally { _closeGate.Release(); }
         }
     }
 
@@ -122,26 +134,32 @@ public sealed class TransportFactory : ITransportFactory
     {
         // 短时同步读轮询取消，避免挂起异步读抢帧。
         public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken) =>
-            new(Task.Run(() =>
+            new(Task.Run(() => ReadIntoBuffer(buffer, cancellationToken), cancellationToken));
+
+        private int ReadIntoBuffer(Memory<byte> buffer, CancellationToken cancellationToken)
+        {
+            var direct = MemoryMarshal.TryGetArray<byte>(buffer, out var segment);
+            var bytes = direct ? segment.Array! : ArrayPool<byte>.Shared.Rent(buffer.Length);
+            var offset = direct ? segment.Offset : 0;
+            try
             {
-                var direct = MemoryMarshal.TryGetArray<byte>(buffer, out var segment);
-                var bytes = direct ? segment.Array! : ArrayPool<byte>.Shared.Rent(buffer.Length);
-                try
+                int count;
+                while (true)
                 {
-                    while (true)
+                    cancellationToken.ThrowIfCancellationRequested();
+                    try
                     {
-                        cancellationToken.ThrowIfCancellationRequested();
-                        try
-                        {
-                            var count = port.Read(bytes, direct ? segment.Offset : 0, buffer.Length);
-                            if (!direct) bytes.AsMemory(0, count).CopyTo(buffer);
-                            return count;
-                        }
-                        catch (TimeoutException) { cancellationToken.ThrowIfCancellationRequested(); }
+                        count = port.Read(bytes, offset, buffer.Length);
+                        break;
                     }
+                    catch (TimeoutException) { cancellationToken.ThrowIfCancellationRequested(); }
                 }
-                finally { if (!direct) ArrayPool<byte>.Shared.Return(bytes); }
-            }, cancellationToken));
+
+                if (!direct) bytes.AsMemory(0, count).CopyTo(buffer);
+                return count;
+            }
+            finally { if (!direct) ArrayPool<byte>.Shared.Return(bytes); }
+        }
 
         public override ValueTask WriteAsync(ReadOnlyMemory<byte> data, CancellationToken cancellationToken) =>
             port.BaseStream.WriteAsync(data, cancellationToken);

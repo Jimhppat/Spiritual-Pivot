@@ -47,7 +47,7 @@ public sealed class PointSwitchTests
         await Assert.ThrowsAsync<InvalidOperationException>(() => power.SetAsync(Off));
         Assert.Equal(On, power.Current);
 
-        _access.Write = () => Task.FromResult(new PointWriteResult(false, "不确定有没有执行", [], []));
+        _access.Write = () => Task.FromResult(new PointWriteResult(false, PointReply.Missing, "不确定有没有执行", [], []));
         Assert.False((await power.SetAsync(Off)).IsConfirmed);
         Assert.Null(power.Current);
 
@@ -127,6 +127,59 @@ public sealed class PointSwitchTests
         Assert.Empty(_access.Written);
     }
 
+    [Fact]
+    public async Task ValidationSubscriberIsolationAndPulseDisposeInCallback_StaySafe()
+    {
+        Assert.Contains("读取间隔", Assert.Throws<ArgumentException>(() => new LatchingSwitch(_access, Plc, Start, TimeSpan.Zero)).Message);
+        Assert.Contains("保持时间", Assert.Throws<ArgumentException>(() =>
+            new PulseSwitch(_access, Plc, Start, On, Off, TimeSpan.FromMilliseconds(-1))).Message);
+
+        // 订阅者抛异常不影响已确认的 SetAsync 与持续 WatchAsync。
+        await using var latching = Create(Start);
+        var goodNotified = 0;
+        latching.Changed += () => throw new InvalidOperationException("界面回调异常");
+        latching.Changed += () => Interlocked.Increment(ref goodNotified);
+        Assert.True((await latching.SetAsync(On)).IsConfirmed);
+        Assert.Equal(1, goodNotified);
+
+        _access.Reads.Enqueue(Task.FromResult<ushort?>(0));
+        using var stop = new CancellationTokenSource();
+        var watch = latching.WatchAsync(stop.Token);
+        await _access.WaitForReadsAsync(2);
+        await stop.CancelAsync();
+        await watch;
+        Assert.True(goodNotified >= 2);
+
+        // PulseSwitch 在 Changed 回调内触发 DisposeAsync 不得死锁，且等待 OFF 完成。
+        var plc = new VirtualPlc();
+        var pulse = new PulseSwitch(plc, Plc, Start, On, Off, TimeSpan.FromMilliseconds(20));
+        Task? disposeTask = null;
+        pulse.Changed += () => disposeTask ??= pulse.DisposeAsync().AsTask();
+        var result = await pulse.SetAsync(On).WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.True(result.IsConfirmed);
+        Assert.NotNull(disposeTask);
+        await disposeTask!.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.Equal([On, Off], plc.Written);
+    }
+
+    [Fact]
+    public async Task PulseSwitch_TimeoutDuringOffWrite_RetriesAndCompletes()
+    {
+        var offAttempts = 0;
+        _access.Reads.Enqueue(Task.FromResult<ushort?>(0));
+        _access.Write = () =>
+        {
+            if (_access.Written[^1] == Off && ++offAttempts == 1)
+                return Task.FromException<PointWriteResult>(new TimeoutException("写超时"));
+            return Access.Confirm();
+        };
+
+        await using var pulse = new PulseSwitch(_access, Plc, Start, On, Off, TimeSpan.Zero);
+        var result = await pulse.SetAsync(On).WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.True(result.IsConfirmed);
+        Assert.Equal([On, Off, Off], _access.Written);
+    }
+
     private PointSwitch Create(PlcPoint point) => new LatchingSwitch(_access, Plc, point, TimeSpan.FromMilliseconds(1));
 
     private sealed class Access : IPointAccess
@@ -137,7 +190,7 @@ public sealed class PointSwitchTests
         public List<PointPreset> Written { get; } = [];
         public Func<Task<PointWriteResult>> Write { get; set; } = Confirm;
 
-        public static Task<PointWriteResult> Confirm() => Task.FromResult(new PointWriteResult(true, "读回一致", [], []));
+        public static Task<PointWriteResult> Confirm() => Task.FromResult(new PointWriteResult(true, PointReply.Accepted, "读回一致", [], []));
 
         public async Task WaitForReadsAsync(int count)
         {

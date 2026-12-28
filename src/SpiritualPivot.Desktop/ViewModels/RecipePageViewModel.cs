@@ -2,8 +2,10 @@ using System.ComponentModel;
 using SpiritualPivot.Application.BlackBox;
 using SpiritualPivot.Application.Recipes;
 using SpiritualPivot.Desktop.Logging;
+using SpiritualPivot.Desktop.ViewModels.Steps;
 using SpiritualPivot.Kernel.BlackBox;
 using SpiritualPivot.Kernel.Recipes;
+using SpiritualPivot.Kernel.Steps;
 
 namespace SpiritualPivot.Desktop.ViewModels;
 
@@ -14,19 +16,33 @@ public sealed class RecipePageViewModel : INotifyPropertyChanged
         OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
 
     private readonly IBurnInRecipeStore _store;
+    private readonly ITestFlowStore _flowStore;
     private readonly IBlackBoxRecorder _blackBox;
     private readonly HashSet<string> _externalPaths = new(PathComparer);
     private List<RecipeRow> _allRows = [];
 
-    public RecipePageViewModel(IBurnInRecipeStore store, string recipeDirectory, IBlackBoxRecorder? blackBox = null)
+    public RecipePageViewModel(
+        IBurnInRecipeStore store,
+        ITestFlowStore flowStore,
+        string recipeDirectory,
+        string flowDirectory,
+        IBlackBoxRecorder? blackBox = null)
     {
         ArgumentNullException.ThrowIfNull(store);
+        ArgumentNullException.ThrowIfNull(flowStore);
         _store = store;
+        _flowStore = flowStore;
         _blackBox = blackBox ?? AppBlackBox.Recorder;
         RecipeDirectory = recipeDirectory;
+        FlowDirectory = flowDirectory;
     }
 
+    /// <summary>配方目录已重新读取。</summary>
+    internal event Action? Reloaded;
+
     public string RecipeDirectory { get; private set; }
+    public string FlowDirectory { get; private set; }
+    public IReadOnlyList<TestFlow> AvailableFlows { get; private set; } = [];
     public IReadOnlyList<RecipeRow> Items { get; private set; } = [];
     public bool HasItems => Items.Count > 0;
     public bool ShowEmptyActions => !HasItems && string.IsNullOrWhiteSpace(Filter);
@@ -35,6 +51,14 @@ public sealed class RecipePageViewModel : INotifyPropertyChanged
     public bool HasErrors => Errors.Count > 0;
     public string Status { get; private set; } = "";
     public bool HasSelection => SelectedItem is not null;
+
+    /// <summary>正在配置参数的配方，为空时显示列表。</summary>
+    public RecipeEditorViewModel? Editor { get; private set; }
+    public bool IsEditing => Editor is not null;
+
+    /// <summary>打开后，文件又被其他程序改过。</summary>
+    public bool IsEditedFileChanged => Editor?.Document is { } document && File.Exists(document.FilePath) &&
+        File.GetLastWriteTimeUtc(document.FilePath) != document.UpdatedAt.UtcDateTime;
 
     public RecipeRow? SelectedItem
     {
@@ -59,39 +83,63 @@ public sealed class RecipePageViewModel : INotifyPropertyChanged
         }
     } = "";
 
-    public void SetDirectory(string directory)
+    public void SetDirectories(string recipeDirectory, string flowDirectory)
     {
-        if (PathComparer.Equals(RecipeDirectory, directory)) return;
-        RecipeDirectory = directory;
-        Notify(nameof(RecipeDirectory));
+        if (PathComparer.Equals(RecipeDirectory, recipeDirectory) && PathComparer.Equals(FlowDirectory, flowDirectory)) return;
+        RecipeDirectory = recipeDirectory;
+        FlowDirectory = flowDirectory;
+        Notify(nameof(RecipeDirectory), nameof(FlowDirectory));
         Reload();
+    }
+
+    public IReadOnlyList<string> RecipesReferencingFlow(Guid flowId)
+    {
+        var names = new List<string>();
+        var catalog = _store.List(RecipeDirectory);
+        var seen = new HashSet<string>(PathComparer);
+        foreach (var doc in catalog.Items)
+        {
+            seen.Add(doc.FilePath);
+            if (doc.Recipe.FlowId == flowId) names.Add(doc.Recipe.Name);
+        }
+        foreach (var externalPath in _externalPaths)
+        {
+            if (seen.Contains(externalPath) || !File.Exists(externalPath)) continue;
+            try
+            {
+                var doc = _store.Load(externalPath);
+                if (doc.Recipe.FlowId == flowId) names.Add(doc.Recipe.Name);
+            }
+            catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException)
+            {
+                AppLog.For("配方").Warning("检查流程引用时未能读取“{Path}”：{Reason}", externalPath, ex.Message);
+            }
+        }
+        return names;
     }
 
     public void Reload(string? selectFilePath = null)
     {
         var preferredPath = selectFilePath ?? SelectedItem?.FilePath;
+        RefreshFlows();
+        var flowNames = AvailableFlows.ToDictionary(flow => flow.Id, flow => flow.Name);
+
         var catalog = _store.List(RecipeDirectory);
         var loadedPaths = new HashSet<string>(catalog.Items.Select(static item => item.FilePath), PathComparer);
-        var rows = catalog.Items.Select(static doc => new RecipeRow(doc, IsExternal: false)).ToList();
+        var rows = catalog.Items.Select(doc => new RecipeRow(doc, IsExternal: false, ResolveFlowName(doc.Recipe.FlowId, flowNames))).ToList();
         var errors = catalog.Failures.Select(static f => $"{f.FileName}：{f.Reason}").ToList();
 
         foreach (var externalPath in _externalPaths.OrderBy(static p => p, PathComparer).ToArray())
         {
-            if (loadedPaths.Contains(externalPath) || IsInRecipeDirectory(externalPath))
+            if (loadedPaths.Contains(externalPath) || IsInRecipeDirectory(externalPath) || !File.Exists(externalPath))
             {
                 _externalPaths.Remove(externalPath);
                 continue;
             }
-
-            if (!File.Exists(externalPath))
-            {
-                _externalPaths.Remove(externalPath);
-                continue;
-            }
-
             try
             {
-                rows.Add(new RecipeRow(_store.Load(externalPath), IsExternal: true));
+                var doc = _store.Load(externalPath);
+                rows.Add(new RecipeRow(doc, IsExternal: true, ResolveFlowName(doc.Recipe.FlowId, flowNames)));
             }
             catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException)
             {
@@ -104,11 +152,13 @@ public sealed class RecipePageViewModel : INotifyPropertyChanged
         Errors = errors;
         Notify(nameof(Errors), nameof(HasErrors));
         ApplyFilter(preferredPath);
+        Reloaded?.Invoke();
     }
 
-    public RecipeDocument Create(string fileName, string name, string productName)
+    public RecipeDocument Create(string fileName, string name, string productName, Guid? flowId = null)
     {
-        var document = _store.Create(RecipeDirectory, fileName, new BurnInRecipe(name, productName));
+        var recipe = new BurnInRecipe(name, productName) { FlowId = flowId };
+        var document = _store.Create(RecipeDirectory, fileName, recipe);
         AppLog.For("配方").Information("新建配方“{Name}”（产品：{Product}，文件：{File}）",
             document.Recipe.Name, document.Recipe.ProductName, document.FileName);
         _blackBox.Record(BlackBoxCategory.Operation, BlackBoxSeverity.Info, "Recipe.Created",
@@ -120,10 +170,32 @@ public sealed class RecipePageViewModel : INotifyPropertyChanged
         return document;
     }
 
-    public RecipeDocument Update(RecipeRow current, string name, string productName)
+    /// <summary>重新读取流程与配方后打开参数配置页。</summary>
+    public void Edit(RecipeRow row)
     {
-        ArgumentNullException.ThrowIfNull(current);
-        var document = _store.Save(current.FilePath, new BurnInRecipe(name, productName), overwrite: true);
+        RefreshFlows();
+        var document = _store.Load(row.FilePath);
+        SetEditor(new(document, AvailableFlows, recipe => Update(document.FilePath, recipe)));
+    }
+
+    /// <summary>回到列表，没有保存的修改会丢失。</summary>
+    public void CloseEditor() => SetEditor(null);
+
+    private void SetEditor(RecipeEditorViewModel? editor)
+    {
+        Editor = editor;
+        Notify(nameof(Editor), nameof(IsEditing));
+    }
+
+    private void RefreshFlows()
+    {
+        AvailableFlows = [.. _flowStore.List(FlowDirectory).Items.Select(item => item.Flow)];
+        Notify(nameof(AvailableFlows));
+    }
+
+    private RecipeDocument Update(string filePath, BurnInRecipe recipe)
+    {
+        var document = _store.Save(filePath, recipe);
         AppLog.For("配方").Information("保存配方“{Name}”（产品：{Product}，文件：{File}）",
             document.Recipe.Name, document.Recipe.ProductName, document.FileName);
         _blackBox.Record(BlackBoxCategory.Operation, BlackBoxSeverity.Info, "Recipe.Updated",
@@ -151,8 +223,7 @@ public sealed class RecipePageViewModel : INotifyPropertyChanged
         _externalPaths.Remove(target.FilePath);
         AppLog.For("配方").Information("删除配方“{Name}”（文件：{File}）", target.Name, target.FileName);
         _blackBox.Record(BlackBoxCategory.Operation, BlackBoxSeverity.Info, "Recipe.Deleted",
-            $"删除配方“{target.Name}”（文件：{target.FileName}）",
-            targetName: target.Name);
+            $"删除配方“{target.Name}”（文件：{target.FileName}）", targetName: target.Name);
 
         Reload(nextPath);
     }
@@ -172,9 +243,7 @@ public sealed class RecipePageViewModel : INotifyPropertyChanged
             throw;
         }
 
-        if (!IsInRecipeDirectory(document.FilePath))
-            _externalPaths.Add(document.FilePath);
-
+        if (!IsInRecipeDirectory(document.FilePath)) _externalPaths.Add(document.FilePath);
         AppLog.For("配方").Information("装载配方“{Name}”（产品：{Product}，文件：{Path}）",
             document.Recipe.Name, document.Recipe.ProductName, document.FilePath);
         _blackBox.Record(BlackBoxCategory.Operation, BlackBoxSeverity.Info, "Recipe.Loaded",
@@ -188,10 +257,7 @@ public sealed class RecipePageViewModel : INotifyPropertyChanged
 
     private void ClearFilterIfHidden(RecipeDocument document)
     {
-        if (!MatchesFilter(document, Filter))
-        {
-            Filter = "";
-        }
+        if (!MatchesFilter(document, Filter)) Filter = "";
     }
 
     private void ApplyFilter(string? preferredPath)
@@ -212,6 +278,9 @@ public sealed class RecipePageViewModel : INotifyPropertyChanged
             : filtered.FirstOrDefault(row => PathComparer.Equals(row.FilePath, preferredPath)))
             ?? filtered.FirstOrDefault();
     }
+
+    private static string ResolveFlowName(Guid? flowId, Dictionary<Guid, string> flowNames) =>
+        flowId is null ? "未绑定" : flowNames.TryGetValue(flowId.Value, out var name) ? name : "流程已缺失";
 
     private static bool MatchesFilter(RecipeDocument document, string? keyword)
     {
@@ -240,7 +309,7 @@ public sealed class RecipePageViewModel : INotifyPropertyChanged
 }
 
 /// <summary>界面展示的配方列表行。</summary>
-public sealed record RecipeRow(RecipeDocument Document, bool IsExternal)
+public sealed record RecipeRow(RecipeDocument Document, bool IsExternal, string FlowName = "未绑定")
 {
     public string FilePath => Document.FilePath;
     public string FileName => Document.FileName;

@@ -266,6 +266,21 @@ public sealed class ScanSessionTests : IDisposable
         Assert.Throws<InvalidDataException>(() => SqliteScanSessionStore.Open(filePath));
     }
 
+    [Fact]
+    public void Store_NonEmptySessionOnCreate_AndGarbageFileOnOpenOrSnapshot_AreRejected()
+    {
+        var (tree, ids) = BuildSampleTree();
+        var projectDb = Path.Combine(_tempRoot, "项目.db");
+        var populated = ScanSession.Create(tree, tree.Root.Id);
+        populated.Fill(new(ids.Cabinet, 1), "SN1");
+        Assert.Throws<ArgumentException>(() => SqliteScanSessionStore.Create(projectDb, populated));
+
+        var garbage = Path.Combine(_tempRoot, "garbage.scan.db");
+        File.WriteAllText(garbage, new string('!', 4096));
+        Assert.Throws<InvalidDataException>(() => SqliteScanSessionStore.Open(garbage));
+        Assert.Throws<InvalidDataException>(() => SqliteScanSessionStore.ReadOnlySnapshot(garbage));
+    }
+
     #endregion
 
     /// <summary>

@@ -21,13 +21,27 @@ internal sealed class NodeGroupDraft
 
     public IReadOnlyList<NodeGroup> Groups => [.. _groups];
 
-    public NodeGroup Create(string? name)
+    public LogicalTree Tree => new(_snapshot, _kind, _groups);
+
+    public NodeGroup Create(string? name, Guid? parentId = null)
     {
         var groupName = name is null ? NextName() : NodeGroup.NormalizeName(_kind, name, nameof(name));
         EnsureNameAvailable(groupName, exceptGroupId: null);
-        var group = new NodeGroup(_kind, Guid.CreateVersion7(), groupName, []);
+        var group = new NodeGroup(_kind, Guid.CreateVersion7(), groupName, [], parentId);
+        if (parentId is not null) NodeGroup.Validate(_snapshot, _kind, [.. _groups, group]);
         _groups.Add(group);
         return group;
+    }
+
+    public bool Move(Guid groupId, Guid? parentId)
+    {
+        var index = GetIndex(groupId);
+        if (_groups[index].ParentId == parentId) return false;
+        var candidate = _groups.ToArray();
+        candidate[index] = candidate[index].WithParent(parentId);
+        NodeGroup.Validate(_snapshot, _kind, candidate);
+        _groups[index] = candidate[index];
+        return true;
     }
 
     public bool Rename(Guid groupId, string name)
@@ -42,10 +56,21 @@ internal sealed class NodeGroupDraft
         return true;
     }
 
-    public void Delete(Guid groupId) => _groups.RemoveAt(GetIndex(groupId));
+    public void Delete(Guid groupId)
+    {
+        RequireLeaf(groupId);
+        _groups.RemoveAt(GetIndex(groupId));
+    }
+
+    private void RequireLeaf(Guid groupId)
+    {
+        if (_groups.Any(group => group.ParentId == groupId))
+            throw new InvalidOperationException($"请先移出下级{_label}，再操作当前{_label}。");
+    }
 
     public int AddNodes(Guid groupId, IEnumerable<Guid> nodeIds)
     {
+        RequireLeaf(groupId);
         var targetIndex = GetIndex(groupId);
         var targets = nodeIds.Distinct().Select(_snapshot.GetNode).ToArray();
         if (targets.Any(static node => node.Type == NodeType.Project))
@@ -98,7 +123,7 @@ internal sealed class NodeGroupDraft
         return FindCoveringNode(nodeId, owners.ContainsKey) is Guid memberId ? _groups[owners[memberId]] : null;
     }
 
-    public IReadOnlyList<TopologyNode> GetNodes(Guid groupId) => _groups[GetIndex(groupId)].GetNodes(_snapshot);
+    public IReadOnlyList<TopologyNode> GetNodes(Guid groupId) => Tree.Resolve(groupId).GetNodes(_snapshot);
 
     public void PruneMissing()
     {

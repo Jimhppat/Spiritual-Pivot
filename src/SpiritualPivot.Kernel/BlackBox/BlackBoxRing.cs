@@ -62,8 +62,8 @@ public sealed class BlackBoxRing
         var center = FindIndexBySequence(centerSequence);
         if (center < 0) return [];
 
-        var start = Math.Max(0, center - before);
-        var end = Math.Min(_count - 1, center + after);
+        var start = (int)Math.Max(0L, (long)center - before);
+        var end = (int)Math.Min(_count - 1L, (long)center + after);
         return CopyRange(start, end - start + 1);
     }
 

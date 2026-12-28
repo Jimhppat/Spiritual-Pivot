@@ -7,19 +7,18 @@ namespace SpiritualPivot.Desktop.ViewModels;
 internal sealed class BarcodeSettingsViewModel : INotifyPropertyChanged
 {
     private readonly TopologyPageViewModel _topology;
-    private readonly Guid _selectedNodeId;
     private string? _batchCountText;
     private ScopeItem _selectedScope;
     private TypeItem _selectedType;
+    private bool _isSaving;
 
     public BarcodeSettingsViewModel(TopologyPageViewModel topology)
     {
         _topology = topology;
-        _selectedNodeId = topology.SelectedNode?.Id ?? topology.RootId;
 
         var defaults = topology.BarcodeDefaults;
-        Defaults = topology.Profile.EnabledLevels
-            .Select(type => new DefaultItem(type, TopologyNodeViewModel.Label(type), defaults.Get(type), Refresh))
+        Defaults = topology.UsedLevels
+            .Select(type => new DefaultItem(type, NodeTypes.LabelOf(type), defaults.Get(type), Refresh))
             .ToArray();
 
         Scopes = topology.SelectedNode is { Type: not NodeType.Project } selected
@@ -70,21 +69,33 @@ internal sealed class BarcodeSettingsViewModel : INotifyPropertyChanged
         }
     }
 
+    public bool IsSaving
+    {
+        get => _isSaving;
+        set
+        {
+            if (_isSaving == value) return;
+            _isSaving = value;
+            PropertyChanged?.Invoke(this, new(nameof(IsSaving)));
+            Refresh();
+        }
+    }
+
     public int? BatchCount => int.TryParse(BatchCountText, out var count) &&
                               count is >= 0 and <= TopologyTree.MaxBarcodesPerNode
         ? count : null;
 
-    public bool CanSaveDefaults => TryBuildDefaults() is { } profile &&
+    public bool CanSaveDefaults => !IsSaving && TryBuildDefaults() is { } profile &&
                                    profile != _topology.BarcodeDefaults;
 
-    public bool CanApplyBatch => BatchCount.HasValue && AffectedCount > 0;
+    public bool CanApplyBatch => !IsSaving && BatchCount.HasValue && AffectedCount > 0;
 
     public int AffectedCount => _topology.CountBarcodeTargets(
         _selectedScope.NodeId, _selectedType.Type, BatchCount);
 
-    public string DefaultsSummary => TryBuildDefaults() is null
+    public string DefaultsSummary => TryBuildDefaults() is not { } profile
         ? $"请输入 0 到 {TopologyTree.MaxBarcodesPerNode} 之间的整数"
-        : CanSaveDefaults ? "默认值有未保存的修改" : "默认值已保存";
+        : profile != _topology.BarcodeDefaults ? "默认值有未保存的修改" : "默认值已保存";
 
     public string BatchSummary => BatchCount is not int count
         ? $"请输入 0 到 {TopologyTree.MaxBarcodesPerNode} 之间的整数"
@@ -107,7 +118,13 @@ internal sealed class BarcodeSettingsViewModel : INotifyPropertyChanged
 
         int Get(NodeType type) => values.GetValueOrDefault(type, _topology.BarcodeDefaults.Get(type));
         return new BarcodeDefaultProfile(Get(NodeType.Cabinet), Get(NodeType.Layer), Get(NodeType.Slot),
-            Get(NodeType.Fixture), Get(NodeType.ProductPosition));
+            Get(NodeType.Fixture), Get(NodeType.ProductPosition))
+        {
+            Fixture2Count = Get(NodeType.Fixture2),
+            Fixture3Count = Get(NodeType.Fixture3),
+            Fixture4Count = Get(NodeType.Fixture4),
+            Fixture5Count = Get(NodeType.Fixture5)
+        };
     }
 
     private void Refresh()

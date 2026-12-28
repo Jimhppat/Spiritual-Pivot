@@ -87,7 +87,7 @@ public sealed class ScanSession
     {
         ArgumentNullException.ThrowIfNull(tree);
         ArgumentNullException.ThrowIfNull(group);
-        NodeGroup.Validate(tree, NodeGroupKind.Control, [group]);
+        NodeGroup.Validate(tree, NodeGroupKind.Control, [group.WithParent(null)]);
 
         var roots = group.GetRootIds(tree);
         if (roots.Count == 0)

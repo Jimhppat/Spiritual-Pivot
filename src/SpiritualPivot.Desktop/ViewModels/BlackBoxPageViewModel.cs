@@ -7,7 +7,7 @@ using SpiritualPivot.Kernel.BlackBox;
 namespace SpiritualPivot.Desktop.ViewModels;
 
 /// <summary>黑匣子查看页，最新的记录在最前。</summary>
-public sealed class BlackBoxPageViewModel : INotifyPropertyChanged
+public sealed class BlackBoxPageViewModel : INotifyPropertyChanged, IDisposable
 {
     private const int HistoryLimit = 2000;
     private const int IncidentBefore = 50;
@@ -17,17 +17,30 @@ public sealed class BlackBoxPageViewModel : INotifyPropertyChanged
     private CancellationTokenSource? _search;
     private long _lastSequence;
     private int _refreshPending;
+    private volatile bool _disposed;
 
     public BlackBoxPageViewModel(IBlackBoxQueryService service)
     {
         _service = service;
         // 记录可能来自任意线程且成批到达，合并为一次刷新。
-        service.Recorded += _ =>
-        {
-            if (Interlocked.Exchange(ref _refreshPending, 1) == 0)
-                Dispatcher.UIThread.Post(AppendRecent, DispatcherPriority.Background);
-        };
+        service.Recorded += OnServiceRecorded;
         AppendRecent();
+    }
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        _service.Recorded -= OnServiceRecorded;
+        _search?.Cancel();
+        _search = null;
+    }
+
+    private void OnServiceRecorded(BlackBoxEvent _)
+    {
+        if (_disposed) return;
+        if (Interlocked.Exchange(ref _refreshPending, 1) == 0)
+            Dispatcher.UIThread.Post(AppendRecent, DispatcherPriority.Background);
     }
 
     /// <summary>历史查询失败时通知页面提示。</summary>
@@ -100,6 +113,7 @@ public sealed class BlackBoxPageViewModel : INotifyPropertyChanged
     {
         _search?.Cancel();
         _search = null;
+        if (_disposed) return;
         if (IsHistory)
         {
             _ = SearchAsync(delay);
@@ -114,7 +128,7 @@ public sealed class BlackBoxPageViewModel : INotifyPropertyChanged
     private void AppendRecent()
     {
         Volatile.Write(ref _refreshPending, 0);
-        if (IsHistory) return;
+        if (_disposed || IsHistory) return;
         var recent = _service.GetRecent();
         if (recent.Count == 0) return;
         foreach (var item in recent)
@@ -136,7 +150,7 @@ public sealed class BlackBoxPageViewModel : INotifyPropertyChanged
         {
             if (delay > TimeSpan.Zero) await Task.Delay(delay, search.Token);
             var found = await _service.QueryHistoryAsync(CreateFilter(), search.Token);
-            if (_search == search) Show([.. found.Select(item => new BlackBoxRow(item))]);
+            if (!_disposed && _search == search) Show([.. found.Select(item => new BlackBoxRow(item))]);
         }
         catch (OperationCanceledException) when (search.IsCancellationRequested)
         {
@@ -144,7 +158,7 @@ public sealed class BlackBoxPageViewModel : INotifyPropertyChanged
         }
         catch (Exception ex)
         {
-            if (_search != search) return;
+            if (_disposed || _search != search) return;
             Show([]);
             SearchFailed?.Invoke(ex);
         }
@@ -152,7 +166,7 @@ public sealed class BlackBoxPageViewModel : INotifyPropertyChanged
         {
             if (_search == search) _search = null;
             search.Dispose();
-            NotifyRows();
+            if (!_disposed) NotifyRows();
         }
     }
 
@@ -185,12 +199,17 @@ public sealed class BlackBoxPageViewModel : INotifyPropertyChanged
         _ => null
     };
 
-    private bool Matches(BlackBoxEvent item) =>
-        (Category is not { } category || item.Category == category) &&
-        (MinSeverity is not { } severity || item.Severity >= severity) &&
-        (Simulated is not { } simulated || item.IsSimulated == simulated) &&
-        (string.IsNullOrWhiteSpace(Keyword) || new[] { item.Summary, item.Action, item.TargetName }
-            .Any(text => text?.Contains(Keyword.Trim(), StringComparison.OrdinalIgnoreCase) == true));
+    private bool Matches(BlackBoxEvent item)
+    {
+        if (Category is { } category && item.Category != category) return false;
+        if (MinSeverity is { } severity && item.Severity < severity) return false;
+        if (Simulated is { } simulated && item.IsSimulated != simulated) return false;
+        if (string.IsNullOrWhiteSpace(Keyword)) return true;
+        var keyword = Keyword.Trim();
+        return item.Summary.Contains(keyword, StringComparison.OrdinalIgnoreCase)
+            || item.Action.Contains(keyword, StringComparison.OrdinalIgnoreCase)
+            || (item.TargetName?.Contains(keyword, StringComparison.OrdinalIgnoreCase) == true);
+    }
 
     private void NotifyRows() => Notify(nameof(HasRows), nameof(ShowsEmpty), nameof(IsSearching), nameof(Status));
 

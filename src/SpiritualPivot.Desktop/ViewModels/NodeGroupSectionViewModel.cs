@@ -10,6 +10,7 @@ public sealed class NodeGroupSectionViewModel : INotifyPropertyChanged
 {
     private readonly TopologyPageViewModel _topology;
     private readonly NodeGroupKind _kind;
+    private LogicalTree? _tree;
 
     /// <param name="noun">按钮上的简称，如“分组”。</param>
     public NodeGroupSectionViewModel(TopologyPageViewModel topology, NodeGroupKind kind, string noun)
@@ -19,7 +20,7 @@ public sealed class NodeGroupSectionViewModel : INotifyPropertyChanged
         CreateText = $"新建{noun}";
         DeleteText = $"删除{noun}";
         _topology = topology;
-        if (kind == NodeGroupKind.TemperatureZone) Points = new ZonePointsViewModel(topology);
+        Points = new ZonePointsViewModel(topology, kind);
         // 保存期间整页禁用，保存按钮跟随拓扑页的可保存状态。
         topology.PropertyChanged += (_, e) =>
         {
@@ -35,9 +36,8 @@ public sealed class NodeGroupSectionViewModel : INotifyPropertyChanged
     public string NameText => $"{Label}名称";
     public string EmptyText => $"暂无{Label}";
 
-    /// <summary>温区可以绑定的点位，控制组没有。</summary>
-    public ZonePointsViewModel? Points { get; }
-    public bool CanBindPoints => Points is not null;
+    /// <summary>当前分组可绑定的点位列表。</summary>
+    public ZonePointsViewModel Points { get; }
     public IReadOnlyList<string> Views { get; } = ["节点", "点位"];
 
     /// <summary>0 勾选节点，1 勾选点位。</summary>
@@ -72,6 +72,12 @@ public sealed class NodeGroupSectionViewModel : INotifyPropertyChanged
     public bool HasGroups => Groups.Count > 0;
     public IReadOnlyList<NodeGroupNodeViewModel> Roots { get; private set; } = [];
     public bool HasSelectedGroup => SelectedGroup is not null;
+    public bool IsBranch => SelectedGroup is { } group && _tree?.HasChildren(group.Id) == true;
+    public IReadOnlyList<GroupParentChoice> Parents { get; private set; } = [];
+    public GroupParentChoice? ParentChoice { get; set; }
+    internal bool HasBoundPoints => SelectedGroup is { } group && Editor is { } editor &&
+        editor.GetDevices().SelectMany(device => editor.GetPoints(device.Id)).Any(point =>
+            _kind == NodeGroupKind.Control ? point.ControlGroupId == group.Id : point.ZoneId == group.Id);
 
     public NodeGroupItemViewModel? SelectedGroup
     {
@@ -112,6 +118,21 @@ public sealed class NodeGroupSectionViewModel : INotifyPropertyChanged
 
     public void CreateGroup() => Edit(editor => editor.CreateGroup(_kind).Id);
 
+    public void CreateChild()
+    {
+        if (SelectedGroup is { } group) Edit(editor => editor.CreateChildGroup(_kind, group.Id).Id);
+    }
+
+    public void MoveSelected()
+    {
+        if (SelectedGroup is not { } group || ParentChoice is not { } target) return;
+        Edit(editor =>
+        {
+            editor.MoveGroup(_kind, group.Id, target.Id);
+            return group.Id;
+        });
+    }
+
     public void RenameSelectedGroup()
     {
         if (SelectedGroup is not { } group) return;
@@ -138,7 +159,7 @@ public sealed class NodeGroupSectionViewModel : INotifyPropertyChanged
     /// </summary>
     public void SetMembership(NodeGroupNodeViewModel node, bool include)
     {
-        if (SelectedGroup is not { } group) return;
+        if (IsBranch || SelectedGroup is not { } group) return;
         Edit(editor =>
         {
             if (include) editor.AddToGroup(_kind, group.Id, [node.Id]);
@@ -168,29 +189,43 @@ public sealed class NodeGroupSectionViewModel : INotifyPropertyChanged
     // 按标识就地同步分组列表，刷新时列表选中项不会跳动。
     private void SyncGroups(Guid? selectId)
     {
-        var groups = Editor?.GetGroups(_kind) ?? [];
+        _tree = Editor?.GetLogicalTree(_kind);
+        var groups = _tree?.Ordered ?? [];
+        var ids = groups.Select(item => item.Group.Id).ToHashSet();
         for (var i = Groups.Count - 1; i >= 0; i--)
         {
-            if (!groups.Any(group => group.Id == Groups[i].Id)) Groups.RemoveAt(i);
+            if (!ids.Contains(Groups[i].Id)) Groups.RemoveAt(i);
         }
 
-        foreach (var group in groups)
+        var index = 0;
+        foreach (var (group, depth) in groups)
         {
-            if (Groups.FirstOrDefault(item => item.Id == group.Id) is { } item) item.Update(group);
-            else Groups.Add(new NodeGroupItemViewModel(group));
+            var item = Groups.FirstOrDefault(item => item.Id == group.Id);
+            if (item is null) Groups.Insert(index, item = new NodeGroupItemViewModel(group));
+            else if (Groups[index] != item) Groups.Move(Groups.IndexOf(item), index);
+            item.Update(_tree!.Resolve(group.Id), depth, _tree.HasChildren(group.Id));
+            index++;
         }
 
         SelectedGroup = Groups.FirstOrDefault(item => item.Id == selectId) ?? Groups.FirstOrDefault();
         UpdateMembership();
-        Points?.Reload(SelectedGroup?.Id);
+        Points.Reload(SelectedGroup?.Id);
         Notify(nameof(HasGroups));
     }
 
     private void UpdateMembership()
     {
-        CurrentMembership = Membership.From(Editor?.GetGroups(_kind) ?? [], SelectedGroup?.Id);
+        var groups = _tree?.Ordered ?? [];
+        var selected = groups.FirstOrDefault(item => item.Group.Id == SelectedGroup?.Id).Group;
+        var subtree = selected is null ? [] : _tree!.Subtree(selected.Id).Select(group => group.Id).ToHashSet();
+        CurrentMembership = Membership.From(groups.Select(item => item.Group), selected?.Id, subtree);
+        Parents = [new(null, "顶级"), .. groups.Where(item => !subtree.Contains(item.Group.Id) && item.Group.MemberIds.Count == 0)
+            .Select(item => new GroupParentChoice(item.Group.Id, item.Group.Name))];
+        Notify(nameof(Parents), nameof(IsBranch));
+        ParentChoice = Parents.FirstOrDefault(item => item.Id == selected?.ParentId);
+        Notify(nameof(ParentChoice));
         foreach (var root in Roots) root.Update();
-        Points?.Select(SelectedGroup?.Id);
+        Points.Select(SelectedGroup?.Id);
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;
@@ -203,11 +238,11 @@ public sealed class NodeGroupSectionViewModel : INotifyPropertyChanged
     /// <summary>
     /// 直接成员到所在分组的映射，以及当前选中的分组。
     /// </summary>
-    internal sealed record Membership(IReadOnlyDictionary<Guid, NodeGroup> Owners, Guid? SelectedGroupId)
+    internal sealed record Membership(IReadOnlyDictionary<Guid, NodeGroup> Owners, Guid? SelectedGroupId, HashSet<Guid> Subtree)
     {
-        public static Membership Empty { get; } = new(new Dictionary<Guid, NodeGroup>(), null);
+        public static Membership Empty { get; } = new(new Dictionary<Guid, NodeGroup>(), null, []);
 
-        public static Membership From(IReadOnlyList<NodeGroup> groups, Guid? selectedGroupId)
+        public static Membership From(IEnumerable<NodeGroup> groups, Guid? selectedGroupId, HashSet<Guid> subtree)
         {
             var owners = new Dictionary<Guid, NodeGroup>();
             foreach (var group in groups)
@@ -216,9 +251,14 @@ public sealed class NodeGroupSectionViewModel : INotifyPropertyChanged
                     owners[memberId] = group;
             }
 
-            return new(owners, selectedGroupId);
+            return new(owners, selectedGroupId, subtree);
         }
     }
+}
+
+public sealed record GroupParentChoice(Guid? Id, string Name)
+{
+    public override string ToString() => Name;
 }
 
 public sealed class NodeGroupItemViewModel : INotifyPropertyChanged
@@ -232,17 +272,20 @@ public sealed class NodeGroupItemViewModel : INotifyPropertyChanged
 
     public Guid Id { get; }
     public string Name { get; private set; }
+    public string DisplayName { get; private set; } = "";
 
     /// <summary>
-    /// 直接加入的节点数，不含随之打包的下级。
+    /// 汇总末级分区绑定的物理节点数。
     /// </summary>
     public int MemberCount { get; private set; }
 
-    internal void Update(NodeGroup group)
+    internal void Update(NodeGroup group, int depth, bool branch)
     {
         Name = group.Name;
+        DisplayName = new string('　', depth) + (branch ? "▾ " : "") + Name;
         MemberCount = group.MemberIds.Count;
         PropertyChanged?.Invoke(this, new(nameof(Name)));
+        PropertyChanged?.Invoke(this, new(nameof(DisplayName)));
         PropertyChanged?.Invoke(this, new(nameof(MemberCount)));
     }
 
@@ -304,8 +347,8 @@ public sealed class NodeGroupNodeViewModel : INotifyPropertyChanged
             break;
         }
 
-        IsChecked = owner is not null && owner.Id == membership.SelectedGroupId;
-        CanToggle = !IsRoot && membership.SelectedGroupId is not null && !inherited;
+        IsChecked = owner is not null && membership.Subtree.Contains(owner.Id);
+        CanToggle = !IsRoot && membership.SelectedGroupId is not null && !inherited && !_page.IsBranch;
         GroupTag = owner is not null && !inherited && owner.Id != membership.SelectedGroupId ? owner.Name : null;
         Notify(nameof(IsChecked), nameof(CanToggle), nameof(GroupTag), nameof(HasGroupTag));
 

@@ -12,9 +12,6 @@ public delegate Task DevicePing(IBytePipe pipe, DeviceDefinition device, Cancell
 internal sealed class BusLatencyMonitor(
     IConnectionManager manager, DevicePing ping, TimeSpan interval, Action changed, IBlackBoxRecorder? blackBox = null)
 {
-    private static readonly TimeSpan Quiet = TimeSpan.FromMilliseconds(100);
-    private static readonly TimeSpan RecoveryLimit = TimeSpan.FromSeconds(2);
-
     private sealed class Session(IBytePipe pipe)
     {
         public readonly IBytePipe Pipe = pipe;
@@ -27,6 +24,7 @@ internal sealed class BusLatencyMonitor(
 
     private readonly Lock _gate = new();
     private readonly Dictionary<Guid, Session> _sessions = [];
+    private readonly HashSet<Session> _activeLoops = [];
     private readonly Dictionary<Guid, BusLatency> _latest = [];
     private readonly HashSet<Guid> _suspended = [];
     private ILookup<Guid, DeviceDefinition> _devices = Array.Empty<DeviceDefinition>().ToLookup(device => device.BusId);
@@ -68,6 +66,7 @@ internal sealed class BusLatencyMonitor(
             _latest.Remove(busId);
             if (!_devices.Contains(busId)) _latest[busId] = new BusLatency(null, 0, 0);
             session.Loop = Task.Run(() => PollAsync(busId, session));
+            _activeLoops.Add(session);
         }
     }
 
@@ -95,7 +94,16 @@ internal sealed class BusLatencyMonitor(
         }
 
         await session.Turn.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try { return await action(session.Pipe).ConfigureAwait(false); }
+        try
+        {
+            ObjectDisposedException.ThrowIf(session.Pipe.Closed.IsCancellationRequested, session.Pipe);
+            if (session.Dirty)
+            {
+                await BusSilence.WaitAsync(session.Pipe, cancellationToken).ConfigureAwait(false);
+                session.Dirty = false;
+            }
+            return await action(session.Pipe).ConfigureAwait(false);
+        }
         finally
         {
             session.Dirty = true;
@@ -106,7 +114,7 @@ internal sealed class BusLatencyMonitor(
     /// <summary>连接全部释放后，等待监测循环退出。</summary>
     public Task WaitForExitAsync()
     {
-        lock (_gate) return Task.WhenAll(_sessions.Values.Select(session => session.Loop).ToArray());
+        lock (_gate) return Task.WhenAll(_activeLoops.Select(session => session.Loop).ToArray());
     }
 
     private async Task PollAsync(Guid busId, Session session)
@@ -116,25 +124,11 @@ internal sealed class BusLatencyMonitor(
         {
             while (true)
             {
-                DeviceDefinition[] devices;
-                lock (_gate) devices = [.. _devices[busId]];
-                TimeSpan? slowest = null;
-                var responded = 0;
-                if (devices.Length == 0) await UseAsync(session, null, closed).ConfigureAwait(false);
-                foreach (var device in devices)
-                {
-                    if (await UseAsync(session, device, closed).ConfigureAwait(false) is not { } elapsed) continue;
-                    responded++;
-                    if (slowest is null || elapsed > slowest) slowest = elapsed;
-                }
-
-                lock (_gate) _latest[busId] = new BusLatency(
-                    slowest, responded, devices.Length, devices.Any(device => session.Answered.Contains(device.Id)));
-                changed();
+                await PollOnceAsync(busId, session, closed).ConfigureAwait(false);
                 await Task.Delay(interval, closed).ConfigureAwait(false);
             }
         }
-        catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException)
+        catch (Exception ex) when (ex is ObjectDisposedException || (ex is OperationCanceledException && closed.IsCancellationRequested))
         {
             // 连接已关闭，断开原因由连接日志记录。
         }
@@ -146,15 +140,54 @@ internal sealed class BusLatencyMonitor(
         }
         finally
         {
-            lock (_gate)
+            await CleanupSessionAsync(busId, session).ConfigureAwait(false);
+        }
+    }
+
+    private async Task PollOnceAsync(Guid busId, Session session, CancellationToken closed)
+    {
+        DeviceDefinition[] devices;
+        lock (_gate) devices = [.. _devices[busId]];
+
+        TimeSpan? slowest = null;
+        var responded = 0;
+        if (devices.Length == 0) await UseAsync(session, null, closed).ConfigureAwait(false);
+        foreach (var device in devices)
+        {
+            if (await UseAsync(session, device, closed).ConfigureAwait(false) is not { } elapsed) continue;
+            responded++;
+            if (slowest is null || elapsed > slowest) slowest = elapsed;
+        }
+
+        if (RecordPollResult(busId, session, devices, slowest, responded)) changed();
+    }
+
+    private bool RecordPollResult(
+        Guid busId, Session session, DeviceDefinition[] devices, TimeSpan? slowest, int responded)
+    {
+        lock (_gate)
+        {
+            if (_sessions.GetValueOrDefault(busId) != session) return false;
+            _latest[busId] = new BusLatency(
+                slowest, responded, devices.Length, devices.Any(device => session.Answered.Contains(device.Id)));
+            return true;
+        }
+    }
+
+    private async Task CleanupSessionAsync(Guid busId, Session session)
+    {
+        lock (_gate)
+        {
+            _activeLoops.Remove(session);
+            if (_sessions.GetValueOrDefault(busId) == session)
             {
-                if (_sessions.GetValueOrDefault(busId) == session)
-                {
-                    _sessions.Remove(busId);
-                    _latest.Remove(busId);
-                }
+                _sessions.Remove(busId);
+                _latest.Remove(busId);
             }
         }
+        if (session.Pipe.Closed.IsCancellationRequested) return;
+        try { await session.Pipe.DisposeAsync().ConfigureAwait(false); }
+        catch (Exception ex) { Trace.TraceWarning("[SpiritualPivot] 延迟监测释放总线失败：{0}", ex.Message); }
     }
 
     // 没有模块时只收不发，用来发现对端断开或转换器拔出。
@@ -164,7 +197,7 @@ internal sealed class BusLatencyMonitor(
         try
         {
             if (session.Dirty || device is null)
-                await BusSilence.WaitAsync(session.Pipe, Quiet, RecoveryLimit, TimeProvider.System, closed).ConfigureAwait(false);
+                await BusSilence.WaitAsync(session.Pipe, closed).ConfigureAwait(false);
             session.Dirty = false;
             if (device is null) return null;
             var started = Stopwatch.GetTimestamp();
@@ -179,7 +212,7 @@ internal sealed class BusLatencyMonitor(
             }
             return elapsed;
         }
-        catch (Exception ex) when (ex is not (OperationCanceledException or ObjectDisposedException))
+        catch (Exception ex) when (ex is not ObjectDisposedException && (ex is not OperationCanceledException || !closed.IsCancellationRequested))
         {
             // 迟到应答会混入下一次测量，先标记待清空。
             session.Dirty = true;

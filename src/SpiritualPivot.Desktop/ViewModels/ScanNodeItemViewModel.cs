@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using SpiritualPivot.Kernel.Scanning;
+using SpiritualPivot.Kernel.Topology;
 
 namespace SpiritualPivot.Desktop.ViewModels;
 
@@ -8,7 +9,7 @@ public sealed class ScanNodeItemViewModel(NodeScanContext node) : INotifyPropert
 {
     public Guid NodeId => node.NodeId;
     public string Path => node.Path;
-    public string TypeName => TopologyNodeViewModel.Label(node.Type);
+    public string TypeName => NodeTypes.LabelOf(node.Type);
     public string ProgressText => $"{node.ScannedCount} / {node.ExpectedCount}";
     public string ScannedBarcodesText => string.Join("　　", node.Barcodes.OfType<string>());
 

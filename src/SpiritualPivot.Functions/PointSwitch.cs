@@ -9,6 +9,7 @@ public abstract class PointSwitch : IAsyncDisposable
     private readonly IPointAccess _access;
     private readonly DeviceDefinition _device;
     private readonly PlcPoint _point;
+    private readonly PlcPoint[] _singlePoint;
     private readonly TimeSpan _interval;
     private readonly Lock _gate = new();
     private PointPreset? _current;
@@ -25,7 +26,10 @@ public abstract class PointSwitch : IAsyncDisposable
         Options = PointControl.OptionsOf(point);
         if (Options.Count == 0) throw new ArgumentException($"点位 {point.Address} 没有配置点表，不能当开关用。", nameof(point));
         (_access, _device, _point) = (access, device, point);
-        _interval = interval ?? TimeSpan.FromSeconds(1);
+        _singlePoint = [point];
+        var actual = interval ?? TimeSpan.FromSeconds(1);
+        if (actual <= TimeSpan.Zero) throw new ArgumentException("读取间隔应大于 0。", nameof(interval));
+        _interval = actual;
     }
 
     /// <summary>可以选的内容，来自点位表。</summary>
@@ -148,9 +152,9 @@ public abstract class PointSwitch : IAsyncDisposable
         string? text = null, error;
         try
         {
-            error = await _access.ReadAsync(_device, [_point], samples =>
+            error = await _access.ReadAsync(_device, _singlePoint, samples =>
             {
-                text = samples[0].Text;
+                if (samples.Count > 0) text = samples[0].Text;
                 return true;
             }, cancellationToken).ConfigureAwait(false);
             if (text is null) error ??= "驱动不支持这个点位。";
@@ -177,6 +181,11 @@ public abstract class PointSwitch : IAsyncDisposable
             _current = value;
         }
 
-        Changed?.Invoke();
+        if (Changed is not { } handlers) return;
+        foreach (var handler in Delegate.EnumerateInvocationList(handlers))
+        {
+            try { handler(); }
+            catch (Exception ex) { Trace.TraceError("[SpiritualPivot] 开关状态订阅回调失败：{0}", ex); }
+        }
     }
 }

@@ -42,6 +42,20 @@ public partial class UserManagementView : UserControl
         await dialog.ShowDialog(owner);
     }
 
+    private async void OnSwitchClick(object? sender, RoutedEventArgs e)
+    {
+        if (ViewModel is not { SelectedItem: { } target } vm || OwnerWindow is not { } owner) return;
+        ErrorToast?.Dismiss();
+        try
+        {
+            if (await new LoginWindow(vm.PrepareSwitch(target)).ShowDialog<bool>(owner)) vm.Reload();
+        }
+        catch (Exception ex)
+        {
+            ErrorToast?.Show("切换账号失败", ex);
+        }
+    }
+
     private async void OnDeleteClick(object? sender, RoutedEventArgs e)
     {
         if (ViewModel is not { SelectedItem: { } current } vm || OwnerWindow is not { } owner) return;

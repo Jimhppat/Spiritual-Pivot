@@ -26,9 +26,10 @@ internal sealed class ChannelDraft
 
     public int GetCount(Guid nodeId) => _channelsByNode.GetValueOrDefault(nodeId)?.Count ?? 0;
 
-    public IReadOnlyList<TopologyNode> GetProductPositionsWithoutChannel(Guid scopeNodeId) =>
+    /// <summary>范围内通道数不足的产品位，按物理顺序。</summary>
+    public IReadOnlyList<TopologyNode> GetProductPositionsBelow(Guid scopeNodeId, int channelCount) =>
         [.. _snapshot.EnumerateDepthFirst(scopeNodeId)
-            .Where(node => node.Type == NodeType.ProductPosition && GetCount(node.Id) == 0)];
+            .Where(node => node.Type == NodeType.ProductPosition && GetCount(node.Id) < channelCount)];
 
     public ChannelTwin Create(Guid nodeId, string? name)
     {
@@ -53,11 +54,26 @@ internal sealed class ChannelDraft
     public bool Rename(Guid nodeId, Guid channelId, string name)
     {
         var (list, index) = Find(nodeId, channelId);
-        var renamed = new ChannelTwin(channelId, nodeId, name);
+        var renamed = new ChannelTwin(channelId, nodeId, name, list[index].Function);
         if (list[index] == renamed) return false;
         EnsureNameAvailable(list, renamed);
         list[index] = renamed;
         return true;
+    }
+
+    /// <summary>按通道标识修改功能，不存在时全部不改。</summary>
+    public bool SetFunctions(IReadOnlyDictionary<Guid, ChannelFunction> functions)
+    {
+        var channels = GetAll().ToDictionary(channel => channel.Id);
+        if (functions.Keys.FirstOrDefault(id => !channels.ContainsKey(id)) is var missing && missing != default)
+            throw new KeyNotFoundException($"找不到通道：{missing:D}。");
+        var changed = functions.Where(item => channels[item.Key].Function != item.Value).ToArray();
+        foreach (var (id, function) in changed)
+        {
+            var (list, index) = Find(channels[id].NodeId, id);
+            list[index] = list[index] with { Function = function };
+        }
+        return changed.Length > 0;
     }
 
     public void Delete(Guid nodeId, Guid channelId)

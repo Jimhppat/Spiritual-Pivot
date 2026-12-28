@@ -19,4 +19,11 @@
   <Style Selector="ComboBox /template/ Popup#PART_Popup">
     <Setter Property="MaxWidth" Value="{Binding $parent[ComboBox].Bounds.Width}" />
   </Style>
+  <Style Selector="ComboBox.boxed">
+    <Setter Property="CornerRadius" Value="0" />
+    <Setter Property="BorderBrush" Value="{StaticResource InkBrush}" />
+    <Setter Property="BorderThickness" Value="2" />
+    <Setter Property="Height" Value="38" />
+    <Setter Property="FontWeight" Value="Bold" />
+  </Style>
 </Styles>

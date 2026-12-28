@@ -68,26 +68,26 @@ public sealed class SqliteUserStore : IUserStore
             throw new ArgumentException("请输入账号名称。", nameof(username));
 
         var trimmed = username.Trim();
-        return WithConnection(connection =>
+        var (row, account) = WithConnection(connection =>
         {
-            var row = QueryByUsername(connection, null, trimmed)
+            var found = QueryByUsername(connection, null, trimmed)
                 ?? throw new InvalidOperationException("账号不存在。");
-            var account = ToAccount(row);
-
-            if (!account.HasPassword)
-            {
-                if (!string.IsNullOrEmpty(password))
-                    throw new InvalidOperationException("该账号未设置密码，请留空直接登录。");
-                return account;
-            }
-
-            if (string.IsNullOrEmpty(password))
-                throw new InvalidOperationException("请输入密码。");
-            if (!PasswordHasher.VerifyPassword(password, row.PasswordHash, row.PasswordSalt))
-                throw new InvalidOperationException("密码错误。");
-
-            return account;
+            return (found, ToAccount(found));
         });
+
+        if (!account.HasPassword)
+        {
+            if (!string.IsNullOrEmpty(password))
+                throw new InvalidOperationException("该账号未设置密码，请留空直接登录。");
+            return account;
+        }
+
+        if (string.IsNullOrEmpty(password))
+            throw new InvalidOperationException("请输入密码。");
+        if (!PasswordHasher.VerifyPassword(password, row.PasswordHash, row.PasswordSalt))
+            throw new InvalidOperationException("密码错误。");
+
+        return account;
     }
 
     public UserAccount? TryAuthenticateToken(string username, string rememberToken)
@@ -132,13 +132,13 @@ public sealed class SqliteUserStore : IUserStore
         if (!UserRoleInfo.IsDefined(role))
             throw new ArgumentOutOfRangeException(nameof(role), role, "未知的角色级别。");
         var normalizedPassword = PasswordHasher.NormalizePassword(password);
+        var (hash, salt) = normalizedPassword is null
+            ? ((byte[]?)null, (byte[]?)null)
+            : PasswordHasher.HashPassword(normalizedPassword);
 
         return WithTransaction((connection, tx) =>
         {
             EnsureUniqueUsername(connection, tx, normalizedName, excludeId: null);
-            var (hash, salt) = normalizedPassword is null
-                ? ((byte[]?)null, (byte[]?)null)
-                : PasswordHasher.HashPassword(normalizedPassword);
 
             var account = new UserAccount(
                 Guid.CreateVersion7(), normalizedName, role, isBuiltIn: false, hasPassword: hash is not null);
@@ -168,6 +168,9 @@ public sealed class SqliteUserStore : IUserStore
         if (!UserRoleInfo.IsDefined(role))
             throw new ArgumentOutOfRangeException(nameof(role), role, "未知的角色级别。");
         var normalizedPassword = changePassword ? PasswordHasher.NormalizePassword(newPassword) : null;
+        var newCredentials = changePassword && normalizedPassword is not null
+            ? PasswordHasher.HashPassword(normalizedPassword)
+            : ((byte[]? Hash, byte[]? Salt)?)null;
 
         return WithTransaction((connection, tx) =>
         {
@@ -185,9 +188,7 @@ public sealed class SqliteUserStore : IUserStore
             EnsureUniqueUsername(connection, tx, normalizedName, userId);
 
             var (hash, salt, tokenHash) = changePassword
-                ? normalizedPassword is null
-                    ? ((byte[]?)null, (byte[]?)null, (byte[]?)null)
-                    : (PasswordHasher.HashPassword(normalizedPassword) is var pair ? (pair.Hash, pair.Salt, (byte[]?)null) : default)
+                ? (newCredentials?.Hash, newCredentials?.Salt, (byte[]?)null)
                 : (row.PasswordHash, row.PasswordSalt, row.RememberTokenHash);
 
             connection.Execute(
@@ -227,7 +228,7 @@ public sealed class SqliteUserStore : IUserStore
         {
             var version = connection.ExecuteScalar<int>("PRAGMA user_version;", transaction: tx);
             var exists = SqliteDatabase.TableExists(connection, tx, "Users");
-            if (version == 0 && !exists)
+            if (version == 0 && !exists && connection.ExecuteScalar<long>("SELECT COUNT(*) FROM sqlite_master;", transaction: tx) == 0)
             {
                 connection.Execute(CreateSchemaSql, transaction: tx);
                 connection.Execute($"PRAGMA user_version = {FormatVersion};", transaction: tx);
@@ -244,12 +245,18 @@ public sealed class SqliteUserStore : IUserStore
 
     private static void SeedBuiltInDeveloper(SqliteConnection connection, SqliteTransaction tx)
     {
-        var builtIn = connection.QueryFirstOrDefault<UserRow>(
+        var matches = connection.Query<UserRow>(
             $"{SelectColumns} WHERE IsBuiltIn = 1 OR Username = @Name COLLATE NOCASE;",
-            new { Name = UserAccount.BuiltInUsername }, tx);
+            new { Name = UserAccount.BuiltInUsername }, tx).ToArray();
 
-        if (builtIn is not null)
+        if (matches.Length > 1)
+            throw new InvalidDataException("账号数据库中存在多条内置开发者账号记录。");
+        if (matches.Length == 1)
         {
+            var builtIn = matches[0];
+            if (builtIn.IsBuiltIn != 1 || !UserAccount.UsernameComparer.Equals(builtIn.Username, UserAccount.BuiltInUsername)
+                || (UserRole)builtIn.Role != UserRole.Developer)
+                throw new InvalidDataException("内置开发者账号元数据已损坏。");
             _ = ToAccount(builtIn);
             return;
         }
@@ -294,7 +301,8 @@ public sealed class SqliteUserStore : IUserStore
         if (!UserRoleInfo.IsDefined((UserRole)row.Role))
             throw new InvalidDataException($"账号“{row.Username}”的角色级别非法：{row.Role}。");
 
-        return new UserAccount(row.Id, row.Username, (UserRole)row.Role, row.IsBuiltIn != 0, hasHash);
+        try { return new UserAccount(row.Id, row.Username, (UserRole)row.Role, row.IsBuiltIn != 0, hasHash); }
+        catch (ArgumentException ex) { throw new InvalidDataException($"账号“{row.Username}”数据损坏：{ex.Message}", ex); }
     }
 
     private T WithConnection<T>(Func<SqliteConnection, T> action)

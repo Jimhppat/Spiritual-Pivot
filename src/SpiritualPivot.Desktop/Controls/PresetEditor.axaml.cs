@@ -32,10 +32,10 @@ public partial class PresetEditor : UserControl
     /// <summary>已填写的名称，供收起时查看。</summary>
     internal string Names => string.Join("、", _rows.Select(row => row.Name?.Trim()).Where(name => !string.IsNullOrEmpty(name)));
 
-    internal void Load(string presets)
+    internal void Load(IReadOnlyList<PointPreset> presets)
     {
         _rows.Clear();
-        foreach (var (value, name) in PointPresets.ToRows(presets)) _rows.Add(new() { Value = value, Name = name });
+        foreach (var preset in presets) _rows.Add(new() { Value = $"{preset.Value}", Name = preset.Name });
     }
 
     /// <summary>没有内容时先放一行，展开就能填写。</summary>
@@ -48,7 +48,7 @@ public partial class PresetEditor : UserControl
     internal string GetPresets(PointType type)
     {
         var text = PointPresets.FromRows(_rows.Select(row => (row.Value, row.Name)));
-        return PointPresets.TryParse(text, type, out var presets) is { } error ? throw new ArgumentException(error) : PointPresets.Format(presets);
+        return PointPresets.TryParse(text, type, out var table) is { } error ? throw new ArgumentException(error) : table.Text;
     }
 
     private void OnAddClick(object? sender, RoutedEventArgs e) => AddRow(_rows.Count);

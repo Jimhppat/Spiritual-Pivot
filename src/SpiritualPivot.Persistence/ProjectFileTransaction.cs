@@ -29,7 +29,8 @@ internal static class ProjectFileTransaction
         IReadOnlyList<ChannelTwin>? Channels = null,
         IReadOnlyList<BusDefinition>? Buses = null,
         IReadOnlyList<DeviceDefinition>? Devices = null,
-        IReadOnlyList<PlcPoint>? Points = null);
+        IReadOnlyList<PlcPoint>? Points = null,
+        IReadOnlyList<ChannelBinding>? Bindings = null);
 
     public static void ValidateProjectDirectory(string projectDirectory)
     {
@@ -71,15 +72,8 @@ internal static class ProjectFileTransaction
         var current = readState();
         preCheck?.Invoke(current);
 
-        var candidateDefaults = overrides?.Defaults ?? current.BarcodeDefaults;
-        var candidateBuses = overrides?.Buses ?? current.Buses;
-        BusDefinition.Validate(candidateBuses);
-        var candidateDevices = overrides?.Devices ?? current.Devices;
-        DeviceDefinition.Validate(candidateDevices, candidateBuses);
-        var candidatePoints = overrides?.Points ?? current.Points;
-        PlcPoint.Validate(candidatePoints, candidateDevices);
-
-        var ctx = new WriteContext(databaseFilePath, positionsFilePath, updateJson);
+        var (candidateDefaults, candidateBuses, candidateDevices, candidatePoints) = ResolveHardwareInputs(current, overrides);
+        var ctx = new WriteContext(positionsFilePath, updateJson);
         TResult result;
         try
         {
@@ -91,12 +85,8 @@ internal static class ProjectFileTransaction
             var (candidate, changeResult, applyDb) = prepareChange(current.Tree, candidateDefaults);
             result = changeResult;
 
-            var next = new ProjectState(candidate, candidateDefaults,
-                ResolveGroups(NodeGroupKind.Control, current.ControlGroups, overrides?.ControlGroups, candidate),
-                ResolveGroups(NodeGroupKind.TemperatureZone, current.TemperatureZones, overrides?.TemperatureZones, candidate),
-                ResolveChannels(current.Channels, overrides?.Channels, candidate),
-                candidateBuses, candidateDevices, candidatePoints, current.Version + 1);
-            PlcPoint.ValidateZones(next.Points, next.TemperatureZones);
+            var next = BuildNextState(ctx.Connection, ctx.Transaction, current, candidate,
+                candidateDefaults, candidateBuses, candidateDevices, candidatePoints, overrides);
             ApplyDatabaseAndJsonChanges(ctx, current, next, applyDb, baselineJson);
 
             ctx.Transaction.Commit();
@@ -108,9 +98,58 @@ internal static class ProjectFileTransaction
             RollbackFailedWrite(ctx, primaryEx);
             throw;
         }
+        finally
+        {
+            if (ctx.DbCommitted) CleanupAfterCommit(ctx);
+        }
 
-        CleanupAfterCommit(ctx);
         return result;
+    }
+
+    private static (
+        BarcodeDefaultProfile Defaults,
+        IReadOnlyList<BusDefinition> Buses,
+        IReadOnlyList<DeviceDefinition> Devices,
+        IReadOnlyList<PlcPoint> Points) ResolveHardwareInputs(ProjectState current, WriteOverrides? overrides)
+    {
+        var defaults = overrides?.Defaults ?? current.BarcodeDefaults;
+        var buses = overrides?.Buses ?? current.Buses;
+        BusDefinition.Validate(buses);
+        var devices = overrides?.Devices ?? current.Devices;
+        DeviceDefinition.Validate(devices, buses);
+        var points = overrides?.Points ?? current.Points;
+        PlcPoint.Validate(points, devices);
+        return (defaults, buses, devices, points);
+    }
+
+    private static ProjectState BuildNextState(
+        SqliteConnection connection,
+        SqliteTransaction transaction,
+        ProjectState current,
+        TopologyTree candidate,
+        BarcodeDefaultProfile defaults,
+        IReadOnlyList<BusDefinition> buses,
+        IReadOnlyList<DeviceDefinition> devices,
+        IReadOnlyList<PlcPoint> points,
+        WriteOverrides? overrides)
+    {
+        var controls = ResolveGroups(NodeGroupKind.Control, current.ControlGroups, overrides?.ControlGroups, candidate);
+        if (overrides?.Points is null)
+        {
+            var retained = controls.Select(group => group.Id).ToHashSet();
+            points = Array.AsReadOnly(points.Select(point =>
+                point.NodeId is Guid node && !candidate.TryGetNode(node, out _) ||
+                point.ControlGroupId is Guid group && !retained.Contains(group) ? point.Bind(null) : point).ToArray());
+        }
+
+        points = SqlitePointStore.UpgradeIdentities(connection, transaction, points);
+        var channels = ResolveChannels(current.Channels, overrides?.Channels, candidate);
+        var next = new ProjectState(candidate, defaults, controls,
+            ResolveGroups(NodeGroupKind.TemperatureZone, current.TemperatureZones, overrides?.TemperatureZones, candidate),
+            channels, buses, devices, points,
+            ResolveBindings(current.Bindings, overrides?.Bindings, channels, devices), current.Version + 1);
+        PointBindings.ValidateOwners(next.Points, candidate, controls, next.TemperatureZones);
+        return next;
     }
 
     private static void PublishNewProjectFiles(string databaseFilePath, string positionsFilePath, TopologyTree tree)
@@ -175,6 +214,14 @@ internal static class ProjectFileTransaction
         return channels;
     }
 
+    private static IReadOnlyList<ChannelBinding> ResolveBindings(IReadOnlyList<ChannelBinding> current,
+        IReadOnlyList<ChannelBinding>? replacement, IReadOnlyList<ChannelTwin> channels, IReadOnlyList<DeviceDefinition> devices)
+    {
+        var bindings = replacement is null ? ChannelBinding.Retain(current, channels, devices) : ChannelBinding.Sort(replacement);
+        ChannelBinding.Validate(bindings, channels, devices);
+        return bindings;
+    }
+
     private static void ApplyDatabaseAndJsonChanges(
         WriteContext ctx, ProjectState current, ProjectState next,
         Action<SqliteConnection, SqliteTransaction> applyDb, byte[] baselineJson)
@@ -197,6 +244,8 @@ internal static class ProjectFileTransaction
             SqliteBusDeviceStore.ReplaceDevices(ctx.Connection!, ctx.Transaction!, next.Devices);
         if (!next.Points.SequenceEqual(current.Points) || LegacyPointBindings.Exists(ctx.Connection!, ctx.Transaction!))
             SqlitePointStore.Replace(ctx.Connection!, ctx.Transaction!, next.Points);
+        if (!next.Bindings.SequenceEqual(current.Bindings))
+            SqliteChannelBindingStore.Replace(ctx.Connection!, ctx.Transaction!, next.Bindings);
 
         if (!ctx.UpdateJson)
         {
@@ -313,9 +362,8 @@ internal static class ProjectFileTransaction
         catch (Exception ex) { (errors ??= []).Add(ex); }
     }
 
-    private sealed class WriteContext(string databaseFilePath, string positionsFilePath, bool updateJson)
+    private sealed class WriteContext(string positionsFilePath, bool updateJson)
     {
-        public string DatabaseFilePath { get; } = databaseFilePath;
         public string PositionsFilePath { get; } = positionsFilePath;
         public bool UpdateJson { get; } = updateJson;
         public SqliteConnection? Connection;

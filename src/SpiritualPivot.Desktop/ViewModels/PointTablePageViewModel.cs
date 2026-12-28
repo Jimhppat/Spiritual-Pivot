@@ -22,10 +22,10 @@ public sealed class PointTablePageViewModel : INotifyPropertyChanged
     private Guid _deviceId;
     private bool _readOnly;
 
-    internal PointTablePageViewModel(TopologyPageViewModel topology, ConnectionPageViewModel connections)
+    internal PointTablePageViewModel(TopologyPageViewModel topology, ConnectionPageViewModel connections, PointSender sender)
     {
         (_topology, _drivers) = (topology, () => connections.Drivers);
-        (_monitor, _sender) = (new PointMonitor(connections), new PointSender(connections));
+        (_monitor, _sender) = (new PointMonitor(connections), sender);
         _cells = new PointCellEditor(topology, text => Report(text, []));
         topology.PropertyChanged += (_, e) =>
         {
@@ -34,6 +34,7 @@ public sealed class PointTablePageViewModel : INotifyPropertyChanged
     }
 
     public bool HasProject => _topology.HasProject;
+    internal PointOwnerChoices? Owners { get; private set; }
     public bool IsBusy => _topology.IsBusy;
     public bool CanSave => _topology.CanSave;
     public string EmptyMessage => HasProject ? "暂无 PLC" : "尚未打开项目";
@@ -136,7 +137,7 @@ public sealed class PointTablePageViewModel : INotifyPropertyChanged
     internal void Save(PlcPoint? current, PointRow row, PlcPoint? before = null)
     {
         var (editor, device) = Context();
-        var point = PointTable.ParseOne(device.Device.Id, row, device.Areas) with { ZoneId = current?.ZoneId };
+        var point = PointTable.ParseOne(device.Device.Id, row, device.Areas) with { PointId = current?.PointId ?? Guid.CreateVersion7() };
         if (current is null) editor.AddPoint(point, before);
         else editor.UpdatePoint(current, point);
         Edited(point, null);
@@ -170,19 +171,22 @@ public sealed class PointTablePageViewModel : INotifyPropertyChanged
     /// <returns>内容可用。</returns>
     internal bool ApplyEdit(PointItem item, PointField field, string? text)
     {
-        if (IsBusy || SelectedDevice is not { } device || !_cells.Apply(device, item, field, text)) return false;
+        if (IsBusy || SelectedDevice is not { } device || item.Point.DeviceId != device.Device.Id
+            || !_cells.Apply(device, item, field, text)) return false;
         _monitor.Restart();
         return true;
     }
 
     internal void FinishEdit(PointItem item, PointField field, string? text)
     {
-        if (!IsBusy && SelectedDevice is { } device) _cells.Finish(device, item, field, text);
+        if (!IsBusy && SelectedDevice is { } device && item.Point.DeviceId == device.Device.Id)
+            _cells.Finish(device, item, field, text);
     }
 
     internal void CancelEdit(PointItem item)
     {
-        if (!IsBusy && SelectedDevice is { } device) _cells.Cancel(device, item);
+        if (!IsBusy && SelectedDevice is { } device && item.Point.DeviceId == device.Device.Id)
+            _cells.Cancel(device, item);
     }
 
     /// <summary>按列表顺序复制选中的点位。</summary>
@@ -200,7 +204,8 @@ public sealed class PointTablePageViewModel : INotifyPropertyChanged
     {
         if (IsBusy || !CanPaste) return [];
         var (editor, device) = Context();
-        var added = PointCopy.Paste(_copied, device.Points, device.Device.Id, device.Areas, canWrite: !_readOnly);
+        var added = PointCopy.Paste(_copied, device.Points, device.Device.Id, device.Areas, canWrite: !_readOnly)
+            .Select(point => point.PointId.HasValue ? point : point.Bind(null)).ToList();
         var after = Items.LastOrDefault(_selection.Contains)?.Point;
         var table = device.Points.ToList();
         table.InsertRange(after is null ? table.Count : table.IndexOf(after) + 1, added);
@@ -216,6 +221,7 @@ public sealed class PointTablePageViewModel : INotifyPropertyChanged
     {
         if (IsBusy || !item.CanSend || !item.IsIdle) return null;
         var (_, device) = Context();
+        if (item.Point.DeviceId != device.Device.Id) return null;
         item.IsIdle = false;
         try
         {
@@ -257,8 +263,7 @@ public sealed class PointTablePageViewModel : INotifyPropertyChanged
     }
 
     /// <summary>整表导入，有任何错误都不改动现有点位。</summary>
-    /// <param name="confirm">已有点位或要换型号时，用新型号和现有、新的、失去功能或温区的数量询问。</param>
-    internal Task ImportAsync(string path, Func<string?, int, int, int, Task<bool>> confirm) => _topology.RunExclusiveAsync(async () =>
+    internal Task ImportAsync(string path, Func<string?, int, int, string[], Task<bool>> confirm) => _topology.RunExclusiveAsync(async () =>
     {
         // 执行期间锁定整个项目，不会换到另一台 PLC。
         var (editor, device) = Context();
@@ -268,9 +273,8 @@ public sealed class PointTablePageViewModel : INotifyPropertyChanged
         {
             var rows = PointTableFile.Read(path);
             var result = PointImport.Check(device.Device, rows, drivers);
-            // 厂家的表格没有功能列，已分配的功能要留下。
-            if (rows.All(row => row.Function is null)) result = result with { Points = PointFunctions.Keep(result.Points, device.Points) };
-            return result with { Points = PointFunctions.KeepZones(result.Points, device.Points) };
+            if (result.Errors.Count > 0) return result;
+            return result with { Points = PointFunctions.RestoreBindings(result.Points, device.Points, rows.All(row => row.Function is null)) };
         });
         var file = Path.GetFileName(path);
         if (errors.Count > 0)
@@ -286,7 +290,9 @@ public sealed class PointTablePageViewModel : INotifyPropertyChanged
             return;
         }
 
-        if ((device.Count > 0 || model is not null) && !await confirm(model?.Name, device.Count, points.Count, PointFunctions.CountLost(points, device.Points))) return;
+        var lost = PointFunctions.Lost(points, device.Points).Select(point =>
+            $"{point.Address} {point.Name} · {Owners?.Describe(point.Owner)} · {PointFunctions.TextOf(point.Function)} · {PointBindings.Label(point.Role)}").ToArray();
+        if ((device.Count > 0 || model is not null) && !await confirm(model?.Name, device.Count, points.Count, lost)) return;
         editor.ReplacePoints(device.Device.Id, points);
         if (model is not null) editor.UpdateDevice(device.Device with { Model = model.Id });
         if (points.Count > 0 && !points.Any(InTable)) TableIndex = 1 - TableIndex;
@@ -312,7 +318,7 @@ public sealed class PointTablePageViewModel : INotifyPropertyChanged
         Report(status, []);
         // 改动的点位要留在眼前，不能被分表或筛选藏起来。
         if (select is not null && !InTable(select)) TableIndex = 1 - TableIndex;
-        if (select is not null && !Matches(new PointItem(select, CanFill))) Filter = "";
+        if (select is not null && !Matches(ItemOf(select))) Filter = "";
         _topology.NotifyEdited();
         Reload(select);
     }
@@ -320,6 +326,7 @@ public sealed class PointTablePageViewModel : INotifyPropertyChanged
     private void Reload(PlcPoint? select)
     {
         select ??= Selection.FirstOrDefault();
+        Owners = _topology.Editor is { } session ? new(session) : null;
         Devices = _topology.Editor is { } editor ? ReadDevices(editor, _drivers()) : [];
         Notify(nameof(HasProject), nameof(CanSave), nameof(Devices), nameof(HasDevices), nameof(EmptyMessage), nameof(EmptyAction));
         SelectedDevice = Devices.FirstOrDefault(item => item.Device.Id == _deviceId) ?? Devices.FirstOrDefault();
@@ -331,14 +338,15 @@ public sealed class PointTablePageViewModel : INotifyPropertyChanged
     {
         var devices = editor.GetDevices().ToLookup(device => device.BusId);
         return [.. editor.GetBuses().SelectMany(bus => devices[bus.Id]
-            .OrderBy(device => device.IsExclusive ? 0 : int.Parse(device.Address))
+            .OrderBy(device => device.IsExclusive ? 0 : int.TryParse(device.Address, out var addr) ? addr : int.MaxValue)
             .Select(device => new PointDeviceItem(device, bus.Name, drivers.ModelOf(device).Name, editor.GetPoints(device.Id), drivers.AreasOf(device))))
             .Where(item => item.Count > 0 || item.Areas.Count > 0)];
     }
 
     private void ShowPoints(PlcPoint? select)
     {
-        PointItem[] found = [.. SelectedDevice?.Points.Select(point => new PointItem(point, CanFill)).Where(Matches) ?? []];
+        var filter = string.IsNullOrWhiteSpace(Filter) ? null : Filter.Trim();
+        PointItem[] found = [.. SelectedDevice?.Points.Select(ItemOf).Where(item => Matches(item, filter)) ?? []];
         Items = [.. found.Where(item => InTable(item.Point))];
         var writable = found.Count(item => item.Point.CanWrite);
         string[] tables = [$"{PointTable.ReadWrite} {writable}", $"{PointTable.ReadOnly} {found.Length - writable}"];
@@ -353,8 +361,10 @@ public sealed class PointTablePageViewModel : INotifyPropertyChanged
         Select(SelectedItem is { } selected ? [selected] : []);
     }
 
+    private PointItem ItemOf(PlcPoint point) => new(point, CanFill, _sender.Allows(point), Owners?.Describe(point.Owner) ?? "");
     private bool InTable(PlcPoint point) => point.CanWrite != _readOnly;
-    private bool Matches(PointItem item) => string.IsNullOrWhiteSpace(Filter) || item.Contains(Filter.Trim());
+    private bool Matches(PointItem item) => Matches(item, string.IsNullOrWhiteSpace(Filter) ? null : Filter.Trim());
+    private static bool Matches(PointItem item, string? filter) => filter is null || item.Contains(filter);
 
     private void Report(string? status, IReadOnlyList<string> errors)
     {

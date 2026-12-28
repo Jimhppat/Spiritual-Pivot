@@ -4,6 +4,7 @@ using SpiritualPivot.Desktop;
 using SpiritualPivot.Desktop.ViewModels;
 using SpiritualPivot.Kernel.BlackBox;
 using SpiritualPivot.Kernel.Recipes;
+using SpiritualPivot.Kernel.Steps;
 using SpiritualPivot.Persistence;
 using Xunit;
 
@@ -96,7 +97,7 @@ public sealed class BurnInRecipeTests : IDisposable
     [InlineData("""{"version":1,"productName":"B"}""", "name")]
     [InlineData("""{"version":1,"name":"A"}""", "productName")]
     [InlineData("""{"version":0,"name":"A","productName":"B"}""", "版本")]
-    [InlineData("""{"version":2,"name":"A","productName":"B"}""", "升级软件")]
+    [InlineData("""{"version":4,"name":"A","productName":"B","other":1}""", "升级软件")]
     [InlineData("""{"version":1,"name":"A","productName":"B","voltage":12}""", "未知字段")]
     [InlineData("[\n  1, 2\n]", "JSON 对象")]
     [InlineData("{\n  \"version\": 1,\n  \"name\": @invalid\n}", "第 3 行")]
@@ -161,7 +162,9 @@ public sealed class BurnInRecipeTests : IDisposable
         var externalPath = Path.Combine(externalDir, "ext-48v.burnin");
         store.Save(externalPath, new BurnInRecipe("外部48V脚本", "SP-Ext"));
 
-        var vm = new RecipePageViewModel(store, libraryDir, blackBox);
+        var flowStore = new TestFlowStore();
+        var flowDir = Path.Combine(libraryDir, "Flows");
+        var vm = new RecipePageViewModel(store, flowStore, libraryDir, flowDir, blackBox);
         vm.Reload();
         Assert.False(vm.HasItems);
 
@@ -179,7 +182,15 @@ public sealed class BurnInRecipeTests : IDisposable
         Assert.Equal("1 / 2 个配方", vm.Status);
 
         // 编辑后若不匹配原搜索词，自动清空搜索保持当前项可见。
-        vm.Update(vm.Items[0], "24V老化", "SP-24V");
+        vm.Edit(vm.Items[0]);
+        (vm.Editor!.Name, vm.Editor.ProductName) = ("24V老化", "SP-24V");
+        Assert.False(vm.IsEditedFileChanged);
+        Assert.True(vm.Editor.Save());
+        Assert.False(vm.IsEditedFileChanged);
+        File.SetLastWriteTimeUtc(vm.Editor.Document.FilePath, DateTime.UtcNow.AddMinutes(1));
+        Assert.True(vm.IsEditedFileChanged);
+        vm.CloseEditor();
+        Assert.False(vm.IsEditing);
         Assert.Equal("", vm.Filter);
         Assert.Equal(2, vm.Items.Count);
 
@@ -192,6 +203,48 @@ public sealed class BurnInRecipeTests : IDisposable
 
         var actions = blackBox.GetRecent().Select(static e => e.Action).ToArray();
         Assert.Equal(["Recipe.Created", "Recipe.Loaded", "Recipe.Updated", "Recipe.Deleted", "Recipe.LoadFailed"], actions);
+    }
+
+    [Fact]
+    public async Task ViewModel_BindsFlowAndSavesStepParams()
+    {
+        await using var blackBox = new BlackBoxEngine(new MemorySink(), flushInterval: TimeSpan.FromMilliseconds(20));
+        var store = new BurnInRecipeStore();
+        var flowStore = new TestFlowStore();
+        var flowDir = Path.Combine(_root, "Flows");
+        var powerOn = new PlanStep("power", isEnd: false);
+        var flow = new TestFlow(Guid.CreateVersion7(), "标准上电", new StepPlan([powerOn, new PlanStep("power", isEnd: true)]));
+        flowStore.Create(flowDir, "std", flow);
+
+        var vm = new RecipePageViewModel(store, flowStore, _root, flowDir, blackBox);
+        vm.Create("a", "配方甲", "产品", flow.Id);
+
+        vm.Edit(vm.Items.Single());
+        var pack = vm.Editor!.AddPack();
+        var card = Assert.Single(vm.Editor.StepParamCards);
+        card.Setpoints[0].ValueText = "12";
+        card.VoltageMin!.ValueText = "11";
+        card.VoltageMax!.ValueText = "13";
+        var stage = vm.Editor.AddStage();
+        stage.DurationText = "10";
+        Assert.True(vm.Editor.Save());
+        var path = vm.Editor.Document.FilePath;
+        vm.CloseEditor();
+
+        var saved = store.Load(path).Recipe;
+        Assert.Equal(flow.Id, saved.FlowId);
+        var savedPack = Assert.Single(saved.ParameterPacks);
+        Assert.Equal((pack.Id, "参数1"), (savedPack.Id, savedPack.Name));
+        Assert.Equal((12d, 11d, 13d), (
+            savedPack.StepParams[powerOn.StepId]["voltage"].Number,
+            savedPack.StepParams[powerOn.StepId]["voltageMin"].Number,
+            savedPack.StepParams[powerOn.StepId]["voltageMax"].Number));
+        var savedGroup = Assert.Single(saved.ScheduleGroups);
+        Assert.Equal("时序组 1", savedGroup.Name);
+        var savedStage = Assert.IsType<RecipeStage>(Assert.Single(savedGroup.Items));
+        Assert.Equal((pack.Id, 10d, "min", 1), (savedStage.PackId, savedStage.Duration.Number!.Value, savedStage.Unit, savedStage.RepeatCount));
+        Assert.Single(vm.Items);
+        Assert.False(vm.HasErrors);
     }
 
     [Fact]

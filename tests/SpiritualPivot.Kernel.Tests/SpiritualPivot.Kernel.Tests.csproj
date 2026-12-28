@@ -17,13 +17,36 @@
     <PackageReference Include="xunit.runner.visualstudio" Version="4.0.2" />
   </ItemGroup>
 
-  <!-- 日志核心与无界面依赖的设置/配方视图模型直接编译源文件，避免测试引用桌面程序并占用其输出目录。 -->
+  <!-- 日志核心与无界面依赖的视图模型直接编译源文件，避免测试引用桌面程序并占用其输出目录。 -->
   <ItemGroup>
     <Compile Include="..\..\src\SpiritualPivot.Desktop\Logging\*.cs" LinkBase="Logging" />
     <Compile Include="..\..\src\SpiritualPivot.Desktop\StartupSettings.cs" Link="Desktop\StartupSettings.cs" />
+    <Compile Include="..\..\src\SpiritualPivot.Desktop\ViewModels\FlowsPageViewModel.cs" Link="Desktop\FlowsPageViewModel.cs" />
     <Compile Include="..\..\src\SpiritualPivot.Desktop\ViewModels\RecipePageViewModel.cs" Link="Desktop\RecipePageViewModel.cs" />
     <Compile Include="..\..\src\SpiritualPivot.Desktop\ViewModels\LoginViewModel.cs" Link="Desktop\LoginViewModel.cs" />
     <Compile Include="..\..\src\SpiritualPivot.Desktop\ViewModels\UserManagementViewModel.cs" Link="Desktop\UserManagementViewModel.cs" />
+    <Compile Include="..\..\src\SpiritualPivot.Desktop\ViewModels\ChannelMapItems.cs" Link="Desktop\ChannelMapItems.cs" />
+    <Compile Include="..\..\src\SpiritualPivot.Desktop\ViewModels\ConsoleItemViewModel.cs" Link="Desktop\ConsoleItemViewModel.cs" />
+    <Compile Include="..\..\src\SpiritualPivot.Desktop\ViewModels\ConsoleGroupItemViewModel.cs" Link="Desktop\ConsoleGroupItemViewModel.cs" />
+    <Compile Include="..\..\src\SpiritualPivot.Desktop\ViewModels\ConsoleProductViewModel.cs" Link="Desktop\ConsoleProductViewModel.cs" />
+    <Compile Include="..\..\src\SpiritualPivot.Desktop\ViewModels\ProductTone.cs" Link="Desktop\ProductTone.cs" />
+    <Compile Include="..\..\src\SpiritualPivot.Desktop\ViewModels\MonitorPageViewModel.cs" Link="Desktop\MonitorPageViewModel.cs" />
+    <Compile Include="..\..\src\SpiritualPivot.Desktop\ViewModels\MonitorProductInfo.cs" Link="Desktop\MonitorProductInfo.cs" />
+    <Compile Include="..\..\src\SpiritualPivot.Desktop\ViewModels\MonitorScanLookup.cs" Link="Desktop\MonitorScanLookup.cs" />
+    <Compile Include="..\..\src\SpiritualPivot.Desktop\ViewModels\AnalyticsPageViewModel.cs" Link="Desktop\AnalyticsPageViewModel.cs" />
+    <Compile Include="..\..\src\SpiritualPivot.Desktop\ViewModels\AnalyticsRows.cs" Link="Desktop\AnalyticsRows.cs" />
+    <Compile Include="..\..\src\SpiritualPivot.Desktop\ViewModels\SettingsViewModel.cs" Link="Desktop\SettingsViewModel.cs" />
+    <Compile Include="..\..\src\SpiritualPivot.Desktop\ViewModels\Steps\*.cs" LinkBase="Desktop\Steps" />
+    <Compile Include="..\..\src\SpiritualPivot.Desktop\ViewModels\FunctionChoice.cs" Link="Desktop\FunctionChoice.cs" />
+    <Compile Include="..\..\src\SpiritualPivot.Desktop\ViewModels\MapColumnChoice.cs" Link="Desktop\MapColumnChoice.cs" />
+    <Compile Include="..\..\src\SpiritualPivot.Desktop\ViewModels\LevelCountsViewModel.cs" Link="Desktop\LevelCountsViewModel.cs" />
+    <Compile Include="..\..\src\SpiritualPivot.Desktop\ViewModels\RegularTopologyViewModel.cs" Link="Desktop\RegularTopologyViewModel.cs" />
+    <Compile Include="..\..\src\SpiritualPivot.Desktop\ViewModels\NewProjectViewModel.cs" Link="Desktop\NewProjectViewModel.cs" />
+    <Compile Include="..\..\src\SpiritualPivot.Desktop\ViewModels\FixtureLayoutViewModel.cs" Link="Desktop\FixtureLayoutViewModel.cs" />
+    <Compile Include="..\..\src\SpiritualPivot.Desktop\ViewModels\TopologyNodeViewModel.cs" Link="Desktop\TopologyNodeViewModel.cs" />
+    <Compile Include="..\..\src\SpiritualPivot.Desktop\ViewModels\TopologyPageViewModel.cs" Link="Desktop\TopologyPageViewModel.cs" />
+    <Compile Include="..\..\src\SpiritualPivot.Desktop\ViewModels\BarcodeSettingsViewModel.cs" Link="Desktop\BarcodeSettingsViewModel.cs" />
+    <Compile Include="..\..\src\SpiritualPivot.Desktop\ViewModels\PointOwnerChoices.cs" Link="Desktop\PointOwnerChoices.cs" />
   </ItemGroup>
 
   <ItemGroup>

@@ -1,0 +1,88 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:SpiritualPivot.Desktop.ViewModels"
+        x:Class="SpiritualPivot.Desktop.Views.BatchMapDialog"
+        Title="批量映射" Width="760" Height="680" MinWidth="560" MinHeight="460"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False" FontFamily="Microsoft YaHei UI"
+        Background="{StaticResource SurfaceBrush}" Foreground="{StaticResource InkBrush}">
+  <Window.Styles>
+    <Style Selector="TextBlock.field">
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="FontWeight" Value="Bold" />
+    </Style>
+    <Style Selector="ComboBox">
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="CornerRadius" Value="0" />
+      <Setter Property="BorderBrush" Value="{StaticResource InkBrush}" />
+      <Setter Property="BorderThickness" Value="2" />
+    </Style>
+  </Window.Styles>
+  <Border BorderBrush="{StaticResource InkBrush}" BorderThickness="2" Background="{StaticResource SurfaceBrush}">
+    <Grid RowDefinitions="Auto,*,Auto">
+      <Border Background="{StaticResource DeckBrush}" BorderBrush="{StaticResource InkBrush}" BorderThickness="0,0,0,2" Padding="22,14">
+        <StackPanel Spacing="12">
+          <Grid ColumnDefinitions="140,*" ColumnSpacing="10">
+            <TextBlock Classes="field" Text="范围" />
+            <TextBlock Grid.Column="1" x:Name="Scope" TextTrimming="CharacterEllipsis" />
+          </Grid>
+          <Grid ColumnDefinitions="140,80,3*,2*" ColumnSpacing="10">
+            <TextBlock Classes="field" Text="通道" />
+            <TextBlock Grid.Column="1" Classes="field" Text="功能" />
+            <TextBlock Grid.Column="2" Classes="field" Text="起始模块" />
+            <TextBlock Grid.Column="3" Classes="field" Text="起始路" />
+          </Grid>
+          <ScrollViewer MaxHeight="200" HorizontalScrollBarVisibility="Disabled">
+            <ItemsControl x:Name="ColumnList" AutomationProperties.Name="各通道的起始位置">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate DataType="vm:MapColumnChoice">
+                  <Grid ColumnDefinitions="140,80,3*,2*" ColumnSpacing="10" Margin="0,0,0,8">
+                    <TextBlock Text="{Binding Name}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Grid.Column="1" Text="{Binding Function}" VerticalAlignment="Center" />
+                    <ComboBox Grid.Column="2" ItemsSource="{Binding Starts}" SelectedIndex="{Binding StartIndex, Mode=TwoWay}"
+                              AutomationProperties.Name="起始模块" />
+                    <ComboBox Grid.Column="3" ItemsSource="{Binding Lines}" SelectedIndex="{Binding LineIndex, Mode=TwoWay}"
+                              IsVisible="{Binding HasLines}" AutomationProperties.Name="起始路" />
+                  </Grid>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </ScrollViewer>
+        </StackPanel>
+      </Border>
+      <Grid Grid.Row="1" RowDefinitions="Auto,*" Margin="22,14" RowSpacing="10">
+        <TextBlock x:Name="Status" FontWeight="Bold" TextWrapping="Wrap" />
+        <ListBox Grid.Row="1" x:Name="PreviewList" Background="Transparent" Padding="0" AutomationProperties.Name="映射预览"
+                 ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+          <ListBox.Styles>
+            <Style Selector="ListBoxItem">
+              <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+              <Setter Property="Padding" Value="10,6" />
+              <Setter Property="BorderThickness" Value="0,0,0,1" />
+              <Setter Property="BorderBrush" Value="{StaticResource SubtleDividerBrush}" />
+              <Setter Property="IsHitTestVisible" Value="False" />
+            </Style>
+          </ListBox.Styles>
+          <ListBox.ItemTemplate>
+            <DataTemplate DataType="vm:MapPreviewRow">
+              <Grid ColumnDefinitions="*,*" ColumnSpacing="14">
+                <TextBlock Text="{Binding Channel}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                <StackPanel Grid.Column="1">
+                  <TextBlock Text="{Binding Target}" FontWeight="Bold" TextWrapping="Wrap" />
+                  <TextBlock Text="{Binding Previous}" TextWrapping="Wrap"
+                             IsVisible="{Binding Previous, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                </StackPanel>
+              </Grid>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+      </Grid>
+      <Border Grid.Row="2" Background="{StaticResource DeckBrush}" BorderBrush="{StaticResource InkBrush}"
+              BorderThickness="0,2,0,0" Padding="22,14">
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="12">
+          <Button Classes="projectAction" Content="取消" IsCancel="True" Click="OnCancelClick" MinWidth="86" />
+          <Button x:Name="ApplyButton" Classes="projectAction accent" Content="确定" IsDefault="True" Click="OnApplyClick" MinWidth="86" />
+        </StackPanel>
+      </Border>
+    </Grid>
+  </Border>
+</Window>

@@ -8,10 +8,10 @@ namespace SpiritualPivot.Kernel.Tests;
 /// <summary>测试共用的型号与驱动，不依赖驱动目录。</summary>
 internal static class TestDevices
 {
-    public static readonly DeviceModel Easy302 = new("inovance-easy302", "汇川 Easy302", 247);
+    public static readonly DeviceModel Easy302 = new("inovance-easy302", "汇川 Easy302", "PLC", 247);
     public static readonly PointArea Words = new("D", IsBit: false, 8000);
     public static readonly PointArea Bits = new("M", IsBit: true, 8000);
-    public static readonly DeviceModel Smart = new("siemens-st60", "西门子 S7-200 SMART ST60", 247);
+    public static readonly DeviceModel Smart = new("siemens-st60", "西门子 S7-200 SMART ST60", "PLC", 247);
     public static readonly PointArea Vw = new("VW", IsBit: false, 10240, Step: 2);
     public static readonly DriverLibrary Drivers = new(
     [
@@ -22,11 +22,17 @@ internal static class TestDevices
     public static async Task PingAsync(IBytePipe pipe, DeviceDefinition device, CancellationToken cancellationToken) =>
         await new ModbusRtu(pipe, byte.Parse(device.Address)).ReadAsync(0, 1, cancellationToken);
 
-    /// <summary>字走功能码 3；位借用寄存器，非 0 为 ON。</summary>
-    private sealed class PlcStub(DeviceModel model, params PlcArea[] areas) : PlcDriver
+    public static DriverInfo Info(string id, string protocol, string? name = null) => new()
     {
-        public override DriverInfo Info { get; } = new()
-            { Id = model.Id, Name = model.Name, Vendor = "测试", Version = "1.0.0", Protocol = "modbus-rtu", MaxAddress = 247 };
+        Id = id, Name = name ?? id, Vendor = "测试", Version = "1.0.0", Protocol = protocol,
+        Notes = new() { Usage = "测试用", Requirements = [], Source = "无", Verification = "无" }
+    };
+
+    /// <summary>字走功能码 3；位借用寄存器，非 0 为 ON。</summary>
+    private sealed class PlcStub(DeviceModel model, params PlcArea[] areas) : PlcDriver(Info(model.Id, "modbus-rtu", model.Name))
+    {
+        public override string Protocol => "modbus-rtu";
+        public override int? MaxAddress => 247;
         public override PlcProfile Profile { get; } = new() { Areas = areas };
 
         public override ValueTask<Identification> IdentifyAsync(IByteChannel channel, string address, CancellationToken cancellationToken) =>

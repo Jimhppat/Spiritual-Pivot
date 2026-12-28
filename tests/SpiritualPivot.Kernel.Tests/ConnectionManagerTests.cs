@@ -269,6 +269,54 @@ public sealed class ConnectionManagerTests
         Assert.Equal(BusState.Faulted, manager.GetSnapshot(bus.Id).State);
     }
 
+    [Fact]
+    public async Task UnresponsiveWriteTimeout_KeepsBufferAndReleasePending_UntilLateWriteCompletes()
+    {
+        var bus = Serial(write: 80);
+        var releaseWrite = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var started = new TaskCompletionSource<ReadOnlyMemory<byte>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var port = new FakePipe { LateWrite = releaseWrite.Task, OnWriteBuffer = buf => started.TrySetResult(buf) };
+        await using var manager = new ConnectionManager(new Factory((_, _) => new(port)), [bus]);
+        await manager.ConnectAsync(bus.Id);
+        var lease = manager.Acquire(bus.Id);
+
+        byte[] payload = [0xAA, 0xBB, 0xCC, 0xDD];
+        await Assert.ThrowsAsync<BusWriteException>(() => lease.WriteAsync(payload).AsTask());
+        var activeBuffer = await started.Task.WaitAsync(Limit);
+        Assert.True(manager.GetSnapshot(bus.Id).ReleasePending);
+
+        // 在底层写入结束前，池化缓冲区不得归还复用。
+        var rented = System.Buffers.ArrayPool<byte>.Shared.Rent(payload.Length);
+        try
+        {
+            Array.Fill(rented, (byte)0x55);
+            Assert.Equal(payload, activeBuffer.ToArray());
+        }
+        finally { System.Buffers.ArrayPool<byte>.Shared.Return(rented); }
+
+        releaseWrite.SetResult();
+        var deadline = DateTime.UtcNow.AddSeconds(3);
+        while (manager.GetSnapshot(bus.Id).ReleasePending && DateTime.UtcNow < deadline) await Task.Delay(10);
+        Assert.False(manager.GetSnapshot(bus.Id).ReleasePending);
+        Assert.Equal(1, port.Closes);
+    }
+
+    [Fact]
+    public async Task TransportFactory_TcpPipe_ConcurrentDisposeAndClosedTokenAfterDispose_DoNotThrow()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var endpoint = new TcpClientEndpoint("127.0.0.1", ((IPEndPoint)listener.LocalEndpoint).Port);
+        var factory = new TransportFactory();
+
+        var acceptTask = listener.AcceptTcpClientAsync();
+        var pipe = await factory.OpenAsync(endpoint, CancellationToken.None);
+        using var peer = await acceptTask.WaitAsync(Limit);
+
+        await Task.WhenAll(pipe.DisposeAsync().AsTask(), pipe.DisposeAsync().AsTask(), pipe.DisposeAsync().AsTask());
+        Assert.True(pipe.Closed.IsCancellationRequested);
+    }
+
     private sealed class MissingOnceFactory : ITransportFactory
     {
         public int Attempts { get; private set; }
@@ -292,6 +340,8 @@ public sealed class ConnectionManagerTests
         public CancellationToken Closed => _closed.Token;
         public bool BlockWrites { get; init; }
         public Task? LateRead { get; init; }
+        public Task? LateWrite { get; init; }
+        public Action<ReadOnlyMemory<byte>>? OnWriteBuffer { get; init; }
         public bool FailFirstClose { get; init; }
         public int Writes;
         public int Closes;
@@ -311,6 +361,8 @@ public sealed class ConnectionManagerTests
         public async ValueTask WriteAsync(ReadOnlyMemory<byte> data, CancellationToken cancellationToken)
         {
             Interlocked.Increment(ref Writes);
+            OnWriteBuffer?.Invoke(data);
+            if (LateWrite is not null) { await LateWrite; return; }
             if (BlockWrites) await Task.Delay(Timeout.Infinite, cancellationToken);
         }
 

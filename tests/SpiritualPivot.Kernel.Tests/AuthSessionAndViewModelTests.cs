@@ -123,13 +123,19 @@ public sealed class AuthSessionAndViewModelTests : IDisposable
         Assert.Throws<InvalidOperationException>(() => session.Login("tech01", "wrong", rememberPassword: false));
 
         // 当前已登录账号禁止自删，其他普通账号可删除。
-        var switchVm = new LoginViewModel(session, isSwitchMode: true);
+        Assert.True(usersVm.Items.Single(item => item.IsCurrent).IsBuiltIn);
+        usersVm.SelectedItem = usersVm.Items.Single(item => item.IsCurrent);
+        Assert.False(usersVm.CanSwitch);
+        usersVm.SelectedItem = usersVm.Items.Single(item => item.Id == tech.Id);
+        Assert.True(usersVm.CanSwitch);
+        var switchVm = usersVm.PrepareSwitch(usersVm.SelectedItem);
         Assert.Equal("切换账号", switchVm.WindowTitle);
-        switchVm.Username = "tech01";
+        Assert.Equal("tech01", switchVm.Username);
         switchVm.Password = "T#123";
         Assert.True(switchVm.TryLogin(out _));
 
         usersVm.Reload();
+        Assert.False(usersVm.CanSwitch);
         var techRow = usersVm.Items.Single(item => item.Id == tech.Id);
         var opRow = usersVm.Items.Single(item => item.Id == op.Id);
         Assert.False(techRow.CanDelete);

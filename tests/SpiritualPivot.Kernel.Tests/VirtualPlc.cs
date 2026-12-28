@@ -10,6 +10,8 @@ internal sealed class VirtualPlc : IPointAccess
 
     public volatile bool IsOnline = true;
     public volatile int Value;
+    // 收到后自己清零，读回来总是 0。
+    public volatile bool ClearsItself;
     // 写入要等它完成才应答。
     public volatile Task Hold = Task.CompletedTask;
 
@@ -30,8 +32,9 @@ internal sealed class VirtualPlc : IPointAccess
     {
         lock (_gate) _written.Add(command);
         await Hold;
-        if (!IsOnline) return new(false, "没有应答", [], []);
+        if (!IsOnline) return new(false, PointReply.Missing, "没有应答", [], []);
+        if (ClearsItself) return new(command.Value == 0, PointReply.Accepted, "PLC 已应答", [], []);
         Value = command.Value;
-        return new(true, "读回一致", [], []);
+        return new(true, PointReply.Accepted, "读回一致", [], []);
     }
 }

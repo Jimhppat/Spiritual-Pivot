@@ -89,6 +89,7 @@ public sealed class TopologyProject : ITopologyProject
     public IReadOnlyList<BusDefinition> GetBuses() => Volatile.Read(ref _state).Buses;
     public IReadOnlyList<DeviceDefinition> GetDevices() => Volatile.Read(ref _state).Devices;
     public IReadOnlyList<PlcPoint> GetPoints() => Volatile.Read(ref _state).Points;
+    public IReadOnlyList<ChannelBinding> GetChannelBindings() => Volatile.Read(ref _state).Bindings;
     public bool TryGetNode(Guid nodeId, [NotNullWhen(true)] out TopologyNode? node) => CurrentTree.TryGetNode(nodeId, out node);
     public IReadOnlyList<TopologyNode> GetChildren(Guid parentId) => CurrentTree.GetChildren(parentId);
     public int GetPosition(Guid nodeId) => CurrentTree.GetPosition(nodeId);
@@ -158,16 +159,17 @@ public sealed class TopologyProject : ITopologyProject
     public void Save(TopologyTree tree, BarcodeDefaultProfile barcodeDefaults,
         IReadOnlyList<NodeGroup> controlGroups, IReadOnlyList<NodeGroup> temperatureZones,
         IReadOnlyList<ChannelTwin> channels, IReadOnlyList<BusDefinition> buses, IReadOnlyList<DeviceDefinition> devices,
-        IReadOnlyList<PlcPoint> points)
+        IReadOnlyList<PlcPoint> points, IReadOnlyList<ChannelBinding> bindings)
     {
         ArgumentNullException.ThrowIfNull(temperatureZones);
         ArgumentNullException.ThrowIfNull(channels);
         ArgumentNullException.ThrowIfNull(buses);
         ArgumentNullException.ThrowIfNull(devices);
         ArgumentNullException.ThrowIfNull(points);
+        ArgumentNullException.ThrowIfNull(bindings);
         SaveCore(tree, barcodeDefaults, controlGroups, Array.AsReadOnly(temperatureZones.ToArray()),
             Array.AsReadOnly(channels.ToArray()),
-            Array.AsReadOnly(buses.ToArray()), Array.AsReadOnly(devices.ToArray()), Array.AsReadOnly(points.ToArray()));
+            Array.AsReadOnly(buses.ToArray()), Array.AsReadOnly(devices.ToArray()), Array.AsReadOnly(points.ToArray()), bindings);
     }
 
     /// <summary>从磁盘重载项目并使旧快照失效。</summary>
@@ -200,7 +202,7 @@ public sealed class TopologyProject : ITopologyProject
     private void SaveCore(TopologyTree tree, BarcodeDefaultProfile barcodeDefaults,
         IReadOnlyList<NodeGroup> controlGroups, IReadOnlyList<NodeGroup>? temperatureZones, IReadOnlyList<ChannelTwin>? channels,
         IReadOnlyList<BusDefinition>? buses = null, IReadOnlyList<DeviceDefinition>? devices = null,
-        IReadOnlyList<PlcPoint>? points = null)
+        IReadOnlyList<PlcPoint>? points = null, IReadOnlyList<ChannelBinding>? bindings = null)
     {
         ArgumentNullException.ThrowIfNull(tree);
         ArgumentNullException.ThrowIfNull(barcodeDefaults);
@@ -219,10 +221,10 @@ public sealed class TopologyProject : ITopologyProject
                 return (candidate, true, (conn, tx) =>
                 {
                     SqliteTopologyStore.ReplaceAllNodes(conn, tx, candidate);
-                    SqliteTopologyStore.UpsertBarcodeDefaults(conn, tx, candidate.Root.Id, barcodeDefaults);
+                    SqliteBarcodeDefaultStore.Save(conn, tx, candidate.Root.Id, barcodeDefaults);
                 });
             },
-            new ProjectFileTransaction.WriteOverrides(barcodeDefaults, groups, temperatureZones, channels, buses, devices, points));
+            new ProjectFileTransaction.WriteOverrides(barcodeDefaults, groups, temperatureZones, channels, buses, devices, points, bindings));
     }
 
     private void ValidateSnapshotOriginAndVersion(ProjectState currentState, TopologyTree tree)

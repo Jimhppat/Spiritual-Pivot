@@ -1,7 +1,6 @@
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Media;
-using SpiritualPivot.Application.Auth;
 using SpiritualPivot.Desktop.ViewModels;
 
 namespace SpiritualPivot.Desktop.Views;
@@ -10,15 +9,15 @@ public partial class LoginWindow : Window
 {
     public LoginWindow() => InitializeComponent();
 
-    internal LoginWindow(AuthSession session, bool isSwitchMode = false) : this()
+    internal LoginWindow(LoginViewModel viewModel) : this()
     {
-        if (isSwitchMode)
+        if (viewModel.IsSwitchMode)
         {
             WindowStartupLocation = WindowStartupLocation.CenterOwner;
             ShowInTaskbar = false;
         }
 
-        DataContext = new LoginViewModel(session, isSwitchMode);
+        DataContext = viewModel;
         Opened += OnOpened;
     }
 

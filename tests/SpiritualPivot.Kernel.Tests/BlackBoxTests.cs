@@ -1,4 +1,6 @@
 using System.Collections.Concurrent;
+using Dapper;
+using Microsoft.Data.Sqlite;
 using SpiritualPivot.Application.BlackBox;
 using SpiritualPivot.Application.Devices;
 using SpiritualPivot.Kernel.BlackBox;
@@ -172,11 +174,99 @@ public sealed class BlackBoxTests : IDisposable
         Assert.Contains(events, e => e.Action == "Channel.PhaseChanged" && e.Severity == BlackBoxSeverity.Critical);
     }
 
+    [Fact]
+    public async Task Engine_ContinuousSinkFailure_DoesNotSpamDropNoticesIntoRing()
+    {
+        var sink = new ControlledSink { OnBatch = () => throw new IOException("磁盘持续不可用") };
+        await using var engine = new BlackBoxEngine(sink, ringCapacity: 20, flushInterval: TimeSpan.FromMilliseconds(15));
+        var recordedDrops = 0;
+        engine.Recorded += ev => { if (ev.Action == "BlackBox.Dropped") Interlocked.Increment(ref recordedDrops); };
+
+        engine.Record(BlackBoxCategory.Control, BlackBoxSeverity.Info, "Normal.One", "普通事件");
+        engine.Record(BlackBoxCategory.Operation, BlackBoxSeverity.Info, "Power.On", "高优事件");
+        await Task.Delay(120);
+
+        var recent = engine.GetRecent();
+        Assert.Equal(0, recordedDrops);
+        Assert.DoesNotContain(recent, e => e.Action == "BlackBox.Dropped");
+        Assert.Contains(recent, e => e.Action == "Normal.One");
+        Assert.Contains(recent, e => e.Action == "Power.On");
+    }
+
+    [Fact]
+    public async Task Engine_ConcurrentDispose_AwaitsFullSinkDisposal()
+    {
+        var allowDispose = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var sink = new ControlledSink { OnDispose = () => allowDispose.Task };
+        var engine = new BlackBoxEngine(sink, flushInterval: TimeSpan.FromMilliseconds(15));
+
+        var d1 = engine.DisposeAsync().AsTask();
+        var d2 = engine.DisposeAsync().AsTask();
+        await Task.Delay(50);
+        Assert.False(d1.IsCompleted);
+        Assert.False(d2.IsCompleted);
+
+        allowDispose.SetResult();
+        await Task.WhenAll(d1, d2).WaitAsync(TimeSpan.FromSeconds(2));
+        Assert.Equal(1, sink.DisposedCount);
+    }
+
+    [Fact]
+    public async Task Store_CorruptDailyDbAndNonDateFile_DoNotBreakQueryAsync()
+    {
+        await using var store = new SqliteBlackBoxStore(_tempDir);
+        var runId = Guid.CreateVersion7();
+        var day1 = new DateTimeOffset(2026, 12, 23, 8, 0, 0, TimeSpan.Zero);
+        await store.AppendBatchAsync([new BlackBoxEvent(1, runId, day1, 10, false, null, BlackBoxCategory.System, BlackBoxSeverity.Info, "Act", "正常事件")]);
+
+        // 同目录存在损坏日库和非日期后缀文件时，查询应跳过损坏库并返回有效事件。
+        File.WriteAllBytes(Path.Combine(_tempDir, "2026-12-24.bb.db"), [0xFF, 0x00, 0xAA, 0x55, 0x13]);
+        File.WriteAllText(Path.Combine(_tempDir, "notes.bb.db"), "not a sqlite database");
+
+        var rows = await store.QueryAsync(new BlackBoxQueryFilter(Limit: 10));
+        var item = Assert.Single(rows);
+        Assert.Equal("正常事件", item.Summary);
+    }
+
+    [Fact]
+    public void Ring_CaptureWindow_IntMaxValueBounds_DoNotOverflow()
+    {
+        var runId = Guid.CreateVersion7();
+        var ring = new BlackBoxRing(capacity: 5);
+        for (long seq = 1; seq <= 5; seq++)
+        {
+            ring.Add(new BlackBoxEvent(seq, runId, DateTimeOffset.UtcNow, seq * 10, false, null,
+                BlackBoxCategory.Operation, BlackBoxSeverity.Info, "Act", $"事件{seq}"));
+        }
+
+        var window = ring.CaptureWindow(3, before: int.MaxValue, after: int.MaxValue);
+        Assert.Equal([1L, 2, 3, 4, 5], window.Select(e => e.Sequence));
+    }
+
+    [Fact]
+    public async Task Store_NewerSchemaUserVersion_ThrowsInvalidDataExceptionOnWrite()
+    {
+        Directory.CreateDirectory(_tempDir);
+        var dbPath = Path.Combine(_tempDir, "2026-12-25.bb.db");
+        using (var conn = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = dbPath, Pooling = false }.ConnectionString))
+        {
+            conn.Open();
+            conn.Execute("PRAGMA user_version = 99;");
+        }
+
+        await using var store = new SqliteBlackBoxStore(_tempDir);
+        var ev = new BlackBoxEvent(1, Guid.CreateVersion7(), new DateTimeOffset(2026, 12, 25, 10, 0, 0, TimeSpan.Zero),
+            10, false, null, BlackBoxCategory.System, BlackBoxSeverity.Info, "Act", "新版本拦截");
+        await Assert.ThrowsAsync<InvalidDataException>(() => store.AppendBatchAsync([ev]).AsTask());
+    }
+
     private sealed class ControlledSink : IBlackBoxSink
     {
         public readonly TaskCompletionSource Entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public readonly ConcurrentQueue<BlackBoxEvent> Events = new();
         public Func<Task>? OnBatch;
+        public Func<Task>? OnDispose;
+        public int DisposedCount;
 
         public async ValueTask AppendBatchAsync(IReadOnlyList<BlackBoxEvent> events, CancellationToken cancellationToken = default)
         {
@@ -185,7 +275,11 @@ public sealed class BlackBoxTests : IDisposable
             foreach (var ev in events) Events.Enqueue(ev);
         }
 
-        public ValueTask DisposeAsync() => default;
+        public async ValueTask DisposeAsync()
+        {
+            Interlocked.Increment(ref DisposedCount);
+            if (OnDispose is not null) await OnDispose().ConfigureAwait(false);
+        }
     }
 
     private sealed class StepTimeProvider(DateTimeOffset start) : TimeProvider

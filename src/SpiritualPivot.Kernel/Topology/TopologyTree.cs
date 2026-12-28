@@ -118,6 +118,15 @@ public sealed class TopologyTree
     public bool TryGetNode(Guid nodeId, [NotNullWhen(true)] out TopologyNode? node) =>
         _nodes.TryGetValue(nodeId, out node);
 
+    /// <summary>返回节点所属的柜体，根节点不适用。</summary>
+    public TopologyNode GetCabinet(Guid nodeId)
+    {
+        var node = GetNode(nodeId);
+        if (node.Type == NodeType.Project) throw new InvalidOperationException("Project 根节点不属于任何柜体。");
+        while (node.ParentId is Guid parentId && parentId != Root.Id) node = _nodes[parentId];
+        return node;
+    }
+
     public IReadOnlyList<TopologyNode> GetChildren(Guid parentId)
     {
         if (!_childrenByParent.TryGetValue(parentId, out var childIds))
@@ -263,20 +272,31 @@ public sealed class TopologyTree
         if (type == NodeType.Project)
             throw new InvalidOperationException("禁止创建第二个 Project 根节点，且 Project 不能作为子节点。");
 
-        var allowed = Profile.GetAllowedChildType(parent.Type)
-            ?? throw new InvalidOperationException($"节点类型 {parent.Type} 为最低层级，不允许添加子节点。");
-        if (allowed != type)
-            throw new InvalidOperationException(
-                $"节点类型 {parent.Type} 仅允许添加 {allowed} 类型的直接子节点，不允许添加 {type}。");
+        if (!Profile.CanHaveChildType(parent.Type, type))
+        {
+            var allowed = Profile.GetAllowedChildTypes(parent.Type);
+            throw new InvalidOperationException(allowed.Count == 0
+                ? $"节点类型 {parent.Type} 为最低层级，不允许添加子节点。"
+                : $"节点类型 {parent.Type} 仅允许添加 {string.Join(" 或 ", allowed)} 类型的直接子节点，不允许添加 {type}。");
+        }
 
         var normalizedName = NormalizeName(name, nameof(name));
         ValidateBarcodeCount(type, barcodeCount, nameof(barcodeCount));
         var siblings = _childrenByParent[parentId];
+        if (siblings.Count > 0) EnsureSameKind(parent, _nodes[siblings[0]].Type, type);
         if (siblings.Count >= MaxChildrenPerNode)
             throw new InvalidOperationException($"父节点 {parentId:D} 下的直接子节点数量已达到上限 {MaxChildrenPerNode}。");
 
         EnsureSiblingNameAvailable(parentId, normalizedName, exceptNodeId: null);
         return (normalizedName, siblings);
+    }
+
+    // 混放后无法按数量增减，也分不清治具层数。
+    internal static void EnsureSameKind(TopologyNode parent, NodeType existing, NodeType added)
+    {
+        if (existing != added)
+            throw new InvalidOperationException(
+                $"“{parent.Name}”下面只能放同一种节点，已有{NodeTypes.LabelOf(existing)}，不能再放{NodeTypes.LabelOf(added)}。");
     }
 
     private void EnsureSiblingNameAvailable(Guid parentId, string normalizedName, Guid? exceptNodeId)

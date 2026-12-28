@@ -600,6 +600,28 @@ public sealed class TopologyProjectPersistenceTests : IDisposable
         Assert.Throws<InvalidOperationException>(() => project.Save(snapshot));
     }
 
+    [Fact]
+    public void ProjectFileTransaction_WhenCommitStateThrows_StillReleasesJsonCommitGuard()
+    {
+        var project = TopologyProject.Create(_tempRoot, "提交后回调异常清理");
+        var state = new ProjectState(project.SnapshotTree(), project.GetBarcodeDefaults(),
+            project.GetControlGroups(), project.GetTemperatureZones(), project.GetChannels(),
+            project.GetBuses(), project.GetDevices(), project.GetPoints(), project.GetChannelBindings(), 1);
+
+        Assert.Throws<InvalidOperationException>(() => ProjectFileTransaction.ExecuteWrite<int>(
+            project.DatabaseFilePath,
+            project.PositionsFilePath,
+            () => state,
+            _ => throw new InvalidOperationException("模拟内存提交失败"),
+            updateJson: false,
+            preCheck: null,
+            prepareChange: (tree, _) => (tree.Clone(), 0, (_, _) => { })));
+
+        // JsonCommitGuard 必须已在 finally 中释放，立即可独占写 positions 文件。
+        using var check = new FileStream(project.PositionsFilePath, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        Assert.True(check.CanWrite);
+    }
+
     private static SqliteConnection OpenRawConnection(string databaseFilePath)
     {
         var builder = new SqliteConnectionStringBuilder

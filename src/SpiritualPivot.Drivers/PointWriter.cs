@@ -6,9 +6,6 @@ namespace SpiritualPivot.Drivers;
 /// <summary>按点位表写入 PLC 并读回核对，不自动重发。</summary>
 internal static class PointWriter
 {
-    private static readonly TimeSpan Quiet = TimeSpan.FromMilliseconds(100);
-    private static readonly TimeSpan RecoveryLimit = TimeSpan.FromSeconds(2);
-
     // 排队太久的命令不再执行，避免设备过一会儿突然动作。
     private static readonly TimeSpan TurnLimit = TimeSpan.FromSeconds(5);
 
@@ -36,27 +33,40 @@ internal static class PointWriter
         PointArea area, PlcPoint point, PointPreset command)
     {
         var channel = new PointProbe.Recorder(pipe);
-        PointWriteResult Result(bool confirmed, string message) => new(confirmed, message, [.. channel.Sent], [.. channel.Received]);
+        var reply = PointReply.NotSent;
+        PointWriteResult Result(bool confirmed, string message) => new(confirmed, reply, message, [.. channel.Sent], [.. channel.Received]);
 
         // 先丢弃迟到的应答，避免当成这次的。
         try { await SilenceAsync(pipe).ConfigureAwait(false); }
         catch (IOException ex) { return Result(false, $"没有下发：{ex.Message}"); }
 
-        var answered = false;
+        reply = PointReply.Missing;
         try
         {
             var plc = await drivers.OpenPlcAsync(channel, device, CancellationToken.None).ConfigureAwait(false);
             await (area.IsBit
                 ? plc.WriteBitsAsync(area.Name, point.Number, [command.Value != 0], CancellationToken.None)
                 : plc.WriteWordsAsync(area.Name, point.Number, [unchecked((ushort)command.Value)], CancellationToken.None)).ConfigureAwait(false);
-            answered = true;
+            reply = PointReply.Accepted;
         }
-        catch (DeviceLibrary.DeviceRejectedException ex) { return Result(false, $"没有执行。{ex.Message}"); }
+        catch (DeviceLibrary.DeviceRejectedException ex)
+        {
+            reply = PointReply.Rejected;
+            return Result(false, $"没有执行。{ex.Message}");
+        }
         catch (Exception ex) when (ex is TimeoutException or IOException or InvalidDataException or ObjectDisposedException or OperationCanceledException)
         {
+            if (channel.Sent.Count == 0)
+            {
+                if (ex is ObjectDisposedException || pipe.Closed.IsCancellationRequested)
+                    throw new ObjectDisposedException(nameof(pipe), ex);
+                reply = PointReply.NotSent;
+                return Result(false, $"没有下发：{ex.Message}");
+            }
             // 可能已经执行，下面读回来判断。
         }
 
+        var answered = reply == PointReply.Accepted;
         var (actual, error) = await ReadBackAsync(drivers, pipe, device, area, point, answered).ConfigureAwait(false);
         if (error is null && actual == command.Name) return Result(true, "读回一致");
         return Result(false, (answered, error) switch
@@ -77,9 +87,9 @@ internal static class PointWriter
             var result = await PointProbe.ReadAsync(drivers, pipe, device, area, point.Number, 1, CancellationToken.None).ConfigureAwait(false);
             return result.Error is null ? (PointReading.TextOf(point, [.. result.Values]), null) : (null, result.Error);
         }
-        catch (Exception ex) when (ex is IOException or ObjectDisposedException) { return (null, "总线已断开。"); }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException or OperationCanceledException) { return (null, "总线已断开。"); }
     }
 
     private static Task SilenceAsync(IBytePipe pipe) =>
-        BusSilence.WaitAsync(pipe, Quiet, RecoveryLimit, TimeProvider.System, CancellationToken.None);
+        BusSilence.WaitAsync(pipe, CancellationToken.None);
 }

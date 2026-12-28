@@ -36,7 +36,7 @@ public sealed class PointTableTests : IDisposable
         Assert.Empty(PointTableFile.Read(FilePath));
         using var book = new XLWorkbook(FilePath);
         Assert.Equal(["点表", "填写示例"], book.Worksheets.Select(sheet => sheet.Name));
-        Assert.Equal(["\"位,16位整数,16位无符号整数,32位整数,浮点\"", "\"只读,读写\"", "\"无,启停,温区设定\"", "0"],
+        Assert.Equal(["\"位,16位整数,16位无符号整数,32位整数,浮点\"", "\"只读,读写\"", "\"无,启停,功能设定,温度参数,温度补偿,复位信号\"", "0"],
             book.Worksheet("点表").DataValidations.Select(rule => rule.Value));
 
         // 示例必须能通过自己的校验。
@@ -139,11 +139,55 @@ public sealed class PointTableTests : IDisposable
     }
 
     [Fact]
+    public void Switch_RemembersItsStates_WhateverTheNames()
+    {
+        Assert.Equal("0=OFF;1=ON", Write(("0", ""), ("1", "ON"), PointType.Bit));
+        Assert.Equal("5=OFF;-1=ON", Write((" 5 ", null), ("-1", " "), PointType.Int16));
+        Assert.Equal("OFF:0=OFF;ON:1=心跳复位", Write(("0", "OFF"), ("1", " 心跳复位 "), PointType.Int16));
+        Refuse(("", ""), ("1", ""), PointType.Int16, "OFF 的触发值应为 -32768 至 32767 的整数");
+        Refuse(("0", ""), ("2", ""), PointType.Bit, "ON 的触发值应为 0 至 1 的整数");
+        Refuse(("0", ""), ("1.5", ""), PointType.UInt16, "ON 的触发值应为 0 至 65535 的整数");
+        Refuse(("1", ""), ("01", ""), PointType.Int16, "不能相同");
+        Refuse(("0", "停"), ("1", "停"), PointType.Int16, "名称“停”重复");
+        Refuse(("0", "a;b"), ("1", ""), PointType.Int16, "OFF 的名称不能包含等号和分号");
+        Refuse(("0", "on"), ("1", "运行"), PointType.Int16, "不能对调");
+
+        static string Write((string?, string?) off, (string?, string?) on, PointType type) => PointPresets.FromSwitch(off, on, type);
+
+        static void Refuse((string?, string?) off, (string?, string?) on, PointType type, string reason) =>
+            Assert.Contains(reason, Assert.Throws<ArgumentException>(() => PointPresets.FromSwitch(off, on, type)).Message);
+    }
+
+    [Theory]
+    [InlineData("3=On;7=off", 7, 3, "3=On;7=off")]
+    [InlineData("ON:1=运行;OFF:0=停止", 0, 1, "OFF:0=停止;ON:1=运行")]
+    [InlineData(" on ： 2 = 运行 \n off:1=停止", 1, 2, "OFF:1=停止;ON:2=运行")]
+    [InlineData("OFF:0=OFF;ON:1=ON", 0, 1, "0=OFF;1=ON")]
+    [InlineData("0=停止;1=ON", null, null, "0=停止;1=ON")]
+    [InlineData("1=运行;0=停止", null, null, "1=运行;0=停止")]
+    [InlineData("0=OFF;1=ON;2=AUTO", null, null, "0=OFF;1=ON;2=AUTO")]
+    [InlineData("", null, null, "")]
+    public void Switch_IsRecognisedByStateOrDefaultNames(string text, int? off, int? on, string written)
+    {
+        Assert.Null(PointPresets.TryParse(text, PointType.Int16, out var table));
+        Assert.Equal((off, on), (table.Switch?.Off.Value, table.Switch?.On.Value));
+        Assert.Equal(written, table.Text);
+    }
+
+    [Theory]
+    [InlineData("OFF:0=停止", "只能有 OFF 和 ON 两项")]
+    [InlineData("OFF:0=停止;1=运行", "只能有 OFF 和 ON 两项")]
+    [InlineData("OFF:0=停止;OFF:1=运行", "只能有 OFF 和 ON 两项")]
+    [InlineData("OFF:0=停止;ON:1=运行;2=检修", "只能有 OFF 和 ON 两项")]
+    [InlineData("AUTO:0=停止;ON:1=运行", "格式不对")]
+    [InlineData("OFF:0=ON;ON:1=OFF", "不能对调")]
+    public void Switch_WithWrongStates_IsRefused(string text, string reason) =>
+        Assert.Contains(reason, PointPresets.TryParse(text, PointType.Int16, out _));
+
+    [Fact]
     public void PresetRows_BecomeOneText_AndIncompleteRowsAreNamed()
     {
         Assert.Equal("0=关闭;-3=反转", PointPresets.FromRows([(" 0 ", "关闭 "), (null, " "), ("-3", "反转")]));
-        Assert.Equal([("0", "关闭"), ("-3", "反转")], PointPresets.ToRows("0=关闭;-3=反转"));
-        Assert.Empty(PointPresets.ToRows(""));
         Reject("第 2 行缺少参数名称", ("0", "关闭"), ("1", ""));
         Reject("第 1 行缺少预设参数", ("", "关闭"));
         Reject("第 1 行不能包含等号和分号", ("0", "关=闭"));
@@ -499,6 +543,44 @@ public sealed class PointTableTests : IDisposable
         using (var db = Connect(project)) db.Execute("PRAGMA foreign_keys=OFF; " + damage);
         Assert.False(TopologyProject.TryOpen(project.DatabaseFilePath, out _, out var error));
         Assert.Contains(reason, error);
+    }
+
+    [Fact]
+    public void PointTableFile_Write_OverwritesAtomicallyWithoutLeavingTempFiles()
+    {
+        var first = Sample(Plc)[..2];
+        var second = Sample(Plc)[2..4];
+        PointTableFile.Write(FilePath, first, Areas);
+        PointTableFile.Write(FilePath, second, Areas);
+
+        Assert.Equal(second.Select(p => p.Address), Import().Points.Select(p => p.Address));
+        Assert.Empty(Directory.GetFiles(_directory, "*.tmp"));
+    }
+
+    [Fact]
+    public void Parse_InvalidBindingRow_DoesNotCauseFalseDuplicateOnFollowingRow()
+    {
+        var bad = new PointRow(2, "D100", "温度", "16位整数", "读写", "")
+        {
+            Owner = new(PointOwnerKind.TemperatureZone, Guid.CreateVersion7()),
+            Role = PointRole.TemperatureActual
+        };
+        var good = new PointRow(3, "D100", "电流", "16位整数", "只读", "");
+
+        var result = PointTable.Parse(Plc, [bad, good], Areas);
+        var error = Assert.Single(result.Errors);
+        Assert.Contains("实际温度须为只读", error);
+        Assert.DoesNotContain("重复", error);
+        var valid = Assert.Single(result.Points);
+        Assert.Equal(("D100", "电流"), (valid.Address, valid.Name));
+    }
+
+    [Fact]
+    public void PointReading_Plan_WithStaleStepOneOnSpacedArea_ComputesCountFromAreaStep()
+    {
+        var stalePoint = new PlcPoint(Plc, "VW", 100, "温度", PointType.Int16, false, "", Step: 1);
+        var block = Assert.Single(PointReading.Plan([stalePoint], [TestDevices.Vw], 125));
+        Assert.Equal((100, 1), (block.Start, block.Count));
     }
 
     private static PlcPoint[] Sample(Guid device) =>

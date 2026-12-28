@@ -1,16 +1,25 @@
 using System.Globalization;
 using SpiritualPivot.Application.Connections;
+using SpiritualPivot.Kernel.Channels;
 using SpiritualPivot.Kernel.Topology;
 
 namespace SpiritualPivot.Application.Devices;
 
 /// <summary>可以挂到总线上的模块型号。</summary>
 /// <param name="Id">写入项目文件，与驱动的型号标识一致。</param>
+/// <param name="Category">类型的显示名称，由驱动决定，不写入项目。</param>
 /// <param name="MaxStation">最大从站号；为 null 表示独占总线。</param>
 /// <param name="IsMissing">没有加载到对应的驱动。</param>
-/// <param name="CanConfirm">能读识别码核实型号。</param>
-public sealed record DeviceModel(string Id, string Name, int? MaxStation, bool IsMissing = false, bool CanConfirm = false)
+/// <param name="CanConfirm">驱动能从设备核实型号。</param>
+/// <param name="LineCount">有几路，PLC 和缺少驱动时为 0。</param>
+public sealed record DeviceModel(string Id, string Name, string Category, int? MaxStation, bool IsMissing = false, bool CanConfirm = false,
+    int LineCount = 0)
 {
+    /// <summary>各路能做的模式，由驱动决定。</summary>
+    public IReadOnlyList<FunctionMode> Modes { get; init; } = [];
+
+    public bool Supports(ChannelFunction function) => Modes.Any(mode => ChannelFunctions.FunctionOf(mode) == function);
+
     /// <summary>校验从站号并转成写入项目的地址。</summary>
     public string AddressOf(int station) => MaxStation is not int max ? ""
         : station >= 1 && station <= max ? station.ToString(CultureInfo.InvariantCulture)

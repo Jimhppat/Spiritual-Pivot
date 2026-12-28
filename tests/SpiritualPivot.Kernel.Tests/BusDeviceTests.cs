@@ -11,7 +11,7 @@ namespace SpiritualPivot.Kernel.Tests;
 public sealed class BusDeviceTests : IDisposable
 {
     private static readonly DeviceModel Easy302 = TestDevices.Easy302;
-    private static readonly DeviceModel Exclusive = new("test-exclusive", "独占模块", null);
+    private static readonly DeviceModel Exclusive = new("test-exclusive", "独占模块", "PLC", null);
     private readonly string _directory = Directory.CreateTempSubdirectory("SpiritualPivot.Devices.").FullName;
     public void Dispose() => Directory.Delete(_directory, recursive: true);
 

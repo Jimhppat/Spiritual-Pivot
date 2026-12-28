@@ -1,6 +1,6 @@
 using Avalonia.Controls;
 using Avalonia.Interactivity;
-using SpiritualPivot.Desktop.Controls;
+using SpiritualPivot.Application.Devices;
 using SpiritualPivot.Desktop.ViewModels;
 
 namespace SpiritualPivot.Desktop.Views;
@@ -9,24 +9,36 @@ namespace SpiritualPivot.Desktop.Views;
 public partial class ParameterPage : ContentPage
 {
     public event EventHandler? NavigateToTopologyRequested;
+    public event EventHandler? NavigateToPointsRequested;
 
-    public ParameterPage() => InitializeComponent();
-
-    internal ParameterPage(TopologyPageViewModel topology, ZoneParameterViewModel zones) : this()
+    public ParameterPage()
     {
-        DataContext = topology;
-        ZoneSection.DataContext = zones;
-
-        (string Label, Control View)[] sections = [("温区参数", ZoneSection)];
-        SectionSlider.Items = [.. sections.Select(section => section.Label)];
-        SectionSlider.PropertyChanged += (_, e) =>
-        {
-            if (e.Property != CabinetCapsuleSlider.SelectedIndexProperty) return;
-            for (var i = 0; i < sections.Length; i++) sections[i].View.IsVisible = i == SectionSlider.SelectedIndex;
-        };
-        SectionSlider.SelectedIndex = 0;
+        InitializeComponent();
+        AttachedToVisualTree += (_, _) => ViewModel?.SetVisible(true);
+        DetachedFromVisualTree += (_, _) => ViewModel?.SetVisible(false);
     }
+
+    private ParameterPageViewModel? ViewModel => DataContext as ParameterPageViewModel;
 
     private void OnNavigateTopologyClick(object? sender, RoutedEventArgs e) =>
         NavigateToTopologyRequested?.Invoke(this, EventArgs.Empty);
+
+    private void OnNavigatePointsClick(object? sender, RoutedEventArgs e) =>
+        NavigateToPointsRequested?.Invoke(this, EventArgs.Empty);
+
+    private void OnValueClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button { DataContext: PointItem { CanSend: true } item } button && ViewModel?.Current is { } section)
+            PointSendFlyout.Show(button, item.Point, command => Send(section, item, command));
+    }
+
+    private async void Send(ParameterSectionViewModel section, PointItem item, PointPreset command)
+    {
+        if (TopLevel.GetTopLevel(this) is not MainWindow owner) return;
+        try
+        {
+            if (await section.SendAsync(item, command) is { } reason) owner.ProjectError.ShowLogged("下发没有成功", reason);
+        }
+        catch (Exception ex) { owner.ProjectError.Show("下发失败", ex); }
+    }
 }

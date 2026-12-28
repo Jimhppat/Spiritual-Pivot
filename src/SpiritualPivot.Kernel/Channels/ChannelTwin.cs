@@ -5,7 +5,7 @@ namespace SpiritualPivot.Kernel.Channels;
 /// <summary>挂载在物理节点上的独立逻辑通道。</summary>
 public sealed record ChannelTwin
 {
-    public ChannelTwin(Guid id, Guid nodeId, string name)
+    public ChannelTwin(Guid id, Guid nodeId, string name, ChannelFunction function = ChannelFunction.None)
     {
         if (!TopologyTree.IsValidNodeId(id))
             throw new ArgumentException("通道标识必须是合法的 UUID v7。", nameof(id));
@@ -16,11 +16,15 @@ public sealed record ChannelTwin
         Id = id;
         NodeId = nodeId;
         Name = name.Trim();
+        Function = function;
     }
 
     public Guid Id { get; }
     public Guid NodeId { get; }
     public string Name { get; }
+
+    /// <summary>用来做什么，旧项目的通道为“未选功能”。</summary>
+    public ChannelFunction Function { get; init; }
 
     public static void Validate(TopologyTree tree, IReadOnlyList<ChannelTwin> channels)
     {

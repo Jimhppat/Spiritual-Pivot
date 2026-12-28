@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json;
 using SpiritualPivot.Application.Auth;
 
@@ -37,23 +38,14 @@ public sealed class JsonLoginCache : ILoginCache
 
     public void Save(LoginCacheEntry entry)
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(_filePath)!);
-        var tempFile = $"{_filePath}.{Guid.NewGuid():N}.tmp";
-        try
-        {
-            var dto = new CacheDto(
-                string.IsNullOrWhiteSpace(entry.LastUsername) ? null : entry.LastUsername.Trim(),
-                entry.RememberPassword,
-                entry.RememberPassword && !string.IsNullOrWhiteSpace(entry.RememberToken)
-                    ? entry.RememberToken.Trim()
-                    : null);
-            File.WriteAllText(tempFile, JsonSerializer.Serialize(dto, SerializerOptions));
-            File.Move(tempFile, _filePath, overwrite: true);
-        }
-        finally
-        {
-            File.Delete(tempFile);
-        }
+        var dto = new CacheDto(
+            string.IsNullOrWhiteSpace(entry.LastUsername) ? null : entry.LastUsername.Trim(),
+            entry.RememberPassword,
+            entry.RememberPassword && !string.IsNullOrWhiteSpace(entry.RememberToken)
+                ? entry.RememberToken.Trim()
+                : null);
+        SafeFile.Write(_filePath, Encoding.UTF8.GetBytes(JsonSerializer.Serialize(dto, SerializerOptions)),
+            overwrite: true, label: "登录缓存");
     }
 
     private sealed record CacheDto(string? LastUsername, bool RememberPassword, string? RememberToken);

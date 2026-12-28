@@ -1,0 +1,49 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:SpiritualPivot.Desktop.ViewModels"
+             x:Class="SpiritualPivot.Desktop.Views.ResetMenu"
+             x:DataType="vm:ResetViewModel" x:CompileBindings="True" FontFamily="Microsoft YaHei UI">
+  <UserControl.Styles>
+    <Style Selector="Button.row">
+      <Setter Property="Height" Value="42" />
+      <Setter Property="Padding" Value="14,0" />
+      <Setter Property="CornerRadius" Value="0" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+      <Setter Property="FontWeight" Value="Bold" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Style Selector="^ /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Foreground" Value="{StaticResource InkBrush}" />
+      </Style>
+      <Style Selector="^:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{StaticResource AcidBrush}" />
+      </Style>
+      <Style Selector="^:disabled /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Foreground" Value="{StaticResource SecondaryTextBrush}" />
+      </Style>
+    </Style>
+    <Style Selector="TextBlock.failed">
+      <Setter Property="Foreground" Value="{StaticResource LinkBadBrush}" />
+    </Style>
+  </UserControl.Styles>
+  <ScrollViewer MaxHeight="420" HorizontalScrollBarVisibility="Disabled">
+    <ItemsControl x:Name="ResetItems" ItemsSource="{Binding Items}" MinWidth="280" MaxWidth="420" AutomationProperties.Name="复位信号点位">
+      <ItemsControl.ItemTemplate>
+        <DataTemplate x:DataType="vm:ResetItemViewModel">
+          <Button Classes="row" IsEnabled="{Binding CanRun}" Click="OnItemClick" AutomationProperties.Name="{Binding Name}"
+                  ToolTip.Tip="{Binding Error}" ToolTip.ShowOnDisabled="True">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="20">
+              <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+              <TextBlock Grid.Column="1" Text="{Binding Status}"
+                         Classes.failed="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}" />
+            </Grid>
+          </Button>
+        </DataTemplate>
+      </ItemsControl.ItemTemplate>
+    </ItemsControl>
+  </ScrollViewer>
+</UserControl>

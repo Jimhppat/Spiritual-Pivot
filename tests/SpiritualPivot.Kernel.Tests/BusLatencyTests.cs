@@ -287,10 +287,10 @@ public sealed class BusLatencyTests : IAsyncDisposable
         }
     }
 
-    private sealed class PingDriver : DeviceLibrary.PlcDriver
+    private sealed class PingDriver() : DeviceLibrary.PlcDriver(TestDevices.Info("ping", "modbus-rtu"))
     {
-        public override DeviceLibrary.DriverInfo Info { get; } =
-            new() { Id = "ping", Name = "ping", Vendor = "测试", Version = "1.0.0", Protocol = "modbus-rtu", MaxAddress = 247 };
+        public override string Protocol => "modbus-rtu";
+        public override int? MaxAddress => 247;
         public override DeviceLibrary.PlcProfile Profile { get; } =
             new() { Areas = [new DeviceLibrary.PlcArea("D", DeviceLibrary.PointKind.Word, 1)] };
 

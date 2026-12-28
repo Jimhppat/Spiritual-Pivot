@@ -80,6 +80,21 @@ public partial class TopologyPage : ContentPage
         await dialog.ShowDialog(Owner);
     }
 
+    private async void OnFixtureLayoutClick(object? sender, RoutedEventArgs e)
+    {
+        if (ViewModel is not { IsBusy: false, HasPendingCount: false, HasFixtureHolders: true, Editor: { } editor, SelectedNode: { } node })
+            return;
+        try
+        {
+            if (await FixtureLayoutDialog.ShowAsync(Owner, new FixtureLayoutViewModel(editor, node)) is { } plan)
+                ViewModel.RebuildFixtures(plan);
+        }
+        catch (Exception ex)
+        {
+            await ProjectDialog.ShowErrorAsync(Owner, "设置治具失败", ex);
+        }
+    }
+
     internal async Task<bool> TrySaveAsync(Window owner)
     {
         try

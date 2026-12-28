@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Globalization;
 using System.Text;
 using System.Text.Encodings.Web;
@@ -10,6 +11,8 @@ namespace SpiritualPivot.Application.BlackBox;
 /// <summary>黑匣子事件的 JSON 与 CSV 文本格式化器。</summary>
 public static class BlackBoxFormatter
 {
+    private static readonly SearchValues<char> CsvSpecial = SearchValues.Create(",\"\r\n");
+
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         WriteIndented = true,
@@ -64,7 +67,7 @@ public static class BlackBoxFormatter
     private static void AppendCsvCell(StringBuilder sb, string value, bool first = false)
     {
         if (!first) sb.Append(',');
-        var needsQuotes = value.IndexOfAny([',', '"', '\r', '\n']) >= 0;
+        var needsQuotes = value.AsSpan().IndexOfAny(CsvSpecial) >= 0;
         if (!needsQuotes)
         {
             sb.Append(value);

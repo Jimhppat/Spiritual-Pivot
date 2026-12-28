@@ -4,6 +4,7 @@ using Avalonia.Markup.Xaml;
 using SpiritualPivot.Application.Auth;
 using SpiritualPivot.Application.BlackBox;
 using SpiritualPivot.Desktop.Logging;
+using SpiritualPivot.Desktop.ViewModels;
 using SpiritualPivot.Desktop.Views;
 using SpiritualPivot.Kernel.BlackBox;
 using SpiritualPivot.Persistence.Auth;
@@ -47,7 +48,7 @@ public partial class App : Avalonia.Application
             return;
         }
 
-        var login = new LoginWindow(auth);
+        var login = new LoginWindow(new LoginViewModel(auth));
         login.Closed += (_, _) =>
         {
             if (auth.CurrentUser is null)

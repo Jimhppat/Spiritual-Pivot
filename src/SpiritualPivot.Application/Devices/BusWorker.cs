@@ -54,6 +54,9 @@ public sealed class BusWorker
         _stations.RemoveAll(station => station.Channels.Count == 0);
     }
 
+    /// <summary>返回本总线已绑定的通道标识集合。</summary>
+    internal IReadOnlyCollection<Guid> BoundChannels => _routes.Keys;
+
     /// <summary>每通道仅保留最新目标，覆盖未送达旧目标。</summary>
     public void Submit(ChannelTarget target)
     {
@@ -77,12 +80,7 @@ public sealed class BusWorker
             while (true)
             {
                 foreach (var station in _stations)
-                {
-                    DateTimeOffset at;
-                    while (TakeNext(out at) is { } target) await ApplyAsync(target, at, stop.Token);
-                    await CallAsync(station, at, station.Channels.Values,
-                        async device => Publish(station, at, await device.ReadAsync(stop.Token)), stop.Token);
-                }
+                    await PollStationAsync(station, stop.Token);
 
                 await _wake.WaitAsync(_interval, stop.Token);
             }
@@ -100,12 +98,30 @@ public sealed class BusWorker
         }
     }
 
+    private async Task PollStationAsync(Station station, CancellationToken token)
+    {
+        var applied = 0;
+        while (applied++ < _routes.Count && TakeNext(out var targetAt) is { } target)
+            await ApplyAsync(target, targetAt, token);
+        await CallAsync(station, station.Channels.Values, async device =>
+        {
+            // 回读时间戳须取自本次读取开始前，防旧读数误证新目标。
+            var readAt = SteadyClock.UtcNow;
+            Publish(station, readAt, await device.ReadAsync(token));
+        }, token);
+    }
+
     private ChannelTarget? TakeNext(out DateTimeOffset at)
     {
         lock (_gate)
         {
             at = SteadyClock.UtcNow;
-            var next = _pending.Values.MinBy(target => target.OutputOn);
+            ChannelTarget? next = null;
+            foreach (var target in _pending.Values)
+            {
+                if (!target.OutputOn) { next = target; break; }
+                next ??= target;
+            }
             if (next is not null) _pending.Remove(next.ChannelId);
             return next;
         }
@@ -114,7 +130,7 @@ public sealed class BusWorker
     private Task ApplyAsync(ChannelTarget target, DateTimeOffset at, CancellationToken token)
     {
         var (station, line) = _routes[target.ChannelId];
-        return CallAsync(station, at, [target.ChannelId], async device =>
+        return CallAsync(station, [target.ChannelId], async device =>
         {
             try { await device.ApplyAsync(new LineTarget(line, target.OutputOn, target.Setpoints), token); }
             catch (DeviceRejectedException ex) { _publish(new ChannelRejected(target.ChannelId, at, ex.Message)); }
@@ -123,14 +139,24 @@ public sealed class BusWorker
 
     private void Publish(Station station, DateTimeOffset at, IReadOnlyList<LineSample> samples)
     {
-        var byLine = samples.ToDictionary(sample => sample.Line);
+        var byLine = new Dictionary<int, LineSample?>(samples.Count);
+        foreach (var sample in samples)
+            byLine[sample.Line] = byLine.ContainsKey(sample.Line) ? null : sample;
+
         foreach (var (line, channel) in station.Channels)
-            _publish(!byLine.TryGetValue(line, out var sample) ? new ChannelLost(channel, at, "设备未返回该路数据。")
-                : !sample.Values.Values.All(double.IsFinite) ? new ChannelLost(channel, at, "设备返回了无效数值。")
-                : new ChannelSample(channel, at, sample.OutputOn, sample.Values));
+        {
+            if (!byLine.TryGetValue(line, out var sample))
+                _publish(new ChannelLost(channel, at, "设备未返回该路数据。"));
+            else if (sample is null)
+                _publish(new ChannelLost(channel, at, "设备返回了重复路号数据。"));
+            else if (!sample.Values.Values.All(double.IsFinite))
+                _publish(new ChannelLost(channel, at, "设备返回了无效数值。"));
+            else
+                _publish(new ChannelSample(channel, at, sample.OutputOn, sample.Values));
+        }
     }
 
-    private async Task CallAsync(Station station, DateTimeOffset at, IEnumerable<Guid> channels,
+    private async Task CallAsync(Station station, IEnumerable<Guid> channels,
         Func<IDevice, Task> action, CancellationToken token)
     {
         try
@@ -140,7 +166,8 @@ public sealed class BusWorker
         }
         catch (Exception ex) when (!token.IsCancellationRequested)
         {
-            foreach (var channel in channels) _publish(new ChannelLost(channel, at, ex.Message));
+            var failedAt = SteadyClock.UtcNow;
+            foreach (var channel in channels) _publish(new ChannelLost(channel, failedAt, ex.Message));
             station.Device = null;
             await BusSilence.WaitAsync(_pipe, _quiet, _recoveryLimit, _time, token);
             if (!station.Failing) Trace.TraceWarning($"[SpiritualPivot] 设备“{station.Definition.Name}”收发失败：{ex}");

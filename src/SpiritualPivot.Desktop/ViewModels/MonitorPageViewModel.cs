@@ -1,18 +1,31 @@
 using System.ComponentModel;
+using SpiritualPivot.Application.Devices;
 using SpiritualPivot.Application.Monitoring;
 using SpiritualPivot.Application.Topology;
+using SpiritualPivot.Desktop.Logging;
 using SpiritualPivot.Kernel.Topology;
 
 namespace SpiritualPivot.Desktop.ViewModels;
 
-public sealed class MonitorPageViewModel : INotifyPropertyChanged
+public sealed class MonitorPageViewModel : INotifyPropertyChanged, IDisposable
 {
+    private static readonly IReadOnlyDictionary<Guid, MonitorProductInfo> NoProducts = new Dictionary<Guid, MonitorProductInfo>();
+
     private MonitorProjectSnapshot? _snapshot;
+    private IReadOnlyDictionary<Guid, MonitorProductInfo> _products = NoProducts;
+    private MonitorScanResult? _scans;
+    private CancellationTokenSource? _scanRefresh;
+    private int _scanGeneration;
+    private Func<Guid, MonitorProductStatus?>? _readStatus;
+    private Func<ChannelRuntime?>? _getRuntime;
+    private Func<MonitorScanSource>? _captureScans;
+
+    /// <summary>产品信息或条码已更新。</summary>
+    internal event Action? ProductDataChanged;
 
     public bool HasProject => _snapshot is not null;
     public bool HasCabinets => Cabinets.Count > 0;
     public bool ShowEmptyCabinetState => HasProject && !HasCabinets;
-    public string ProjectName => _snapshot?.ProjectName ?? "未打开项目";
 
     public IReadOnlyList<MonitorCabinetSnapshot> Cabinets =>
         _snapshot?.Cabinets ?? Array.Empty<MonitorCabinetSnapshot>();
@@ -52,21 +65,97 @@ public sealed class MonitorPageViewModel : INotifyPropertyChanged
 
     public void Attach(ITopologyProject? project)
     {
-        if (project is null)
-        {
-            LoadTree(null);
-            return;
-        }
-
-        LoadTree(project.SnapshotTree());
+        CancelScanRefresh();
+        _scans = null;
+        var tree = project?.SnapshotTree();
+        var snapshot = tree is null ? null : MonitorProjection.Build(tree);
+        _products = snapshot is null ? NoProducts : MonitorProductInfo.BuildAll(project!, tree!, snapshot);
+        Load(snapshot);
+        ProductDataChanged?.Invoke();
     }
 
-    public void LoadTree(TopologyTree? tree)
+    /// <summary>接入产品状态、运行层与条码的读取方法。</summary>
+    internal void ConfigureSources(
+        Func<Guid, MonitorProductStatus?> readStatus,
+        Func<ChannelRuntime?> getRuntime,
+        Func<MonitorScanSource> captureScans) =>
+        (_readStatus, _getRuntime, _captureScans) = (readStatus, getRuntime, captureScans);
+
+    /// <summary>产品格显示的文字和颜色，和控制台一致。</summary>
+    internal (string Text, ProductTone Tone) StateOf(Guid productId)
+    {
+        var status = _readStatus?.Invoke(productId);
+        return (MonitorProductStatus.TextOf(status), ProductTones.Of(status?.State));
+    }
+
+    internal MonitorProductInfo? GetProductInfo(Guid productId) => _products.GetValueOrDefault(productId);
+
+    /// <summary>按当前状态、条码与通道阶段生成详情。</summary>
+    internal MonitorProductDetail? DescribeProduct(Guid productId) =>
+        GetProductInfo(productId) is { } info
+            ? MonitorProductDetail.Create(info, _readStatus?.Invoke(productId), _scans, _getRuntime?.Invoke()) : null;
+
+    /// <summary>选中当前柜体的产品，已选中时保持选中。</summary>
+    internal bool TryActivateProduct(Guid productId)
+    {
+        if (!ContainsProduct(SelectedCabinet, productId)) return false;
+        SelectedProductId = productId;
+        return true;
+    }
+
+    /// <summary>后台读取条码，过期结果直接丢弃。</summary>
+    internal async Task RefreshScansAsync()
+    {
+        CancelScanRefresh();
+        if (_captureScans is not { } capture || !HasProject) return;
+
+        var generation = _scanGeneration;
+        var refresh = new CancellationTokenSource();
+        var token = refresh.Token;
+        Interlocked.Exchange(ref _scanRefresh, refresh)?.Cancel();
+        MonitorScanResult result;
+        try
+        {
+            var source = capture();
+            var expected = _products.Values.Where(static product => product.BarcodeCount > 0)
+                .ToDictionary(static product => product.NodeId, static product => product.BarcodeCount);
+            result = await Task.Run(() => MonitorScanLookup.Find(source, expected, token), token);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
+        catch (Exception ex)
+        {
+            AppLog.For("监控").Error("读取产品条码失败（{Error}）", ex.GetType().Name);
+            result = MonitorScanResult.Unavailable;
+        }
+        finally
+        {
+            Interlocked.CompareExchange(ref _scanRefresh, null, refresh);
+            refresh.Dispose();
+        }
+
+        if (generation != _scanGeneration) return;
+        _scans = result;
+        ProductDataChanged?.Invoke();
+    }
+
+    internal void CancelScanRefresh()
+    {
+        _scanGeneration++;
+        Interlocked.Exchange(ref _scanRefresh, null)?.Cancel();
+    }
+
+    public void Dispose()
+    {
+        CancelScanRefresh();
+        ProductDataChanged = null;
+    }
+
+    private void Load(MonitorProjectSnapshot? snapshot)
     {
         var previousCabinetId = SelectedCabinet?.CabinetId;
         var previousProductId = SelectedProductId;
 
-        _snapshot = tree is null ? null : MonitorProjection.Build(tree);
+        _snapshot = snapshot;
         CabinetNames = Cabinets.Count == 0
             ? Array.Empty<string>()
             : Cabinets.Select(static c => c.Name).ToArray();
@@ -78,7 +167,6 @@ public sealed class MonitorPageViewModel : INotifyPropertyChanged
             nameof(HasProject),
             nameof(HasCabinets),
             nameof(ShowEmptyCabinetState),
-            nameof(ProjectName),
             nameof(Cabinets),
             nameof(CabinetNames),
             nameof(SelectedCabinetIndex),

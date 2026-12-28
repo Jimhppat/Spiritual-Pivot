@@ -1,0 +1,346 @@
+<ContentPage xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:SpiritualPivot.Desktop.ViewModels"
+             x:Class="SpiritualPivot.Desktop.Views.AnalyticsPage"
+             x:DataType="vm:AnalyticsPageViewModel" x:CompileBindings="True"
+             Background="{StaticResource WorkspaceBrush}">
+  <ContentPage.Resources>
+    <!-- 不良用黑白斜纹，合格用实心黑，不靠颜色区分 -->
+    <LinearGradientBrush x:Key="FailPattern" StartPoint="0,0" EndPoint="5,5" SpreadMethod="Repeat">
+      <GradientStop Offset="0" Color="#0D0D0D" />
+      <GradientStop Offset="0.4" Color="#0D0D0D" />
+      <GradientStop Offset="0.4" Color="#FFFFFF" />
+      <GradientStop Offset="1" Color="#FFFFFF" />
+    </LinearGradientBrush>
+    <DataTemplate x:Key="BreakdownRow" x:DataType="vm:AnalyticsBreakdown">
+      <Border Classes="line">
+        <Grid ColumnDefinitions="*,48,48,48,64" ColumnSpacing="8">
+          <TextBlock Text="{Binding Name}" ToolTip.Tip="{Binding Name}" />
+          <TextBlock Grid.Column="1" Text="{Binding Counts.Passed}" />
+          <TextBlock Grid.Column="2" Text="{Binding Counts.Failed}" />
+          <TextBlock Grid.Column="3" Text="{Binding Counts.Aborted}" />
+          <TextBlock Grid.Column="4" Text="{Binding Yield}" FontWeight="Bold" />
+        </Grid>
+      </Border>
+    </DataTemplate>
+  </ContentPage.Resources>
+  <ContentPage.Styles>
+    <StyleInclude Source="/Views/DropDownStyles.axaml" />
+    <Style Selector="TextBlock.field">
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="FontWeight" Value="Bold" />
+    </Style>
+    <Style Selector="ComboBox">
+      <Setter Property="Height" Value="38" />
+      <Setter Property="CornerRadius" Value="0" />
+      <Setter Property="BorderThickness" Value="2" />
+      <Setter Property="BorderBrush" Value="{StaticResource InkBrush}" />
+    </Style>
+    <Style Selector="CalendarDatePicker">
+      <Setter Property="Width" Value="136" />
+      <Setter Property="Height" Value="38" />
+      <Setter Property="CornerRadius" Value="0" />
+      <Setter Property="BorderThickness" Value="2" />
+      <Setter Property="BorderBrush" Value="{StaticResource InkBrush}" />
+      <Setter Property="SelectedDateFormat" Value="Custom" />
+      <Setter Property="CustomDateFormatString" Value="yyyy-MM-dd" />
+    </Style>
+    <Style Selector="Border.card">
+      <Setter Property="Background" Value="{StaticResource SurfaceBrush}" />
+      <Setter Property="BorderBrush" Value="{StaticResource InkBrush}" />
+      <Setter Property="BorderThickness" Value="2" />
+      <Setter Property="BoxShadow" Value="3 3 0 0 #0D0D0D" />
+    </Style>
+    <Style Selector="Border.metric">
+      <Setter Property="MinWidth" Value="132" />
+      <Setter Property="Padding" Value="14,8" />
+    </Style>
+    <Style Selector="Border.metric TextBlock.value">
+      <Setter Property="FontFamily" Value="Bahnschrift, Microsoft YaHei UI" />
+      <Setter Property="FontSize" Value="26" />
+      <Setter Property="FontWeight" Value="Bold" />
+    </Style>
+    <Style Selector="Border.columns">
+      <Setter Property="Background" Value="{StaticResource InkBrush}" />
+      <Setter Property="Padding" Value="12,7" />
+    </Style>
+    <Style Selector="Border.columns TextBlock">
+      <Setter Property="Foreground" Value="{StaticResource SurfaceBrush}" />
+      <Setter Property="FontWeight" Value="Bold" />
+      <Setter Property="FontSize" Value="13" />
+    </Style>
+    <Style Selector="Border.line">
+      <Setter Property="Padding" Value="12,6" />
+      <Setter Property="BorderBrush" Value="{StaticResource SubtleDividerBrush}" />
+      <Setter Property="BorderThickness" Value="0,0,0,1" />
+    </Style>
+    <Style Selector="Border.line TextBlock">
+      <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Border.badge">
+      <Setter Property="BorderBrush" Value="{StaticResource InkBrush}" />
+      <Setter Property="BorderThickness" Value="1.5" />
+      <Setter Property="Background" Value="{StaticResource SurfaceBrush}" />
+      <Setter Property="Padding" Value="6,2" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Border.badge.simulated">
+      <Setter Property="Background" Value="{StaticResource AcidBrush}" />
+    </Style>
+    <Style Selector="Border.badge > TextBlock">
+      <Setter Property="FontWeight" Value="Bold" />
+      <Setter Property="HorizontalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Border.badge.fail">
+      <Setter Property="Background" Value="{StaticResource InkBrush}" />
+    </Style>
+    <Style Selector="Border.badge.fail > TextBlock">
+      <Setter Property="Foreground" Value="{StaticResource SurfaceBrush}" />
+    </Style>
+  </ContentPage.Styles>
+
+  <ScrollViewer x:Name="PageScroll" HorizontalScrollBarVisibility="Disabled">
+    <StackPanel>
+      <Border Background="{StaticResource DeckBrush}" BorderBrush="{StaticResource InkBrush}"
+              BorderThickness="0,0,0,2.5" Padding="16,10">
+        <WrapPanel ItemSpacing="10" LineSpacing="8">
+          <Button x:Name="TodayButton" Classes="projectAction" Classes.accent="{Binding IsToday}" Content="今天" Click="OnTodayClick" />
+          <Button x:Name="Last7DaysButton" Classes="projectAction" Classes.accent="{Binding IsLast7Days}" Content="近 7 天" Click="OnLast7DaysClick" />
+          <Button x:Name="Last30DaysButton" Classes="projectAction" Classes.accent="{Binding IsLast30Days}" Content="近 30 天" Click="OnLast30DaysClick" />
+          <StackPanel Orientation="Horizontal" Spacing="10">
+            <TextBlock Classes="field" Text="日期" />
+            <CalendarDatePicker x:Name="FromDate" SelectedDate="{Binding FromDate, Mode=TwoWay}" AutomationProperties.Name="开始日期" />
+            <TextBlock Classes="field" Text="至" />
+            <CalendarDatePicker x:Name="ToDate" SelectedDate="{Binding ToDate, Mode=TwoWay}" AutomationProperties.Name="结束日期" />
+          </StackPanel>
+          <StackPanel Orientation="Horizontal" Spacing="10">
+            <TextBlock Classes="field" Text="项目" />
+            <ComboBox x:Name="ScopeBox" Width="116" SelectedIndex="{Binding ScopeIndex, Mode=TwoWay}" AutomationProperties.Name="项目">
+              <ComboBoxItem Content="当前项目" />
+              <ComboBoxItem Content="全部项目" />
+            </ComboBox>
+          </StackPanel>
+          <StackPanel Orientation="Horizontal" Spacing="10">
+            <TextBlock Classes="field" Text="模式" />
+            <ComboBox x:Name="ModeBox" Width="104" SelectedIndex="{Binding ModeIndex, Mode=TwoWay}" AutomationProperties.Name="模式">
+              <ComboBoxItem Content="实机" />
+              <ComboBoxItem Content="仿真" />
+              <ComboBoxItem Content="全部" />
+            </ComboBox>
+          </StackPanel>
+          <StackPanel Orientation="Horizontal" Spacing="10">
+            <TextBlock Classes="field" Text="配方" />
+            <ComboBox x:Name="RecipeBox" Width="200" ItemsSource="{Binding Recipes}" SelectedItem="{Binding SelectedRecipe, Mode=TwoWay}"
+                      AutomationProperties.Name="配方">
+              <ComboBox.ItemTemplate>
+                <DataTemplate x:DataType="vm:AnalyticsRecipeChoice">
+                  <TextBlock Text="{Binding Text}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Text}" />
+                </DataTemplate>
+              </ComboBox.ItemTemplate>
+            </ComboBox>
+          </StackPanel>
+          <StackPanel Orientation="Horizontal" Spacing="10">
+            <TextBlock Classes="field" Text="控制组" />
+            <ComboBox x:Name="GroupBox" Width="200" ItemsSource="{Binding Groups}" SelectedItem="{Binding SelectedGroup, Mode=TwoWay}"
+                      AutomationProperties.Name="控制组">
+              <ComboBox.ItemTemplate>
+                <DataTemplate x:DataType="vm:AnalyticsGroupChoice">
+                  <TextBlock Text="{Binding Text}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Text}" />
+                </DataTemplate>
+              </ComboBox.ItemTemplate>
+            </ComboBox>
+          </StackPanel>
+          <TextBox x:Name="SearchBox" Width="200" Height="38" PlaceholderText="搜索条码或产品位" Text="{Binding Keyword}"
+                   VerticalContentAlignment="Center" AutomationProperties.Name="搜索" />
+          <Button x:Name="RefreshButton" Classes="projectAction" Content="刷新" Click="OnRefreshClick" />
+          <Button x:Name="ExportButton" Classes="projectAction" Content="导出" IsEnabled="{Binding CanExport}" Click="OnExportClick" />
+          <TextBlock x:Name="StatusText" Classes="field" Text="{Binding Status}" />
+        </WrapPanel>
+      </Border>
+
+      <TextBlock x:Name="NoticeText" Text="{Binding Notice}" IsVisible="{Binding HasNotice}" HorizontalAlignment="Center"
+                 Margin="16,24,16,8" FontWeight="Bold" FontSize="20" />
+
+      <ItemsControl x:Name="SectionList" ItemsSource="{Binding Sections}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="vm:AnalyticsSection">
+            <StackPanel Margin="16,14,16,4" Spacing="14">
+              <WrapPanel ItemSpacing="12" LineSpacing="12">
+                <Border Classes="badge" Classes.simulated="{Binding IsSimulated}" Padding="14,8">
+                  <TextBlock Text="{Binding Mode}" FontSize="18" />
+                </Border>
+                <Border Classes="card metric"><StackPanel><TextBlock Classes="field" Text="测试总数" /><TextBlock Classes="value" Text="{Binding Counts.Total}" /></StackPanel></Border>
+                <Border Classes="card metric"><StackPanel><TextBlock Classes="field" Text="合格" /><TextBlock Classes="value" Text="{Binding Counts.Passed}" /></StackPanel></Border>
+                <Border Classes="card metric"><StackPanel><TextBlock Classes="field" Text="不良" /><TextBlock Classes="value" Text="{Binding Counts.Failed}" /></StackPanel></Border>
+                <Border Classes="card metric"><StackPanel><TextBlock Classes="field" Text="中止" /><TextBlock Classes="value" Text="{Binding Counts.Aborted}" /></StackPanel></Border>
+                <Border Classes="card metric"><StackPanel><TextBlock Classes="field" Text="良率" /><TextBlock Classes="value" Text="{Binding Yield}" /></StackPanel></Border>
+                <Border Classes="card metric"><StackPanel><TextBlock Classes="field" Text="平均时长" /><TextBlock Classes="value" Text="{Binding AverageDuration}" /></StackPanel></Border>
+              </WrapPanel>
+
+              <Border Classes="card" Padding="12,10">
+                <StackPanel Spacing="8">
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <Border Width="16" Height="16" Background="{StaticResource InkBrush}" />
+                    <TextBlock Classes="field" Text="合格" Margin="0,0,10,0" />
+                    <Border Width="16" Height="16" Background="{StaticResource FailPattern}" BorderBrush="{StaticResource InkBrush}" BorderThickness="1.5" />
+                    <TextBlock Classes="field" Text="不良" />
+                  </StackPanel>
+                  <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+                    <ItemsControl ItemsSource="{Binding Bars}" Margin="0,0,0,12">
+                      <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate><VirtualizingStackPanel Orientation="Horizontal" /></ItemsPanelTemplate>
+                      </ItemsControl.ItemsPanel>
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:AnalyticsBar">
+                          <StackPanel Width="74" Background="Transparent" ToolTip.Tip="{Binding Tip}">
+                            <Border Height="154" BorderBrush="{StaticResource InkBrush}" BorderThickness="0,0,0,2">
+                              <StackPanel VerticalAlignment="Bottom">
+                                <TextBlock Text="{Binding Judged}" FontWeight="Bold" HorizontalAlignment="Center" />
+                                <Border Width="38" Height="{Binding FailHeight}" IsVisible="{Binding HasFail}" Background="{StaticResource FailPattern}"
+                                        BorderBrush="{StaticResource InkBrush}" BorderThickness="1.5,1.5,1.5,0" />
+                                <Border Width="38" Height="{Binding PassHeight}" IsVisible="{Binding HasPass}" Background="{StaticResource InkBrush}" />
+                              </StackPanel>
+                            </Border>
+                            <TextBlock Text="{Binding Label}" FontFamily="Consolas" FontSize="11" HorizontalAlignment="Center" Margin="0,4,0,0" />
+                            <TextBlock Text="{Binding Yield}" FontWeight="Bold" FontSize="12" HorizontalAlignment="Center" />
+                            <TextBlock Text="{Binding Aborted}" FontSize="11" HorizontalAlignment="Center" />
+                          </StackPanel>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                  </ScrollViewer>
+                </StackPanel>
+              </Border>
+
+              <WrapPanel ItemSpacing="14" LineSpacing="14">
+                <Border Classes="card" Width="480">
+                  <Grid RowDefinitions="Auto,*">
+                    <Border Classes="columns">
+                      <Grid ColumnDefinitions="*,48,48,48,64" ColumnSpacing="8">
+                        <TextBlock Text="配方" />
+                        <TextBlock Grid.Column="1" Text="合格" />
+                        <TextBlock Grid.Column="2" Text="不良" />
+                        <TextBlock Grid.Column="3" Text="中止" />
+                        <TextBlock Grid.Column="4" Text="良率" />
+                      </Grid>
+                    </Border>
+                    <ScrollViewer Grid.Row="1" MaxHeight="210">
+                      <ItemsControl ItemsSource="{Binding Recipes}" ItemTemplate="{StaticResource BreakdownRow}" />
+                    </ScrollViewer>
+                  </Grid>
+                </Border>
+                <Border Classes="card" Width="480">
+                  <Grid RowDefinitions="Auto,*">
+                    <Border Classes="columns">
+                      <Grid ColumnDefinitions="*,48,48,48,64" ColumnSpacing="8">
+                        <TextBlock Text="控制组" />
+                        <TextBlock Grid.Column="1" Text="合格" />
+                        <TextBlock Grid.Column="2" Text="不良" />
+                        <TextBlock Grid.Column="3" Text="中止" />
+                        <TextBlock Grid.Column="4" Text="良率" />
+                      </Grid>
+                    </Border>
+                    <ScrollViewer Grid.Row="1" MaxHeight="210">
+                      <ItemsControl ItemsSource="{Binding Groups}" ItemTemplate="{StaticResource BreakdownRow}" />
+                    </ScrollViewer>
+                  </Grid>
+                </Border>
+                <Border Classes="card" Width="360">
+                  <Grid RowDefinitions="Auto,*">
+                    <Border Classes="columns">
+                      <Grid ColumnDefinitions="*,64,64" ColumnSpacing="8">
+                        <TextBlock Text="不良类型" />
+                        <TextBlock Grid.Column="1" Text="数量" />
+                        <TextBlock Grid.Column="2" Text="占比" />
+                      </Grid>
+                    </Border>
+                    <ItemsControl Grid.Row="1" ItemsSource="{Binding Failures}">
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:AnalyticsFailure">
+                          <Border Classes="line">
+                            <Grid ColumnDefinitions="*,64,64" ColumnSpacing="8">
+                              <TextBlock Text="{Binding Name}" />
+                              <TextBlock Grid.Column="1" Text="{Binding Count}" />
+                              <TextBlock Grid.Column="2" Text="{Binding ShareText}" FontWeight="Bold" />
+                            </Grid>
+                          </Border>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                  </Grid>
+                </Border>
+              </WrapPanel>
+            </StackPanel>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+
+      <Border Classes="card" Margin="16,10,16,20" IsVisible="{Binding HasDetails}">
+        <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+          <Grid RowDefinitions="Auto,*">
+            <Border Classes="columns" Padding="16,7">
+              <Grid ColumnDefinitions="150,48,48,200,200,120,180,220,80,400" ColumnSpacing="14">
+                <TextBlock Text="结束时间" />
+                <TextBlock Grid.Column="1" Text="模式" />
+                <TextBlock Grid.Column="2" Text="结论" />
+                <TextBlock Grid.Column="3" Text="条码" />
+                <TextBlock Grid.Column="4" Text="产品位" />
+                <TextBlock Grid.Column="5" Text="项目" />
+                <TextBlock Grid.Column="6" Text="控制组" />
+                <TextBlock Grid.Column="7" Text="配方" />
+                <TextBlock Grid.Column="8" Text="时长" />
+                <TextBlock Grid.Column="9" Text="原因" />
+              </Grid>
+            </Border>
+            <ListBox x:Name="DetailList" Grid.Row="1" MaxHeight="420" ItemsSource="{Binding Details}" Padding="0"
+                     Background="{StaticResource SurfaceBrush}" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                     AutomationProperties.Name="测试明细">
+              <ListBox.Styles>
+                <Style Selector="ListBoxItem">
+                  <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                  <Setter Property="Padding" Value="16,6" />
+                  <Setter Property="BorderBrush" Value="{StaticResource SubtleDividerBrush}" />
+                  <Setter Property="BorderThickness" Value="0,0,0,1" />
+                </Style>
+                <Style Selector="ListBoxItem:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+                  <Setter Property="Background" Value="{StaticResource AcidBrush}" />
+                </Style>
+                <Style Selector="ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
+                  <Setter Property="Background" Value="{StaticResource SignalBrush}" />
+                </Style>
+                <Style Selector="ListBoxItem Grid > TextBlock">
+                  <Setter Property="Foreground" Value="{StaticResource InkBrush}" />
+                  <Setter Property="VerticalAlignment" Value="Center" />
+                  <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+                </Style>
+                <Style Selector="ListBoxItem Border.badge">
+                  <Setter Property="Padding" Value="0,2" />
+                </Style>
+                <Style Selector="ListBoxItem Border.badge > TextBlock">
+                  <Setter Property="FontSize" Value="12" />
+                </Style>
+              </ListBox.Styles>
+              <ListBox.ItemTemplate>
+                <DataTemplate x:DataType="vm:AnalyticsDetail">
+                  <Grid ColumnDefinitions="150,48,48,200,200,120,180,220,80,400" ColumnSpacing="14">
+                    <TextBlock Text="{Binding EndedAt}" FontFamily="Consolas" />
+                    <Border Grid.Column="1" Classes="badge" Classes.simulated="{Binding IsSimulated}"><TextBlock Text="{Binding Mode}" /></Border>
+                    <Border Grid.Column="2" Classes="badge" Classes.fail="{Binding IsFail}"><TextBlock Text="{Binding Outcome}" /></Border>
+                    <TextBlock Grid.Column="3" Text="{Binding Barcodes}" ToolTip.Tip="{Binding Barcodes}" />
+                    <TextBlock Grid.Column="4" Text="{Binding Position}" ToolTip.Tip="{Binding Position}" />
+                    <TextBlock Grid.Column="5" Text="{Binding Project}" ToolTip.Tip="{Binding Project}" />
+                    <TextBlock Grid.Column="6" Text="{Binding Group}" ToolTip.Tip="{Binding Group}" />
+                    <TextBlock Grid.Column="7" Text="{Binding Recipe}" ToolTip.Tip="{Binding Recipe}" />
+                    <TextBlock Grid.Column="8" Text="{Binding Duration}" FontFamily="Consolas" />
+                    <TextBlock Grid.Column="9" Text="{Binding Reason}" ToolTip.Tip="{Binding Reason}" />
+                  </Grid>
+                </DataTemplate>
+              </ListBox.ItemTemplate>
+            </ListBox>
+          </Grid>
+        </ScrollViewer>
+      </Border>
+    </StackPanel>
+  </ScrollViewer>
+</ContentPage>

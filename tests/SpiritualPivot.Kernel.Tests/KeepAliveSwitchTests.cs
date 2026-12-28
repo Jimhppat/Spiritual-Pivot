@@ -138,6 +138,25 @@ public sealed class KeepAliveSwitchTests
         await AssertNoMoreWritesAsync();
     }
 
+    [Fact]
+    public async Task SlowButConfirmedRenew_DoesNotFalselyKillKeepAlive()
+    {
+        await using var power = Create(TimeSpan.FromMilliseconds(80));
+        await power.SetAsync(On);
+
+        // 模拟单次续期写耗时超过 _limit，但最终读回确认成功，不能误判失联停止。
+        var slowWrite = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _plc.Hold = slowWrite.Task;
+        await WaitForWritesAsync(2);
+        await Task.Delay(120);
+        _plc.Hold = Task.CompletedTask;
+        slowWrite.SetResult();
+
+        var afterSlow = _plc.Written.Count;
+        await WaitForWritesAsync(afterSlow + 2);
+        Assert.Equal(On, power.Current);
+    }
+
     private KeepAliveSwitch Create(TimeSpan limit) => new(_plc, Device, Point, Off, Period, limit);
 
     private async Task AssertNoMoreWritesAsync()

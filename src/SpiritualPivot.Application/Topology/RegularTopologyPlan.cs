@@ -2,7 +2,7 @@ using SpiritualPivot.Kernel.Topology;
 
 namespace SpiritualPivot.Application.Topology;
 
-/// <summary>按项目启用的物理层级计算每级总量，预览时不分配节点。</summary>
+/// <summary>按各级数量计算总量并生成节点，预览时不分配节点。</summary>
 public sealed class RegularTopologyPlan
 {
     public RegularTopologyPlan(int cabinets, int layersPerCabinet, int slotsPerLayer,
@@ -11,27 +11,34 @@ public sealed class RegularTopologyPlan
     {
     }
 
-    public RegularTopologyPlan(TopologyProfile profile, IReadOnlyList<int> countsPerParent)
+    /// <param name="fixtureLevels">治具层数，不填时启用治具的取 1 层。</param>
+    public RegularTopologyPlan(TopologyProfile profile, IReadOnlyList<int> countsPerParent, int? fixtureLevels = null)
+        : this(profile, PathOf(profile, fixtureLevels), countsPerParent, roots: 1)
     {
-        ArgumentNullException.ThrowIfNull(profile);
+    }
+
+    private RegularTopologyPlan(TopologyProfile profile, IReadOnlyList<NodeType> levels, IReadOnlyList<int> countsPerParent, int roots)
+    {
         ArgumentNullException.ThrowIfNull(countsPerParent);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(roots);
         Profile = profile;
-        Levels = Array.AsReadOnly(profile.EnabledLevels.ToArray());
+        Levels = levels;
         if (countsPerParent.Count != Levels.Count)
             throw new ArgumentException("生成数量必须与项目启用的层级一一对应。", nameof(countsPerParent));
 
         var counts = countsPerParent.ToArray();
         var totals = new long[counts.Length];
-        long parents = 1;
+        long parents = roots;
         for (var i = 0; i < counts.Length; i++)
         {
             if (counts[i] is < 1 or > TopologyTree.MaxChildrenPerNode)
                 throw new ArgumentOutOfRangeException(nameof(countsPerParent), counts[i],
                     $"每级数量必须为 1 到 {TopologyTree.MaxChildrenPerNode} 之间的整数。");
 
-            parents *= counts[i];
+            // 九级都填满会超出 long，到上限为止。
+            parents = Cap((Int128)parents * counts[i]);
             totals[i] = parents;
-            NodeCount += parents;
+            NodeCount = Cap((Int128)NodeCount + parents);
         }
         Counts = Array.AsReadOnly(counts);
         Totals = Array.AsReadOnly(totals);
@@ -46,6 +53,15 @@ public sealed class RegularTopologyPlan
     // 按每物理节点约 4 KiB 估算保存峰值内存。
     public bool FitsInMemory => NodeCount < int.MaxValue &&
         NodeCount * 4096 <= GC.GetGCMemoryInfo().TotalAvailableMemoryBytes - GC.GetTotalMemory(false);
+
+    /// <summary>只含治具和产品位，用于重建若干个上级节点。</summary>
+    /// <param name="holders">一起重建的上级节点数。</param>
+    public static RegularTopologyPlan ForFixtures(
+        TopologyProfile profile, int fixtureLevels, IReadOnlyList<int> countsPerParent, int holders)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        return new(profile, profile.FixturePath(fixtureLevels), countsPerParent, holders);
+    }
 
     /// <summary>在空拓扑树上按计划批量生成节点。</summary>
     public void PopulateEmptyTree(TopologyTree tree, BarcodeDefaultProfile defaults,
@@ -64,7 +80,7 @@ public sealed class RegularTopologyPlan
 
         try
         {
-            Populate(tree.Root.Id, 0);
+            Populate(tree, tree.Root.Id, defaults, cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
         }
         catch
@@ -74,28 +90,28 @@ public sealed class RegularTopologyPlan
                 tree.RemoveNode(cabinet.Id);
             throw;
         }
+    }
 
-        void Populate(Guid parentId, int level)
+    /// <summary>在没有下级的节点下面逐级生成。</summary>
+    internal void Populate(TopologyTree tree, Guid parentId, BarcodeDefaultProfile defaults,
+        CancellationToken cancellationToken = default, int level = 0)
+    {
+        var type = Levels[level];
+        var label = NodeTypes.LabelOf(type);
+        var barcodeCount = defaults.Get(type);
+        for (var i = 1; i <= Counts[level]; i++)
         {
-            var type = Levels[level];
-            var prefix = GetDefaultNamePrefix(type);
-            var barcodeCount = defaults.Get(type);
-            for (var i = 1; i <= Counts[level]; i++)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                var child = tree.AddNode(parentId, type, $"{prefix}{i:D2}", barcodeCount);
-                if (level + 1 < Levels.Count) Populate(child.Id, level + 1);
-            }
+            cancellationToken.ThrowIfCancellationRequested();
+            var child = tree.AddNode(parentId, type, $"{label}{i:D2}", barcodeCount);
+            if (level + 1 < Levels.Count) Populate(tree, child.Id, defaults, cancellationToken, level + 1);
         }
     }
 
-    internal static string GetDefaultNamePrefix(NodeType type) => type switch
+    private static IReadOnlyList<NodeType> PathOf(TopologyProfile profile, int? fixtureLevels)
     {
-        NodeType.Cabinet => "柜体",
-        NodeType.Layer => "层",
-        NodeType.Slot => "槽位",
-        NodeType.Fixture => "治具",
-        NodeType.ProductPosition => "产品位",
-        _ => throw new ArgumentOutOfRangeException(nameof(type), type, $"不支持为节点类型 {type} 生成默认名称。")
-    };
+        ArgumentNullException.ThrowIfNull(profile);
+        return profile.PathWith(fixtureLevels ?? Math.Min(profile.MaxFixtureLevels, 1));
+    }
+
+    private static long Cap(Int128 value) => (long)Int128.Min(value, long.MaxValue);
 }

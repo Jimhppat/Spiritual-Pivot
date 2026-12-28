@@ -80,8 +80,8 @@
         <Button x:Name="ProjectGroup" Classes="settingsGroup active" Click="OnProjectGroupClick"
                 AutomationProperties.Name="项目">
           <StackPanel Orientation="Horizontal" Spacing="10">
-            <Path Width="18" Height="18" Stroke="{Binding $parent[Button].Foreground}" StrokeThickness="1.8"
-                  Data="M1,15 V3 H7 L9,5 H17 V15 Z M1,8 H17" />
+            <mi:MaterialIcon Kind="FolderOutline" Width="18" Height="18"
+                             Foreground="{Binding $parent[Button].Foreground}" />
             <TextBlock Text="项目" FontWeight="ExtraBold" VerticalAlignment="Center" />
           </StackPanel>
         </Button>
@@ -105,8 +105,7 @@
               <Grid ColumnDefinitions="Auto,*">
                 <Border Classes="pathLabel">
                   <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Top">
-                    <Path Width="24" Height="24" Stroke="{StaticResource AcidBrush}" StrokeThickness="1.8"
-                          Data="M2,20 V4 H10 L13,7 H21 V10 M2,20 L5,10 H23 L20,20 Z" />
+                    <mi:MaterialIcon Kind="FolderOpenOutline" Width="24" Height="24" Foreground="{StaticResource AcidBrush}" />
                     <TextBlock Text="项目存储路径" />
                   </StackPanel>
                 </Border>
@@ -125,8 +124,7 @@
               <Grid ColumnDefinitions="Auto,*">
                 <Border Classes="pathLabel">
                   <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Top">
-                    <Path Width="24" Height="24" Stroke="{StaticResource AcidBrush}" StrokeThickness="1.8"
-                          Data="M5,2 H14 L20,8 V22 H5 Z M14,2 V8 H20 M8,13 H17 M8,17 H14" />
+                    <mi:MaterialIcon Kind="FileDocumentOutline" Width="24" Height="24" Foreground="{StaticResource AcidBrush}" />
                     <TextBlock Text="默认打开项目" />
                   </StackPanel>
                 </Border>
@@ -180,6 +178,48 @@
               <Button x:Name="ResetRecipes" Classes="projectAction" Content="恢复默认" Click="OnResetRecipesClick"
                       IsEnabled="{Binding CanResetRecipes}" AutomationProperties.Name="恢复默认配方目录" />
             </WrapPanel>
+          </StackPanel>
+          <Border Height="1.5" Background="{StaticResource SubtleDividerBrush}" />
+          <StackPanel Spacing="16">
+            <Border Classes="projectPath">
+              <Grid ColumnDefinitions="Auto,*">
+                <Border Classes="pathLabel">
+                  <StackPanel Orientation="Horizontal" Spacing="10">
+                    <mi:MaterialIcon Kind="TimerOutline" Width="24" Height="24" Foreground="{StaticResource AcidBrush}" />
+                    <TextBlock Text="连续不良时间" />
+                  </StackPanel>
+                </Border>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" Margin="6,8">
+                  <NumericUpDown x:Name="FailSeconds" Value="{Binding CurrentFailSeconds, Mode=OneWay}"
+                                 Text="{Binding FailSecondsText, Mode=TwoWay}"
+                                 Minimum="{Binding MinimumFailSeconds}" Maximum="{Binding MaximumFailSeconds}"
+                                 Increment="1" ParsingNumberStyle="Integer" VerticalContentAlignment="Center"
+                                 Width="128" Height="38" AutomationProperties.Name="连续不良时间" />
+                  <TextBlock Text="秒" FontWeight="Bold" VerticalAlignment="Center" />
+                </StackPanel>
+              </Grid>
+            </Border>
+            <Border Classes="projectPath">
+              <Grid ColumnDefinitions="Auto,*">
+                <Border Classes="pathLabel">
+                  <StackPanel Orientation="Horizontal" Spacing="10">
+                    <mi:MaterialIcon Kind="Counter" Width="24" Height="24" Foreground="{StaticResource AcidBrush}" />
+                    <TextBlock Text="连续不良次数" />
+                  </StackPanel>
+                </Border>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" Margin="6,8">
+                  <NumericUpDown x:Name="FailCount" Value="{Binding CurrentFailCount, Mode=OneWay}"
+                                 Text="{Binding FailCountText, Mode=TwoWay}"
+                                 Minimum="{Binding MinimumFailCount}" Maximum="{Binding MaximumFailCount}"
+                                 Increment="1" ParsingNumberStyle="Integer" VerticalContentAlignment="Center"
+                                 Width="128" Height="38" AutomationProperties.Name="连续不良次数" />
+                  <TextBlock Text="次" FontWeight="Bold" VerticalAlignment="Center" />
+                </StackPanel>
+              </Grid>
+            </Border>
+            <Button x:Name="ResetDebounce" Classes="projectAction" Content="恢复默认" HorizontalAlignment="Right"
+                    Click="OnResetDebounceClick" IsEnabled="{Binding CanResetDebounce}"
+                    AutomationProperties.Name="恢复默认不良防抖" />
           </StackPanel>
         </StackPanel>
       </ScrollViewer>

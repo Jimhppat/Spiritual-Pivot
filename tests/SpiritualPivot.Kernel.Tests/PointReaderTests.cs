@@ -166,6 +166,17 @@ public sealed class PointReaderTests : IAsyncDisposable
         Assert.Single(_requests);
     }
 
+    [Fact]
+    public async Task ShortReply_ReturnsError_InsteadOfThrowingIndexOutOfRange()
+    {
+        await _service.ConnectAllAsync();
+        // 请求 D10..D11（2 个字），虚拟从站故意只返回 1 个字。
+        _answer = (start, _) => Values(start, 1);
+        var (error, texts) = await ReadAsync(Point("D", 10), Point("D", 11));
+        Assert.NotNull(error);
+        Assert.All(texts, sample => Assert.Null(sample.Text));
+    }
+
     private async Task<(string? Error, List<PointSample> Texts)> ReadAsync(params PlcPoint[] points)
     {
         var texts = new List<PointSample>();

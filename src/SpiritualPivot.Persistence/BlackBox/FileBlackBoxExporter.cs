@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text;
 using SpiritualPivot.Application.BlackBox;
 using SpiritualPivot.Kernel.BlackBox;
@@ -37,14 +38,25 @@ public sealed class FileBlackBoxExporter(TimeProvider? timeProvider = null) : IB
         var tempPath = $"{fullPath}.{Guid.NewGuid():N}.tmp";
         try
         {
-            await File.WriteAllTextAsync(tempPath, content, encoding, cancellationToken).ConfigureAwait(false);
+            await using (var stream = new FileStream(tempPath, FileMode.CreateNew, FileAccess.Write,
+                             FileShare.None, bufferSize: 4096, FileOptions.Asynchronous | FileOptions.SequentialScan))
+            {
+                var preamble = encoding.GetPreamble();
+                if (preamble.Length > 0) await stream.WriteAsync(preamble, cancellationToken).ConfigureAwait(false);
+                await stream.WriteAsync(encoding.GetBytes(content), cancellationToken).ConfigureAwait(false);
+                stream.Flush(flushToDisk: true);
+            }
+
             File.Move(tempPath, fullPath, overwrite: true);
             return new BlackBoxExportResult(fullPath, format, events.Count, exportedAt);
         }
-        catch
+        finally
         {
-            if (File.Exists(tempPath)) File.Delete(tempPath);
-            throw;
+            if (File.Exists(tempPath))
+            {
+                try { File.Delete(tempPath); }
+                catch (Exception ex) { Trace.TraceWarning("[SpiritualPivot] 清理导出临时文件失败：{0}，原因：{1}", tempPath, ex.Message); }
+            }
         }
     }
 }
