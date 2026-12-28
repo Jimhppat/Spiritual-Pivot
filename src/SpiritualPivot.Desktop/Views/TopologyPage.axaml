@@ -7,6 +7,7 @@
              Background="{StaticResource WorkspaceBrush}">
   <Grid RowDefinitions="Auto,*">
     <Grid.Styles>
+      <StyleInclude Source="/Views/DropDownStyles.axaml" />
       <Style Selector="Border.projectActions">
         <Setter Property="Padding" Value="20,10" />
         <Setter Property="Background" Value="{StaticResource DeckBrush}" />
@@ -143,6 +144,13 @@
                              AutomationProperties.Name="节点条码数量" />
             </WrapPanel>
 
+            <WrapPanel DataContext="{Binding SelectedNode}" IsVisible="{Binding HasChildKinds}" ItemSpacing="12" LineSpacing="8">
+              <TextBlock Text="下级" FontWeight="Bold" MinWidth="76" VerticalAlignment="Center" />
+              <ComboBox Classes="boxed" Width="132" ItemsSource="{Binding ChildKinds}"
+                        SelectedItem="{Binding ChildKind, Mode=TwoWay}" IsEnabled="{Binding CanChangeChildKind}"
+                        AutomationProperties.Name="下级类型" />
+            </WrapPanel>
+
             <WrapPanel IsVisible="{Binding CanConfigure}" ItemSpacing="12" LineSpacing="8">
               <TextBlock Text="{Binding SelectedNode.ChildTypeName, StringFormat='{}{0}数量'}"
                          FontWeight="Bold" MinWidth="76" VerticalAlignment="Center" />
@@ -155,6 +163,9 @@
               <TextBlock Text="{Binding CurrentCount, StringFormat='当前 {0}'}" FontWeight="Bold" VerticalAlignment="Center" />
               <TextBlock Text="{Binding MaximumCount, StringFormat='上限 {0}'}" FontWeight="Bold" VerticalAlignment="Center" />
             </WrapPanel>
+
+            <Button x:Name="FixtureLayoutButton" Classes="projectAction" Content="设置治具" HorizontalAlignment="Left"
+                    IsVisible="{Binding HasFixtureHolders}" IsEnabled="{Binding !HasPendingCount}" Click="OnFixtureLayoutClick" />
 
             <StackPanel IsVisible="{Binding CanGenerateTopology}" Spacing="12">
               <Border Height="2" Background="{StaticResource InkBrush}" Margin="0,4" />

@@ -29,8 +29,6 @@ public partial class NewProjectDialog : Window
         return await dialog.ShowDialog<ProjectSetup?>(owner);
     }
 
-    private void OnQuantityFocus(object? sender, RoutedEventArgs e) => (sender as TextBox)?.SelectAll();
-
     private void OnCreateClick(object? sender, RoutedEventArgs e)
     {
         if (_viewModel.Plan is not { } plan || string.IsNullOrWhiteSpace(_viewModel.ProjectName)) return;

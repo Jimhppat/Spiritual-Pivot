@@ -17,8 +17,8 @@ internal sealed class BarcodeSettingsViewModel : INotifyPropertyChanged
         _topology = topology;
 
         var defaults = topology.BarcodeDefaults;
-        Defaults = topology.Profile.EnabledLevels
-            .Select(type => new DefaultItem(type, TopologyNodeViewModel.Label(type), defaults.Get(type), Refresh))
+        Defaults = topology.UsedLevels
+            .Select(type => new DefaultItem(type, NodeTypes.LabelOf(type), defaults.Get(type), Refresh))
             .ToArray();
 
         Scopes = topology.SelectedNode is { Type: not NodeType.Project } selected
@@ -118,7 +118,13 @@ internal sealed class BarcodeSettingsViewModel : INotifyPropertyChanged
 
         int Get(NodeType type) => values.GetValueOrDefault(type, _topology.BarcodeDefaults.Get(type));
         return new BarcodeDefaultProfile(Get(NodeType.Cabinet), Get(NodeType.Layer), Get(NodeType.Slot),
-            Get(NodeType.Fixture), Get(NodeType.ProductPosition));
+            Get(NodeType.Fixture), Get(NodeType.ProductPosition))
+        {
+            Fixture2Count = Get(NodeType.Fixture2),
+            Fixture3Count = Get(NodeType.Fixture3),
+            Fixture4Count = Get(NodeType.Fixture4),
+            Fixture5Count = Get(NodeType.Fixture5)
+        };
     }
 
     private void Refresh()

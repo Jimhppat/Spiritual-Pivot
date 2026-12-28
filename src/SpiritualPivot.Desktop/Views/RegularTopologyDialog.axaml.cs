@@ -19,8 +19,6 @@ public partial class RegularTopologyDialog : Window
         Opened += (_, _) => LevelInputs.GetVisualDescendants().OfType<TextBox>().FirstOrDefault()?.Focus();
     }
 
-    private void OnQuantityFocus(object? sender, RoutedEventArgs e) => (sender as TextBox)?.SelectAll();
-
     private async void OnGenerateClick(object? sender, RoutedEventArgs e)
     {
         if (_topology is null || _generation is not null ||
@@ -28,7 +26,7 @@ public partial class RegularTopologyDialog : Window
 
         using var cancellation = new CancellationTokenSource();
         _generation = cancellation;
-        LevelInputs.IsEnabled = false;
+        Inputs.IsEnabled = false;
         Generate.IsVisible = false;
         Progress.IsVisible = true;
         try
@@ -48,7 +46,7 @@ public partial class RegularTopologyDialog : Window
         finally
         {
             _generation = null;
-            LevelInputs.IsEnabled = true;
+            Inputs.IsEnabled = true;
             Generate.IsVisible = true;
             Progress.IsVisible = false;
         }

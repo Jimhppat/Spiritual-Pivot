@@ -221,7 +221,7 @@ public sealed class TopologyProject : ITopologyProject
                 return (candidate, true, (conn, tx) =>
                 {
                     SqliteTopologyStore.ReplaceAllNodes(conn, tx, candidate);
-                    SqliteTopologyStore.UpsertBarcodeDefaults(conn, tx, candidate.Root.Id, barcodeDefaults);
+                    SqliteBarcodeDefaultStore.Save(conn, tx, candidate.Root.Id, barcodeDefaults);
                 });
             },
             new ProjectFileTransaction.WriteOverrides(barcodeDefaults, groups, temperatureZones, channels, buses, devices, points, bindings));

@@ -6,7 +6,8 @@ namespace SpiritualPivot.Desktop.ViewModels;
 
 internal sealed class NewProjectViewModel : INotifyPropertyChanged
 {
-    private readonly RegularTopologyViewModel _topology = new("新建项目", TopologyProfile.Full);
+    private readonly RegularTopologyViewModel _topology =
+        new("新建项目", TopologyProfile.Full with { AllowNestedFixtures = true });
     private string? _projectName;
 
     public NewProjectViewModel()
@@ -25,53 +26,48 @@ internal sealed class NewProjectViewModel : INotifyPropertyChanged
         }
     }
 
-    public IReadOnlyList<RegularTopologyViewModel.Level> Levels => _topology.Levels;
+    public LevelCountsViewModel Counts => _topology.Counts;
 
     public bool EnableLayer
     {
         get => _topology.Profile.EnableLayer;
-        set => SetProfile(_topology.Profile with { EnableLayer = value }, nameof(EnableLayer));
+        set => SetStructure(_topology.Profile with { EnableLayer = value }, FixtureLevels, nameof(EnableLayer));
     }
 
     public bool EnableSlot
     {
         get => _topology.Profile.EnableSlot;
-        set => SetProfile(_topology.Profile with { EnableSlot = value }, nameof(EnableSlot));
+        set => SetStructure(_topology.Profile with { EnableSlot = value }, FixtureLevels, nameof(EnableSlot));
     }
 
-    public bool EnableFixture
+    /// <summary>选 0 时整个项目不用治具。</summary>
+    public int FixtureLevels
     {
-        get => _topology.Profile.EnableFixture;
-        set => SetProfile(_topology.Profile with { EnableFixture = value }, nameof(EnableFixture));
-    }
-
-    private void SetProfile(TopologyProfile profile, string property)
-    {
-        if (profile == _topology.Profile) return;
-        _topology.SetProfile(profile);
-        Notify(property, nameof(Levels));
+        get => _topology.FixtureLevels;
+        set => SetStructure(
+            _topology.Profile with { EnableFixture = value > 0, AllowNestedFixtures = value > 0 }, value, nameof(FixtureLevels));
     }
 
     public RegularTopologyPlan? Plan => _topology.Plan;
 
-    public string Summary => _topology.Summary;
-
     public bool CanCreate => !string.IsNullOrWhiteSpace(ProjectName) && _topology.CanGenerate;
 
-    public event PropertyChangedEventHandler? PropertyChanged;
+    private void SetStructure(TopologyProfile profile, int fixtureLevels, string property)
+    {
+        if (profile == _topology.Profile && fixtureLevels == FixtureLevels) return;
+        _topology.SetStructure(profile, fixtureLevels);
+        Notify(property);
+    }
 
     private void OnTopologyPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName is nameof(RegularTopologyViewModel.Summary) or
-            nameof(RegularTopologyViewModel.CanGenerate))
-        {
-            Notify(nameof(Summary), nameof(Plan), nameof(CanCreate));
-        }
+        if (e.PropertyName == nameof(RegularTopologyViewModel.CanGenerate)) Notify(nameof(Plan), nameof(CanCreate));
     }
 
-    private void Notify(params string[] properties)
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    private void Notify(params ReadOnlySpan<string> properties)
     {
-        foreach (var property in properties)
-            PropertyChanged?.Invoke(this, new(property));
+        foreach (var name in properties) PropertyChanged?.Invoke(this, new(name));
     }
 }

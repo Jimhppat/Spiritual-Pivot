@@ -1,0 +1,39 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:SpiritualPivot.Desktop.ViewModels"
+        xmlns:views="using:SpiritualPivot.Desktop.Views"
+        x:Class="SpiritualPivot.Desktop.Views.FixtureLayoutDialog"
+        x:DataType="vm:FixtureLayoutViewModel" x:CompileBindings="True"
+        Title="设置治具" Width="512" SizeToContent="Height" CanResize="False"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False" FontFamily="Microsoft YaHei UI"
+        Background="{StaticResource SurfaceBrush}" Foreground="{StaticResource PrimaryTextBrush}">
+  <Window.Styles>
+    <StyleInclude Source="/Views/DropDownStyles.axaml" />
+  </Window.Styles>
+  <Border BorderBrush="{StaticResource InkBrush}" BorderThickness="2.5">
+    <Grid RowDefinitions="*,Auto">
+      <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+        <StackPanel Margin="24,20" Spacing="16">
+          <Grid ColumnDefinitions="Auto,*" ColumnSpacing="20">
+            <TextBlock Text="范围" FontWeight="Bold" />
+            <TextBlock Grid.Column="1" Text="{Binding Scope}" FontWeight="Bold" TextWrapping="Wrap" />
+          </Grid>
+          <StackPanel Orientation="Horizontal" Spacing="12">
+            <TextBlock Text="治具层数" VerticalAlignment="Center" FontWeight="Bold" />
+            <ComboBox x:Name="FixtureLevels" Classes="boxed" Width="84" ItemsSource="{x:Static vm:LevelCountsViewModel.FixtureLevels}"
+                      SelectedItem="{Binding FixtureLevels, Mode=TwoWay}" AutomationProperties.Name="治具层数" />
+          </StackPanel>
+          <views:LevelCountsTable DataContext="{Binding Counts}" />
+        </StackPanel>
+      </ScrollViewer>
+      <Border Grid.Row="1" Background="{StaticResource DeckBrush}" BorderBrush="{StaticResource InkBrush}"
+              BorderThickness="0,2.5,0,0" Padding="24,16">
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="12">
+          <Button Classes="projectAction" Content="取消" IsCancel="True" Click="OnCancelClick" MinWidth="88" />
+          <Button Classes="projectAction accent" Content="确定" IsDefault="True" IsEnabled="{Binding CanApply}"
+                  Click="OnApplyClick" MinWidth="104" />
+        </StackPanel>
+      </Border>
+    </Grid>
+  </Border>
+</Window>

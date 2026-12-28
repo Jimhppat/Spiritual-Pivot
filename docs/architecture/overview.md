@@ -42,7 +42,7 @@ flowchart LR
 
 | 模块 | 文档 | 当前进度 |
 |---|---|---|
-| 物理拓扑、节点分组与逻辑通道 | [docs/modules/topology.md](../modules/topology.md) | 项目下最多五层物理拓扑（8 种组合），控制组和温区各自分级。通道先选功能，再映射到能做该功能的模块的某一路。PLC 点位可归属物理节点或逻辑分区，随项目保存 |
+| 物理拓扑、节点分组与逻辑通道 | [docs/modules/topology.md](../modules/topology.md) | 按项目启用层、槽位和治具，治具最多套五层，同一项目内层数可以不同。控制组和温区各自分级。通道先选功能，再映射到能做该功能的模块的某一路。PLC 点位可归属物理节点或逻辑分区，随项目保存 |
 | 老化测试配方与脚本装载 | [docs/modules/recipes.md](../modules/recipes.md) | 机种配方模型（引用独立测试流程 `flowId`、纯硬件模块命名参数包 `ParameterPacks`、串行屏障时序组 `ScheduleGroups` 含组内重复/嵌套循环与可选组总时长、以及外层总测试时长 `TotalDuration` 回绕截断）、`.burnin` v1/v3 编解码（兼容读取 v2）、参数编辑器/时序编辑器双区页面、无滚动条全景运行时间轴与点击弹出的独立时间轴详情窗体（节点交互高亮、完整模块参数与绑定流程动作实时联动）、外部脚本装载与默认目录设置已实现；**挂载运行待后续接入** |
 | 测试流程配置与参数契约 | [docs/modules/steps.md](../modules/steps.md) | 内核只读分类内置目录（电源：上电/下电；电子负载：拉载/卸载；PLC：吸合/断开；流程控制：可选指令间延时 `wait` 与单顶层工作驻留锚点 `hold`，对产线只读；循环容器）、[流程功能库维护指南](../modules/flow-function-maintenance.md)、独立复用 `TestFlow`（含 `SplitPhases()` 启动/保持/收尾三段拆分）与 `.flow` v1 持久化、多轨时间轴投影 `FlowTimeline`、侧边栏“测试流程”搭积木编排页、引用删除保护与参数契约已实现；**与模块对接运行待接入** |
 | 条码配置与深度优先扫码 | [docs/modules/scanning.md](../modules/scanning.md) | 0–64 条码配置、前序 DFS 扫码会话、按控制组扫码、实机/仿真分目录独立 SQLite 持久化与扫码页均已实现 |

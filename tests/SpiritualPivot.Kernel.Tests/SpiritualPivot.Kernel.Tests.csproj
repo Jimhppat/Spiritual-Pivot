@@ -37,6 +37,14 @@
     <Compile Include="..\..\src\SpiritualPivot.Desktop\ViewModels\Steps\*.cs" LinkBase="Desktop\Steps" />
     <Compile Include="..\..\src\SpiritualPivot.Desktop\ViewModels\FunctionChoice.cs" Link="Desktop\FunctionChoice.cs" />
     <Compile Include="..\..\src\SpiritualPivot.Desktop\ViewModels\MapColumnChoice.cs" Link="Desktop\MapColumnChoice.cs" />
+    <Compile Include="..\..\src\SpiritualPivot.Desktop\ViewModels\LevelCountsViewModel.cs" Link="Desktop\LevelCountsViewModel.cs" />
+    <Compile Include="..\..\src\SpiritualPivot.Desktop\ViewModels\RegularTopologyViewModel.cs" Link="Desktop\RegularTopologyViewModel.cs" />
+    <Compile Include="..\..\src\SpiritualPivot.Desktop\ViewModels\NewProjectViewModel.cs" Link="Desktop\NewProjectViewModel.cs" />
+    <Compile Include="..\..\src\SpiritualPivot.Desktop\ViewModels\FixtureLayoutViewModel.cs" Link="Desktop\FixtureLayoutViewModel.cs" />
+    <Compile Include="..\..\src\SpiritualPivot.Desktop\ViewModels\TopologyNodeViewModel.cs" Link="Desktop\TopologyNodeViewModel.cs" />
+    <Compile Include="..\..\src\SpiritualPivot.Desktop\ViewModels\TopologyPageViewModel.cs" Link="Desktop\TopologyPageViewModel.cs" />
+    <Compile Include="..\..\src\SpiritualPivot.Desktop\ViewModels\BarcodeSettingsViewModel.cs" Link="Desktop\BarcodeSettingsViewModel.cs" />
+    <Compile Include="..\..\src\SpiritualPivot.Desktop\ViewModels\PointOwnerChoices.cs" Link="Desktop\PointOwnerChoices.cs" />
   </ItemGroup>
 
   <ItemGroup>

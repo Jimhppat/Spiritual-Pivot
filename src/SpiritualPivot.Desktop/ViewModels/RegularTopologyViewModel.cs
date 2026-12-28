@@ -6,100 +6,48 @@ namespace SpiritualPivot.Desktop.ViewModels;
 
 internal sealed class RegularTopologyViewModel : INotifyPropertyChanged
 {
-    private readonly Dictionary<NodeType, string?> _inputs = [];
+    private int _fixtureLevels;
 
     public RegularTopologyViewModel(string projectName, TopologyProfile profile)
     {
         ProjectName = projectName;
-        SetProfile(profile);
+        Profile = profile;
+        Counts = new LevelCountsViewModel(UpdatePreview);
+        SetStructure(profile, Math.Min(profile.MaxFixtureLevels, 1));
     }
 
     public string ProjectName { get; }
-    public TopologyProfile Profile { get; private set; } = TopologyProfile.Full;
-    public IReadOnlyList<Level> Levels { get; private set; } = [];
+    public TopologyProfile Profile { get; private set; }
+    public LevelCountsViewModel Counts { get; }
     public RegularTopologyPlan? Plan { get; private set; }
     public bool CanGenerate => Plan is not null;
-    public string Summary { get; private set; } = string.Empty;
+    public bool CanChooseFixtureLevels => Profile.AllowNestedFixtures;
 
-    internal void SetProfile(TopologyProfile profile)
+    public int FixtureLevels
     {
-        // 按节点类型保留输入，切换层级不错位。
-        foreach (var level in Levels) _inputs[level.Type] = level.Input;
-        Profile = profile;
-        var levels = new List<Level>();
-        var parent = NodeType.Project;
-        foreach (var type in profile.EnabledLevels)
+        get => _fixtureLevels;
+        set
         {
-            var parentLabel = parent == NodeType.Cabinet ? "柜" : TopologyNodeViewModel.Label(parent);
-            var label = type == NodeType.Cabinet ? "柜体数量" : $"每{parentLabel}{TopologyNodeViewModel.Label(type)}数";
-            levels.Add(new Level(type, label, _inputs.GetValueOrDefault(type, "1"), UpdatePreview));
-            parent = type;
+            if (_fixtureLevels != value) SetStructure(Profile, value);
         }
-        Levels = levels;
+    }
+
+    internal void SetStructure(TopologyProfile profile, int fixtureLevels)
+    {
+        Profile = profile;
+        _fixtureLevels = fixtureLevels;
+        Counts.Show(NodeType.Project, profile.PathWith(fixtureLevels));
         UpdatePreview();
-        PropertyChanged?.Invoke(this, new(nameof(Levels)));
+        PropertyChanged?.Invoke(this, new(nameof(FixtureLevels)));
     }
 
     private void UpdatePreview()
     {
-        var counts = new int[Levels.Count];
-        Plan = null;
-        for (var i = 0; i < Levels.Count; i++)
-        {
-            if (!int.TryParse(Levels[i].Input, out counts[i]) ||
-                counts[i] is < 1 or > TopologyTree.MaxChildrenPerNode)
-            {
-                foreach (var level in Levels) level.Total = "—";
-                Summary = $"“{Levels[i].Label}”必须是 1 到 {TopologyTree.MaxChildrenPerNode} 之间的整数。";
-                NotifyPreview();
-                return;
-            }
-        }
-
-        var plan = new RegularTopologyPlan(Profile, counts);
-        for (var i = 0; i < Levels.Count; i++)
-            Levels[i].Total = plan.Totals[i].ToString("N0");
-
-        Plan = plan.FitsInMemory ? plan : null;
-        Summary = CanGenerate
-            ? $"将新增 {plan.NodeCount:N0} 个节点，含 {plan.Totals[^1]:N0} 个产品位。"
-            : $"预计新增 {plan.NodeCount:N0} 个节点，超出内存预算，请减少数量。";
-        NotifyPreview();
-    }
-
-    public event PropertyChangedEventHandler? PropertyChanged;
-
-    private void NotifyPreview()
-    {
-        PropertyChanged?.Invoke(this, new(nameof(Summary)));
+        Plan = Counts.Preview(
+            counts => new RegularTopologyPlan(Profile, counts, FixtureLevels),
+            plan => $"将新增 {plan.NodeCount:N0} 个节点，含 {plan.Totals[^1]:N0} 个产品位。");
         PropertyChanged?.Invoke(this, new(nameof(CanGenerate)));
     }
 
-    internal sealed class Level(NodeType type, string label, string? initialValue, Action updatePreview) : INotifyPropertyChanged
-    {
-        public NodeType Type => type;
-        public string Label => label;
-        public string? Input
-        {
-            get;
-            set
-            {
-                if (field == value) return;
-                field = value;
-                updatePreview();
-            }
-        } = initialValue;
-
-        public string Total
-        {
-            get;
-            set
-            {
-                field = value;
-                PropertyChanged?.Invoke(this, new(nameof(Total)));
-            }
-        } = string.Empty;
-
-        public event PropertyChangedEventHandler? PropertyChanged;
-    }
+    public event PropertyChangedEventHandler? PropertyChanged;
 }

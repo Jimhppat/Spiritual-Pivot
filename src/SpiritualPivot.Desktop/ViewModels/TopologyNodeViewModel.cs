@@ -4,6 +4,12 @@ using SpiritualPivot.Kernel.Topology;
 
 namespace SpiritualPivot.Desktop.ViewModels;
 
+/// <summary>可以放在节点下面的一种下级。</summary>
+public sealed record ChildKind(NodeType Type)
+{
+    public override string ToString() => NodeTypes.LabelOf(Type);
+}
+
 public sealed class TopologyNodeViewModel(
     TopologyNode node, Func<Guid, IReadOnlyList<TopologyNode>> readChildren,
     TopologyNodeViewModel? parent = null, TopologyProfile? profile = null,
@@ -11,6 +17,7 @@ public sealed class TopologyNodeViewModel(
 {
     private TopologyProfile Profile { get; } = parent?.Profile ?? profile ?? TopologyProfile.Full;
     private ObservableCollection<TopologyNodeViewModel>? _children;
+    private ChildKind? _childKind;
 
     public Guid Id => node.Id;
     internal TopologyNodeViewModel? Parent => parent;
@@ -26,8 +33,24 @@ public sealed class TopologyNodeViewModel(
     public string Name => node.Name;
     public NodeType Type => node.Type;
     public string Path => parent is null ? Name : $"{parent.Path} / {Name}";
-    public string TypeName => Label(node.Type);
-    public string? ChildTypeName => Profile.GetAllowedChildType(node.Type) is { } type ? Label(type) : null;
+    public string TypeName => NodeTypes.LabelOf(node.Type);
+
+    public IReadOnlyList<ChildKind> ChildKinds => [.. Profile.GetAllowedChildTypes(node.Type).Select(type => new ChildKind(type))];
+    public bool HasChildKinds => ChildKinds.Count > 1;
+    public bool CanChangeChildKind => Children.Count == 0;
+    public string? ChildTypeName => ChildKind?.ToString();
+
+    /// <summary>已有下级时取实际类型，没有时可以选择。</summary>
+    public ChildKind? ChildKind
+    {
+        get => Children.Count > 0 ? new ChildKind(Children[0].Type) : _childKind ?? ChildKinds.FirstOrDefault();
+        set
+        {
+            if (value is null || value == ChildKind || !CanChangeChildKind) return;
+            _childKind = value;
+            NotifyChildKind();
+        }
+    }
 
     public bool IsExpanded
     {
@@ -48,34 +71,41 @@ public sealed class TopologyNodeViewModel(
 
     internal void RefreshChildren()
     {
-        var current = readChildren(Id);
-        // 增量同步子节点，保留既有展开状态。
-        if (current.Count < Children.Count)
-        {
-            var retained = current.Select(child => child.Id).ToHashSet();
-            for (var i = Children.Count - 1; i >= 0; i--)
-            {
-                if (!retained.Contains(Children[i].Id)) Children.RemoveAt(i);
-            }
-        }
-        else
-        {
-            foreach (var child in current.Skip(Children.Count))
-                Children.Add(CreateChild(child));
-        }
-        IsExpanded = current.Count > 0;
+        SyncChildren();
+        IsExpanded = Children.Count > 0;
     }
 
-    internal static string Label(NodeType type) => type switch
+    /// <summary>同步整棵子树，未展开过的节点不读取。</summary>
+    internal void RefreshSubtree()
     {
-        NodeType.Project => "项目",
-        NodeType.Cabinet => "柜体",
-        NodeType.Layer => "层",
-        NodeType.Slot => "槽位",
-        NodeType.Fixture => "治具",
-        NodeType.ProductPosition => "产品位",
-        _ => throw new ArgumentOutOfRangeException(nameof(type))
-    };
+        if (_children is null) return;
+        SyncChildren();
+        foreach (var child in Children) child.RefreshSubtree();
+    }
+
+    // 按标识增量同步，保留既有展开状态。
+    private void SyncChildren()
+    {
+        var current = readChildren(Id);
+        var retained = current.Select(child => child.Id).ToHashSet();
+        for (var i = Children.Count - 1; i >= 0; i--)
+        {
+            if (!retained.Contains(Children[i].Id)) Children.RemoveAt(i);
+        }
+
+        for (var i = 0; i < current.Count; i++)
+        {
+            if (i >= Children.Count || Children[i].Id != current[i].Id) Children.Insert(i, CreateChild(current[i]));
+        }
+
+        NotifyChildKind();
+    }
+
+    private void NotifyChildKind()
+    {
+        foreach (var name in (string[])[nameof(ChildKind), nameof(ChildTypeName), nameof(CanChangeChildKind)])
+            PropertyChanged?.Invoke(this, new(name));
+    }
 
     public event PropertyChangedEventHandler? PropertyChanged;
 }

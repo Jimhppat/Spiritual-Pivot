@@ -99,7 +99,7 @@ internal static class ProjectSnapshotValidator
     public static ProjectState LoadState(string databaseFilePath, TopologyTree tree, long version)
     {
         using var connection = SqliteDatabase.OpenConnection(databaseFilePath, SqliteOpenMode.ReadOnly);
-        var defaults = SqliteTopologyStore.LoadBarcodeDefaults(connection, null, tree.Root.Id);
+        var defaults = SqliteBarcodeDefaultStore.Load(connection, null, tree.Root.Id);
         var controlGroups = SqliteGroupChannelStore.LoadGroups(connection, null, NodeGroupKind.Control);
         var temperatureZones = SqliteGroupChannelStore.LoadGroups(connection, null, NodeGroupKind.TemperatureZone);
         var channels = SqliteGroupChannelStore.LoadChannels(connection, null);
@@ -124,7 +124,7 @@ internal static class ProjectSnapshotValidator
 
     private static void VerifyPersistedExtras(SqliteConnection connection, SqliteTransaction transaction, ProjectState expected)
     {
-        if (SqliteTopologyStore.LoadBarcodeDefaults(connection, transaction, expected.Tree.Root.Id) != expected.BarcodeDefaults)
+        if (SqliteBarcodeDefaultStore.Load(connection, transaction, expected.Tree.Root.Id) != expected.BarcodeDefaults)
             throw new InvalidOperationException(
                 "当前项目实例状态已过期（磁盘上的条码默认值已被其他实例或进程修改），请先调用 Reload() 重新加载后再执行写入。");
         VerifyPersistedGroups(connection, transaction, NodeGroupKind.Control, expected.ControlGroups);

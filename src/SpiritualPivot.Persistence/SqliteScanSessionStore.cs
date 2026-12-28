@@ -30,7 +30,7 @@ public sealed class SqliteScanSessionStore : IScanSessionStore
         CREATE TABLE ScanNodes (
             NodeId        TEXT NOT NULL PRIMARY KEY,
             ParentId      TEXT NULL,
-            Type          INTEGER NOT NULL CHECK (Type BETWEEN 2 AND 6),
+            Type          INTEGER NOT NULL CHECK (Type BETWEEN 2 AND 10),
             Name          TEXT NOT NULL,
             Path          TEXT NOT NULL,
             Position      INTEGER NOT NULL CHECK (Position BETWEEN 1 AND 128),

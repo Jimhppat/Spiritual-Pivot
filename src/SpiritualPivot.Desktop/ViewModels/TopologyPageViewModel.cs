@@ -14,6 +14,7 @@ public sealed class TopologyPageViewModel : INotifyPropertyChanged
     // 共用编辑会话，保存后会重新签出。
     internal TopologyEditor? Editor => _editor;
     internal TopologyProfile Profile => _editor?.Profile ?? TopologyProfile.Full;
+    internal IReadOnlyList<NodeType> UsedLevels => _editor?.GetUsedLevels() ?? [];
 
     public IReadOnlyList<TopologyNodeViewModel> Roots { get; private set; } = [];
     public bool HasProject => Project is not null;
@@ -21,6 +22,8 @@ public sealed class TopologyPageViewModel : INotifyPropertyChanged
     internal Guid RootId => _editor?.Root.Id ?? Guid.Empty;
     public int MaximumCount => TopologyTree.MaxChildrenPerNode;
     public bool CanConfigure => SelectedNode?.ChildTypeName is not null;
+    public bool HasFixtureHolders => Profile.AllowNestedFixtures && SelectedNode is { } node &&
+        _editor!.EnumerateNodes(node.Id).Any(item => item.Type == Profile.FixtureHolder);
     public int CurrentCount => SelectedNode?.Children.Count ?? 0;
     public bool HasPendingCount => CanConfigure && TargetCount != CurrentCount;
     public int? TargetCount => int.TryParse(CountText, out var count) && count >= 0 && count <= MaximumCount
@@ -60,7 +63,7 @@ public sealed class TopologyPageViewModel : INotifyPropertyChanged
             field = value;
             CountText = CurrentCount.ToString();
             BarcodeText = CurrentBarcodeCount.ToString();
-            Notify(nameof(SelectedNode), nameof(CanConfigure), nameof(CurrentCount),
+            Notify(nameof(SelectedNode), nameof(CanConfigure), nameof(CurrentCount), nameof(HasFixtureHolders),
                 nameof(CanConfigureBarcodes), nameof(CurrentBarcodeCount));
         }
     }
@@ -162,8 +165,7 @@ public sealed class TopologyPageViewModel : INotifyPropertyChanged
             Notify(nameof(Roots), nameof(HasUnsavedChanges), nameof(CanSave),
                 nameof(CanGenerateTopology), nameof(Status));
             SelectedNode = root;
-            CountText = CurrentCount.ToString();
-            Notify(nameof(CurrentCount));
+            ShowCurrentCount();
         }
         catch
         {
@@ -192,11 +194,25 @@ public sealed class TopologyPageViewModel : INotifyPropertyChanged
             if (!await confirmReduction(message)) return false;
         }
 
-        _editor.SetChildCount(node.Id, count);
+        _editor.SetChildCount(node.Id, count, node.ChildKind?.Type);
         node.RefreshChildren();
-        CountText = CurrentCount.ToString();
-        Notify(nameof(CurrentCount));
+        ShowCurrentCount();
         return true;
+    }
+
+    /// <summary>按方案重建选中范围的治具，保存项目后生效。</summary>
+    internal void RebuildFixtures(RegularTopologyPlan plan)
+    {
+        if (IsBusy || HasPendingCount || SelectedNode is not { } node || _editor is null) return;
+        _editor.RebuildFixtures(node.Id, plan);
+        node.RefreshSubtree();
+        ShowCurrentCount();
+    }
+
+    private void ShowCurrentCount()
+    {
+        CountText = CurrentCount.ToString();
+        Notify(nameof(CurrentCount), nameof(HasFixtureHolders));
     }
 
     public async Task SaveAsync()
@@ -220,16 +236,26 @@ public sealed class TopologyPageViewModel : INotifyPropertyChanged
         }
     }
 
-    internal int CountBarcodeTargets(Guid scopeNodeId, NodeType? targetType, int? desiredCount = null)
+    internal int CountBarcodeTargets(Guid scopeNodeId, NodeType? targetType, int? desiredCount = null) =>
+        _editor is null ? 0 : FindBarcodeTargets(_editor, scopeNodeId, targetType, desiredCount).Count();
+
+    private static IEnumerable<TopologyNode> FindBarcodeTargets(
+        TopologyEditor editor, Guid scopeNodeId, NodeType? targetType, int? desiredCount) =>
+        editor.EnumerateNodes(scopeNodeId).Where(node => node.Type != NodeType.Project &&
+                                                         (targetType is null || node.Type == targetType) &&
+                                                         (desiredCount is null || node.BarcodeCount != desiredCount));
+
+    internal Task ApplyBarcodeDefaultsAsync(BarcodeDefaultProfile defaults) =>
+        CommitBarcodesAsync(editor => editor.SetBarcodeDefaults(defaults));
+
+    internal async Task ApplyBarcodeBatchAsync(Guid scopeNodeId, NodeType? targetType, int barcodeCount)
     {
-        if (_editor is null) return 0;
-        return _editor.EnumerateNodes(scopeNodeId)
-            .Count(node => node.Type != NodeType.Project &&
-                          (targetType is null || node.Type == targetType) &&
-                          (desiredCount is null || node.BarcodeCount != desiredCount));
+        if (CountBarcodeTargets(scopeNodeId, targetType, barcodeCount) == 0) return;
+        await CommitBarcodesAsync(editor => editor.SetBarcodeCount(
+            [.. FindBarcodeTargets(editor, scopeNodeId, targetType, barcodeCount).Select(node => node.Id)], barcodeCount));
     }
 
-    internal async Task ApplyBarcodeDefaultsAsync(BarcodeDefaultProfile defaults)
+    private async Task CommitBarcodesAsync(Action<TopologyEditor> edit)
     {
         if (IsBusy || Project is not { } project || _editor is not { } editor)
             throw new InvalidOperationException("当前没有可编辑的项目。");
@@ -239,42 +265,7 @@ public sealed class TopologyPageViewModel : INotifyPropertyChanged
         {
             await Task.Run(() =>
             {
-                editor.SetBarcodeDefaults(defaults);
-                editor.Save();
-            });
-            _editor = await Task.Run(() => new TopologyEditor(project));
-            ProjectSaved?.Invoke();
-            Notify(nameof(BarcodeDefaults), nameof(HasUnsavedChanges), nameof(CanSave), nameof(Status));
-            BarcodeText = CurrentBarcodeCount.ToString();
-        }
-        finally
-        {
-            IsBusy = false;
-        }
-    }
-
-    internal async Task ApplyBarcodeBatchAsync(
-        Guid scopeNodeId,
-        NodeType? targetType,
-        int barcodeCount)
-    {
-        if (IsBusy || Project is not { } project || _editor is not { } editor)
-            throw new InvalidOperationException("当前没有可编辑的项目。");
-
-        var nodeIds = editor.EnumerateNodes(scopeNodeId)
-            .Where(node => node.Type != NodeType.Project &&
-                           (targetType is null || node.Type == targetType) &&
-                           node.BarcodeCount != barcodeCount)
-            .Select(node => node.Id)
-            .ToArray();
-        if (nodeIds.Length == 0) return;
-
-        IsBusy = true;
-        try
-        {
-            await Task.Run(() =>
-            {
-                editor.SetBarcodeCount(nodeIds, barcodeCount);
+                edit(editor);
                 editor.Save();
             });
             _editor = await Task.Run(() => new TopologyEditor(project));

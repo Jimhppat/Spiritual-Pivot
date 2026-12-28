@@ -6,7 +6,7 @@ namespace SpiritualPivot.Desktop.ViewModels;
 
 internal sealed record OwnerLevel(PointOwnerKind? Kind, NodeType? Type = null)
 {
-    public override string ToString() => Type is { } type ? $"物理层 · {TopologyNodeViewModel.Label(type)}"
+    public override string ToString() => Type is { } type ? $"物理层 · {NodeTypes.LabelOf(type)}"
         : Kind is { } kind ? PointOwnerChoices.Label(kind) : "未绑定";
 }
 
@@ -37,7 +37,7 @@ internal sealed class PointOwnerChoices(TopologyEditor editor)
     public string Describe(PointOwner? owner) => owner is null ? "未绑定" : $"{Label(owner.Kind)} / {PathOf(owner)}";
 
     public OwnerLevel[] Levels { get; } = [new(null),
-        .. editor.Profile.EnabledLevels.Select(level => new OwnerLevel(PointOwnerKind.Physical, level)),
+        .. editor.GetUsedLevels().Select(level => new OwnerLevel(PointOwnerKind.Physical, level)),
         new(PointOwnerKind.Control), new(PointOwnerKind.TemperatureZone)];
 
     public OwnerLevel LevelOf(PointOwner? owner) => new(owner?.Kind,

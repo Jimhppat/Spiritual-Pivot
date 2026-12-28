@@ -148,7 +148,7 @@ public sealed class TopologyTreeTests
 
     [Theory]
     [InlineData((NodeType)0)]
-    [InlineData((NodeType)7)]
+    [InlineData((NodeType)11)]
     [InlineData((NodeType)(-1))]
     public void AddNode_RejectsUndefinedNodeType(NodeType invalidType)
     {

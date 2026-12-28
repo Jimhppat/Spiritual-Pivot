@@ -15,6 +15,7 @@ public sealed class TopologyEditor
     private readonly ChannelDraft _channels;
     private readonly BusDeviceDraft _busDevices;
     private readonly ChannelBindingDraft _bindings;
+    private readonly NodeStructureDraft _structure;
     private BarcodeDefaultProfile _barcodeDefaults;
     private bool _hasChanges;
     private bool _hasTopologyChanges;
@@ -35,6 +36,7 @@ public sealed class TopologyEditor
         _channels = new ChannelDraft(_snapshot, project.GetChannels());
         _busDevices = new BusDeviceDraft(project.GetBuses(), project.GetDevices(), project.GetPoints());
         _bindings = new ChannelBindingDraft(_channels, _busDevices, project.GetChannelBindings());
+        _structure = new NodeStructureDraft(_snapshot, _channels, _bindings, _busDevices, _controlGroups, _temperatureZones);
     }
 
     public TopologyNode Root => _snapshot.Root;
@@ -63,22 +65,11 @@ public sealed class TopologyEditor
         ArgumentOutOfRangeException.ThrowIfNegative(targetCount);
         ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(targetCount, children.Count);
 
-        var targets = GetRemovalTargets(children, children.Count - targetCount);
-        channelCount = 0;
-        releasedPointCount = 0;
-        var points = _busDevices.Points.Where(point => point.NodeId.HasValue).ToLookup(point => point.NodeId!.Value);
-        var descendantCount = 0;
-        foreach (var target in targets)
-        {
-            foreach (var node in _snapshot.EnumerateDepthFirst(target.Id))
-            {
-                if (node.Id != target.Id) descendantCount++;
-                channelCount += _channels.GetCount(node.Id);
-                releasedPointCount += points[node.Id].Count();
-            }
-        }
-
-        return (targets, descendantCount);
+        var targets = _structure.GetTrailing(parentId, children.Count - targetCount);
+        var impact = _structure.Measure(targets);
+        channelCount = impact.Channels;
+        releasedPointCount = impact.Points;
+        return (targets, impact.Nodes - targets.Length);
     }
 
     public void GenerateRegularTopology(RegularTopologyPlan plan, CancellationToken cancellationToken = default)
@@ -101,7 +92,8 @@ public sealed class TopologyEditor
         }
     }
 
-    public IReadOnlyList<TopologyNode> SetChildCount(Guid parentId, int targetCount)
+    /// <param name="childType">下级类型，不填时沿用已有的或首选的。</param>
+    public IReadOnlyList<TopologyNode> SetChildCount(Guid parentId, int targetCount, NodeType? childType = null)
     {
         EnsureSessionEditable();
         if (targetCount < 0 || targetCount > TopologyTree.MaxChildrenPerNode)
@@ -109,18 +101,57 @@ public sealed class TopologyEditor
                 nameof(targetCount), targetCount, $"目标子节点数量必须在 0..{TopologyTree.MaxChildrenPerNode} 范围内。");
 
         var parent = _snapshot.GetNode(parentId);
-        var allowedChildType = Profile.GetAllowedChildType(parent.Type)
-            ?? throw new InvalidOperationException($"节点类型 {parent.Type} 为最低层级，不允许作为可调整子节点的父节点。");
-
         var currentChildren = _snapshot.GetChildren(parentId);
-        if (targetCount == currentChildren.Count) return Array.Empty<TopologyNode>();
-        if (targetCount > currentChildren.Count)
-        {
-            AddChildren(parentId, allowedChildType, currentChildren, targetCount - currentChildren.Count);
-            return Array.Empty<TopologyNode>();
-        }
+        var type = childType ?? (currentChildren.Count > 0 ? currentChildren[0].Type : Profile.GetAllowedChildType(parent.Type))
+            ?? throw new InvalidOperationException($"节点类型 {parent.Type} 为最低层级，不允许作为可调整子节点的父节点。");
+        if (!Profile.CanHaveChildType(parent.Type, type))
+            throw new ArgumentException($"{NodeTypes.LabelOf(parent.Type)}下面不能放{NodeTypes.LabelOf(type)}。", nameof(childType));
+        if (currentChildren.Count > 0 && currentChildren[0].Type != type)
+            throw new InvalidOperationException("已有下级时不能更换类型，请先把数量改为 0。");
 
-        return RemoveChildren(currentChildren, currentChildren.Count - targetCount);
+        if (targetCount == currentChildren.Count) return Array.Empty<TopologyNode>();
+        return EditStructure(() =>
+        {
+            if (targetCount < currentChildren.Count)
+                return _structure.Remove(_structure.GetTrailing(parentId, currentChildren.Count - targetCount));
+            _structure.Add(parentId, type, targetCount - currentChildren.Count, _barcodeDefaults.Get(type));
+            return Array.Empty<TopologyNode>();
+        });
+    }
+
+    /// <summary>范围内直接放治具或产品位的节点，单层项目为空。</summary>
+    public IReadOnlyList<TopologyNode> GetFixtureHolders(Guid scopeNodeId) => !Profile.AllowNestedFixtures ? []
+        : [.. _snapshot.EnumerateDepthFirst(scopeNodeId).Where(node => node.Type == Profile.FixtureHolder)];
+
+    /// <summary>重建范围内的治具前，统计会移除多少内容。</summary>
+    public RemovalImpact PreviewFixtureRebuild(Guid scopeNodeId) =>
+        _structure.Measure(GetFixtureHolders(scopeNodeId).SelectMany(holder => _snapshot.GetChildren(holder.Id)));
+
+    /// <summary>清空范围内的治具和产品位，再按方案生成。</summary>
+    public void RebuildFixtures(Guid scopeNodeId, RegularTopologyPlan plan)
+    {
+        EnsureSessionEditable();
+        ArgumentNullException.ThrowIfNull(plan);
+        var holders = GetFixtureHolders(scopeNodeId);
+        if (holders.Count == 0) throw new InvalidOperationException("所选范围内没有可以设置治具的节点。");
+        if (plan.Profile != Profile || !Profile.CanHaveChildType(Profile.FixtureHolder, plan.Levels[0]))
+            throw new InvalidOperationException("治具方案与项目启用的层级不一致。");
+        if (!plan.FitsInMemory) throw new InvalidOperationException("预计节点数超出当前可用内存，请减少数量。");
+
+        EditStructure(() =>
+        {
+            var removed = _structure.Remove(holders.SelectMany(holder => _snapshot.GetChildren(holder.Id)));
+            foreach (var holder in holders) plan.Populate(_snapshot, holder.Id, _barcodeDefaults);
+            return removed;
+        });
+    }
+
+    /// <summary>项目用到的层级，还没有节点时列出全部。</summary>
+    public IReadOnlyList<NodeType> GetUsedLevels()
+    {
+        if (!Profile.AllowNestedFixtures || _snapshot.NodeCount == 1) return [.. Profile.EnabledLevels];
+        var used = _snapshot.Nodes.Select(static node => node.Type).ToHashSet();
+        return [.. Profile.EnabledLevels.Where(type => type.FixtureLevel() == 0 || used.Contains(type))];
     }
 
     public void SetBarcodeCount(Guid nodeId, int barcodeCount) => SetBarcodeCount([nodeId], barcodeCount);
@@ -335,46 +366,14 @@ public sealed class TopologyEditor
         return count;
     }
 
-    private void AddChildren(Guid parentId, NodeType childType, IReadOnlyList<TopologyNode> existing, int addCount)
+    private T EditStructure<T>(Func<T> action)
     {
-        var existingNames = new HashSet<string>(existing.Count + addCount, TopologyTree.NameComparer);
-        foreach (var child in existing) existingNames.Add(child.Name);
-
-        var prefix = RegularTopologyPlan.GetDefaultNamePrefix(childType);
-        var nextSequence = 1;
         try
         {
-            for (var i = 0; i < addCount; i++)
-            {
-                string nextName;
-                do { nextName = $"{prefix}{nextSequence++:D2}"; } while (!existingNames.Add(nextName));
-                _snapshot.AddNode(parentId, childType, nextName, _barcodeDefaults.Get(childType));
-            }
-
+            var result = action();
             _hasChanges = true;
             _hasTopologyChanges = true;
-        }
-        catch { _isFaulted = true; throw; }
-    }
-
-    private TopologyNode[] GetRemovalTargets(IReadOnlyList<TopologyNode> existing, int removeCount) =>
-        existing.OrderByDescending(child => _snapshot.GetPosition(child.Id)).Take(removeCount).ToArray();
-
-    private IReadOnlyList<TopologyNode> RemoveChildren(IReadOnlyList<TopologyNode> existing, int removeCount)
-    {
-        var targets = GetRemovalTargets(existing, removeCount);
-        var removedNodes = new List<TopologyNode>(removeCount);
-        try
-        {
-            foreach (var target in targets) removedNodes.AddRange(_snapshot.RemoveNode(target.Id));
-            _channels.RemoveByNodes(removedNodes);
-            _bindings.Prune();
-            _busDevices.ReleaseOwners(PointOwnerKind.Physical, removedNodes.Select(node => node.Id));
-            _controlGroups.PruneMissing();
-            _temperatureZones.PruneMissing();
-            _hasChanges = true;
-            _hasTopologyChanges = true;
-            return Array.AsReadOnly(removedNodes.ToArray());
+            return result;
         }
         catch { _isFaulted = true; throw; }
     }

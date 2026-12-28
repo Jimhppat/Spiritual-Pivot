@@ -2,8 +2,8 @@
 
 | 项 | 内容 |
 |---|---|
-| 状态 | 已实现物理拓扑、分级控制组和温区、逻辑通道、通道映射、点位归属、项目保存及桌面编辑 |
-| 日期 | 2026-12-26 |
+| 状态 | 已实现物理拓扑、多层治具、分级控制组和温区、逻辑通道、通道映射、点位归属、项目保存及桌面编辑 |
+| 日期 | 2026-12-28 |
 | 技术栈 | .NET 10 / C# 14 / SQLite + Dapper |
 | 涉及工程 | `Kernel`、`Application`、`Persistence`、`Desktop` |
 
@@ -13,7 +13,7 @@
 
 这个模块用来描述老化测试设备的**静态物理结构**、**节点分组（控制组与温区）**以及**挂载在物理节点上的逻辑通道**，并负责整套项目数据的原子落盘与并发防覆盖。
 
-- **管什么**：项目物理拓扑树、按项目启用中间层（8 种层级组合）、一键生成规则拓扑、控制组、温区、物理节点上的逻辑通道、通道映射、条码数量默认值配置、编辑草稿与原子保存。
+- **管什么**：项目物理拓扑树、按项目启用中间层、同一项目混用不同层数的治具、一键生成规则拓扑、控制组、温区、物理节点上的逻辑通道、通道映射、条码数量默认值配置、编辑草稿与原子保存。
 - **不管什么**：扫码运行记录（见 [条码配置与深度优先扫码](scanning.md)）、串口/TCP 总线与模块配置（见 [项目总线、模块与连接管理](connectivity.md)）、硬件通信与实时通道状态（见 [硬件接入、运行层与仿真](device-access.md)）。
 
 ```mermaid
@@ -31,9 +31,9 @@ flowchart LR
 
 ---
 
-## 2. 六层物理拓扑与项目级层级开关
+## 2. 物理拓扑与项目级层级开关
 
-物理节点固定采用 6 级 `NodeType` 枚举（数值直接用于 SQLite 持久化，禁止更改已有映射）：
+物理节点固定采用 `NodeType` 枚举（数值直接用于 SQLite 持久化，禁止更改已有映射）：
 
 | 枚举值 | 名称 | 是否可关闭 | 说明 |
 |---|---|---|---|
@@ -43,8 +43,9 @@ flowchart LR
 | `4` | `Slot` | 可选 | 槽位（由 `TopologyProfile.EnableSlot` 控制） |
 | `5` | `Fixture` | 可选 | 治具（由 `TopologyProfile.EnableFixture` 控制） |
 | `6` | `ProductPosition` | 必选 | 产品位（叶子节点） |
+| `7`–`10` | `Fixture2`–`Fixture5` | 可选 | 二级到五级治具，见[多层治具](#多层治具) |
 
-三个开关形成 8 种合法路径，新建项目时确定，项目内所有节点统一遵循：
+三个开关新建项目时确定，之后不能改。治具只有一层时有 8 种路径，项目内所有节点统一遵循：
 
 | 层 | 槽位 | 治具 | 柜体以下的实际路径 |
 |---|---|---|---|
@@ -57,9 +58,18 @@ flowchart LR
 | 开 | 开 | 关 | 层 → 槽位 → 产品位 |
 | 开 | 开 | 开 | 层 → 槽位 → 治具 → 产品位 |
 
+### 多层治具
+新建项目时选“治具层数”0 到 5。选 0 时整个项目不用治具；选 1 到 5 时先按这个层数统一生成，之后各处可以改成不同的层数（`TopologyProfile.AllowNestedFixtures`）。
+
+- 最下面的结构层（槽位，没有时是层或柜体）可以放治具，也可以直接放产品位。治具下面放下一级治具或产品位，第五级只能放产品位。
+- 同一个上级下面只能放同一种节点，不能既有治具又有产品位。
+- **设置治具**：在拓扑页选中槽位只改这一个，选中它的上级就改下面的全部槽位。填层数和每级数量后整体重建，弹窗预填第一个槽位现有的结构。原来的治具和产品位连同通道、映射一起删除，分组成员移出，PLC 点位保留但清除归属，确定前显示数量。保存项目后生效，所以先定好治具再配通道。
+- **逐个调整**：节点没有下级时可以选“下级”放什么，已有下级时要先把数量改为 0。
+- 条码设置和点位的所属层级只列出用到的治具级别，空项目列出全部。
+
 ### 关键规则
 - **标识与编号**：所有节点、分组、通道均使用合法 **UUID v7**；同一父节点下子节点物理位置编号 `1..128`，按物理编号排序。
-- **一键生成规则拓扑**：`RegularTopologyPlan` 支持为每个启用层级指定 `1..128` 数量，新建项目与空项目重新生成共用 `PopulateEmptyTree`。
+- **一键生成规则拓扑**：`RegularTopologyPlan` 支持为每一级指定 `1..128` 数量，新建项目与空项目重新生成共用 `PopulateEmptyTree`，设置治具用 `ForFixtures` 只生成治具和产品位。
 - **级联删除预览**：手动把子节点数量改为 0 或缩减数量时，会级联移除被删节点的全部后代、关联通道和失效的分组成员；桌面端保存前需弹窗预览删除范围并确认。
 - **空项目与手动搭树**：可通过 `TopologyProject.CreateEmpty(directory, name, profile)` 创建空项目，再用 `TopologyEditor.SetChildCount` 逐步搭建。
 
@@ -163,8 +173,9 @@ public interface ITopologyProject
 
 ### 5.1 项目 SQLite 表一览
 - `TopologyNodes`：节点表（含 `BarcodeCount`，约束 `0..64` 且根节点为 0）
-- `ProjectTopology`：`user_version = 1` 时存在，保存一条与根 UUID 匹配的层级开关配置
-- `ProjectSettings`：可选表，保存五类非根节点的默认条码数量
+- `ProjectTopology`：`user_version` 为 `1` 或 `2` 时存在，保存一条与根 UUID 匹配的层级开关配置。`2` 表示允许多层治具，新建时治具层数选 1 以上的项目使用
+- `ProjectSettings`：可选表，保存柜体、层、槽位、治具和产品位的默认条码数量
+- `NestedFixtureDefaults`：`user_version = 2` 时必须存在，保存二级到五级治具的默认条码数量
 - `ControlGroups` / `ControlGroupMembers`：可选表，保存控制组与成员
 - `TemperatureZones` / `TemperatureZoneMembers`：可选表，保存温区与成员，结构同控制组；旧项目第一次保存温区时创建
 - `ChannelTwins`：可选表，保存物理节点上的逻辑通道。旧表没有 `Function` 列，按“未选功能”读取，第一次修改通道并保存时补上。旧程序修改通道后保存，会清空功能
@@ -174,6 +185,7 @@ public interface ITopologyProject
 ### 5.2 兼容与安全防线
 - 两张分区表的 `ParentId` 分别引用本表。旧表缺列时按平级读取，提交分区变更时才补列。打开旧项目不迁移数据。首次保存新配置前请保留整个项目目录副本，旧程序可能忽略或覆盖新关系，回退时用原副本。
 - **旧版兼容**：`user_version = 0` 且无 `ProjectTopology` 表的旧项目按完整六层读取，打开、编辑与保存均不强制升级拓扑格式。当前不提供跨层级组合迁移或格式降级。
+- **单层治具项目**：`user_version` 为 `0` 或 `1` 的项目保持每处一层治具，不能改成多层，保存后版本不变。旧程序打开 `user_version = 2` 的项目会提示不支持。
 - **旧版点位绑定**：旧项目的 `ChannelPoints` 表把点位挂在通道上，打开时把开始写参数 1、停止写参数 0 的转成点位的“启停”功能，下次保存时删除旧表。其余的无法转换，记一条警告日志，保存后不再保留。
 - **结构与损坏校验**：打开、重载与写入前均校验表结构、列数、外键和层级冲突；发现未知版本、缺表、缺列、多余列或非法开关直接中止并给出具体原因。
 - **并发与防覆盖**：`ProjectAccessLock` 提供跨进程互斥锁；`TopologyProject` 写入前核对数据库基线与 `.positions.json` 字节摘要（CAS），若其他实例改过文件则拒绝覆盖并要求重载；写失败时回滚数据库并恢复位置文件。
@@ -183,5 +195,5 @@ public interface ITopologyProject
 ## 6. 验证
 
 ```powershell
-dotnet test tests/SpiritualPivot.Kernel.Tests/SpiritualPivot.Kernel.Tests.csproj --filter "FullyQualifiedName~TopologyTreeTests|FullyQualifiedName~TopologyProfileTests|FullyQualifiedName~TopologyEditorTests|FullyQualifiedName~TopologyProjectPersistenceTests|FullyQualifiedName~ControlGroupTests|FullyQualifiedName~TemperatureZoneTests|FullyQualifiedName~ZonePointTests|FullyQualifiedName~ChannelTwinTests|FullyQualifiedName~ChannelBindingTests|FullyQualifiedName~ChannelFunctionTests|FullyQualifiedName~PointFunctionTests|FullyQualifiedName~T001"
+dotnet test tests/SpiritualPivot.Kernel.Tests/SpiritualPivot.Kernel.Tests.csproj --filter "FullyQualifiedName~TopologyTreeTests|FullyQualifiedName~TopologyProfileTests|FullyQualifiedName~NestedFixtureTests|FullyQualifiedName~FixtureLayoutViewModelTests|FullyQualifiedName~TopologyEditorTests|FullyQualifiedName~TopologyProjectPersistenceTests|FullyQualifiedName~ControlGroupTests|FullyQualifiedName~TemperatureZoneTests|FullyQualifiedName~ZonePointTests|FullyQualifiedName~ChannelTwinTests|FullyQualifiedName~ChannelBindingTests|FullyQualifiedName~ChannelFunctionTests|FullyQualifiedName~PointFunctionTests|FullyQualifiedName~T001"
 ```
