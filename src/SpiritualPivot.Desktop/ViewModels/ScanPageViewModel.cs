@@ -18,6 +18,9 @@ public sealed class ScanPageViewModel : INotifyPropertyChanged, IDisposable
 
     public bool HasProject => _project is not null;
     public bool HasSession => _service is not null;
+
+    /// <summary>打开会话后录入或清空过条码。</summary>
+    internal bool HasChanges { get; private set; }
     public bool CanScan => _service is { Session.IsComplete: false } && !IsBusy;
     public string? SessionsDirectory =>
         _project is null ? null : SqliteScanSessionStore.GetSessionsDirectory(_project.DatabaseFilePath, IsSimulated);
@@ -236,6 +239,7 @@ public sealed class ScanPageViewModel : INotifyPropertyChanged, IDisposable
             ClearSession();
             _store = store;
             _service = new ScanSessionService(session, store, AppBlackBox.Recorder);
+            HasChanges = false;
             Nodes = session.Nodes.Select(static node => new ScanNodeItemViewModel(node)).ToArray();
             NotifySession();
             RefreshCursor();
@@ -273,6 +277,7 @@ public sealed class ScanPageViewModel : INotifyPropertyChanged, IDisposable
 
     private void Refresh(Guid nodeId)
     {
+        HasChanges = true;
         Nodes.First(item => item.NodeId == nodeId).Refresh();
         Notify(nameof(Progress), nameof(CanScan));
         RefreshCursor();

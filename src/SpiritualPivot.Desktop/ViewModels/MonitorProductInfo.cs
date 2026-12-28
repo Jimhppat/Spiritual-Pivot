@@ -1,7 +1,9 @@
 using SpiritualPivot.Application.Devices;
 using SpiritualPivot.Application.Monitoring;
+using SpiritualPivot.Application.Runs;
 using SpiritualPivot.Application.Topology;
 using SpiritualPivot.Kernel.Channels;
+using SpiritualPivot.Kernel.Runs;
 using SpiritualPivot.Kernel.Topology;
 
 namespace SpiritualPivot.Desktop.ViewModels;
@@ -78,6 +80,13 @@ internal sealed record MonitorProductInfo(
     }
 }
 
+/// <summary>产品在所属控制组中的状态和配方。</summary>
+internal sealed record MonitorProductStatus(RunProductState State, ConsoleRecipeOption Recipe)
+{
+    /// <summary>没选配方的产品显示空闲。</summary>
+    public static string TextOf(MonitorProductStatus? status) => status is null ? "空闲" : GroupRunText.Of(status.State);
+}
+
 /// <summary>字段名与值。</summary>
 internal sealed record MonitorField(string Label, string Value);
 
@@ -99,12 +108,13 @@ internal sealed record MonitorProductDetail(
     public bool HasChannels => Channels.Count > 0;
 
     /// <param name="info">产品静态信息。</param>
-    /// <param name="recipe">所属控制组当前的配方。</param>
+    /// <param name="status">产品的状态和配方，没选配方时为空。</param>
     /// <param name="scans">条码查询结果，查询中为 null。</param>
     /// <param name="runtime">当前运行层，未接入时为 null。</param>
     public static MonitorProductDetail Create(
-        MonitorProductInfo info, ConsoleRecipeOption? recipe, MonitorScanResult? scans, ChannelRuntime? runtime)
+        MonitorProductInfo info, MonitorProductStatus? status, MonitorScanResult? scans, ChannelRuntime? runtime)
     {
+        var recipe = status?.Recipe;
         var channels = info.Channels.Select(item => new MonitorChannelRow(item.Name, item.Function, item.Target,
             runtime is null ? NoRuntime : TextOf(runtime.GetPhase(item.Channel.Id)))).ToArray();
         var group = info.ControlGroupPath ?? "未分配";
@@ -116,7 +126,8 @@ internal sealed record MonitorProductDetail(
                 new("SN", DescribeBarcodes(info, scans, barcodes)),
                 new("控制组", group),
                 new("配方", recipe?.Recipe.Name ?? MissingRecipe(info)),
-                new("状态", Summarize(channels, runtime))
+                new("状态", MonitorProductStatus.TextOf(status)),
+                new("通道", Summarize(channels, runtime))
             ],
             [
                 new("产品位", info.Name),

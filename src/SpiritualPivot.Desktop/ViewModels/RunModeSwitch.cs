@@ -1,5 +1,6 @@
 using SpiritualPivot.Application.BlackBox;
 using SpiritualPivot.Application.Devices;
+using SpiritualPivot.Application.Runs;
 using SpiritualPivot.Application.Topology;
 using SpiritualPivot.Desktop.Logging;
 using SpiritualPivot.Kernel.BlackBox;
@@ -18,6 +19,9 @@ internal sealed class RunModeSwitch(TopologyPageViewModel topology, ConnectionPa
 
     /// <summary>当前通道运行层，未接入时为 null。</summary>
     public ChannelRuntime? Runtime { get; private set; }
+
+    /// <summary>自检与老化的运行器，只在仿真时有。</summary>
+    public GroupRunner? Runner { get; private set; }
 
     public Task SwitchAsync(bool simulating) => topology.RunExclusiveAsync(async () =>
     {
@@ -45,19 +49,26 @@ internal sealed class RunModeSwitch(TopologyPageViewModel topology, ConnectionPa
             AppLog.For("运行").Information("通道或控制范围已变化，仿真重新开始，所有输出为关闭");
         RetireSimulation();
         Runtime = project is null ? null : Simulation.Start(channels, AppBlackBox.Recorder);
+        Runner = Runtime is null ? null : new GroupRunner(Runtime, AppBlackBox.Recorder);
         (_project, _channels) = (project, channels);
     }
 
     private void RetireSimulation()
     {
-        if (Runtime is not { } runtime) return;
-        Runtime = null;
-        _retiring = _retiring.IsCompleted ? StopAsync(runtime) : Task.WhenAll(_retiring, StopAsync(runtime));
+        if (Runtime is not { } runtime || Runner is not { } runner) return;
+        (Runtime, Runner) = (null, null);
+        var stopping = StopAsync(runner, runtime);
+        _retiring = _retiring.IsCompleted ? stopping : Task.WhenAll(_retiring, stopping);
     }
 
-    private static async Task StopAsync(ChannelRuntime runtime)
+    // 先停运行器，避免它向已结束的通道下发。
+    private static async Task StopAsync(GroupRunner runner, ChannelRuntime runtime)
     {
-        try { await runtime.DisposeAsync(); }
+        try
+        {
+            await runner.DisposeAsync();
+            await runtime.DisposeAsync();
+        }
         catch (Exception ex) { AppLog.Failure("运行", "结束仿真失败", ex); }
     }
 

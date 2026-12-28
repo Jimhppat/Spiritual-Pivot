@@ -16,7 +16,7 @@ public sealed class MonitorPageViewModel : INotifyPropertyChanged, IDisposable
     private MonitorScanResult? _scans;
     private CancellationTokenSource? _scanRefresh;
     private int _scanGeneration;
-    private Func<Guid, ConsoleRecipeOption?>? _resolveRecipe;
+    private Func<Guid, MonitorProductStatus?>? _readStatus;
     private Func<ChannelRuntime?>? _getRuntime;
     private Func<MonitorScanSource>? _captureScans;
 
@@ -74,21 +74,26 @@ public sealed class MonitorPageViewModel : INotifyPropertyChanged, IDisposable
         ProductDataChanged?.Invoke();
     }
 
-    /// <summary>接入配方、运行层与条码的读取方法。</summary>
+    /// <summary>接入产品状态、运行层与条码的读取方法。</summary>
     internal void ConfigureSources(
-        Func<Guid, ConsoleRecipeOption?> resolveRecipe,
+        Func<Guid, MonitorProductStatus?> readStatus,
         Func<ChannelRuntime?> getRuntime,
         Func<MonitorScanSource> captureScans) =>
-        (_resolveRecipe, _getRuntime, _captureScans) = (resolveRecipe, getRuntime, captureScans);
+        (_readStatus, _getRuntime, _captureScans) = (readStatus, getRuntime, captureScans);
+
+    /// <summary>产品格显示的文字和颜色，和控制台一致。</summary>
+    internal (string Text, ProductTone Tone) StateOf(Guid productId)
+    {
+        var status = _readStatus?.Invoke(productId);
+        return (MonitorProductStatus.TextOf(status), ProductTones.Of(status?.State));
+    }
 
     internal MonitorProductInfo? GetProductInfo(Guid productId) => _products.GetValueOrDefault(productId);
 
-    /// <summary>按当前配方、条码与通道阶段生成详情。</summary>
+    /// <summary>按当前状态、条码与通道阶段生成详情。</summary>
     internal MonitorProductDetail? DescribeProduct(Guid productId) =>
         GetProductInfo(productId) is { } info
-            ? MonitorProductDetail.Create(info,
-                info.ControlGroupId is Guid groupId ? _resolveRecipe?.Invoke(groupId) : null, _scans, _getRuntime?.Invoke())
-            : null;
+            ? MonitorProductDetail.Create(info, _readStatus?.Invoke(productId), _scans, _getRuntime?.Invoke()) : null;
 
     /// <summary>选中当前柜体的产品，已选中时保持选中。</summary>
     internal bool TryActivateProduct(Guid productId)

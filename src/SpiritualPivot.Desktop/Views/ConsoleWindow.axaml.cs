@@ -63,8 +63,13 @@ public partial class ConsoleWindow : Window
     private async void OnStartClick(object? sender, RoutedEventArgs e) =>
         await RunAsync(sender, "启动失败", item => item.StartAsync());
 
-    private async void OnStopClick(object? sender, RoutedEventArgs e) =>
-        await RunAsync(sender, "停止失败", item => item.StopAsync());
+    private async void OnStopClick(object? sender, RoutedEventArgs e) => await RunAsync(sender, "停止失败", async item =>
+    {
+        // 确认期间状态可能已变，以确认前的操作为准。
+        if (item.StopConfirmation is not { } message) return await item.StopAsync();
+        if (!await ProjectDialog.ConfirmAsync(this, $"结束{item.Name}", message, "结束")) return null;
+        return item.StopConfirmation is null ? "运行状态已变化，本次没有结束，请查看当前状态。" : await item.StopAsync();
+    });
 
     private async Task RunAsync(object? sender, string failure, Func<ConsoleItemViewModel, Task<string?>> action)
     {
@@ -91,6 +96,7 @@ public partial class ConsoleWindow : Window
             if (_scan != scan) return;
             _scanDialog = new ControlGroupScanDialog(scan);
             await _scanDialog.ShowDialog(this);
+            if (scan.HasChanges) console.ResetAfterScan(group.GroupId);
         }
         catch (Exception ex) { await ShowErrorAsync("无法开始扫码", ex); }
         finally

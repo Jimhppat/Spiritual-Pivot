@@ -59,7 +59,8 @@ public partial class MainWindow : Window
         _recipes = new RecipePageViewModel(recipeStore, flowStore, _settings.RecipeDirectory, flowDir);
         _flows = new FlowsPageViewModel(flowStore, flowDir, _recipes.RecipesReferencingFlow);
         _run = new RunModeSwitch(_topology, _connections);
-        _console = new ConsoleViewModel(_run, _connections, recipeStore, flowStore, _settings.RecipeDirectory, flowDir);
+        _console = new ConsoleViewModel(_run, _connections, recipeStore, flowStore, _settings.RecipeDirectory, flowDir,
+            _scan.CaptureMonitorSource, () => _settings.DebouncePolicy);
         _reset = new ResetViewModel(_run, _connections);
         _pages = new MainPages(
             this, _monitor, _partitions, _parameters, _channelMap,

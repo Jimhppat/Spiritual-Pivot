@@ -35,8 +35,10 @@ public sealed class ChannelRuntimeTests
     [InlineData(null, null)]
     [InlineData(-1d, null)]
     [InlineData(double.NaN, null)]
-    [InlineData(61d, null)]
-    [InlineData(12d, 1d)]
+    [InlineData(1001d, null)]
+    [InlineData(null, 1d)]
+    [InlineData(12d, -1d)]
+    [InlineData(12d, double.NaN)]
     public async Task UnusableSetpoints_AreRejected_AndTheOutputStaysOff(double? volts, double? amps)
     {
         var setpoints = new Dictionary<Quantity, double>();

@@ -28,6 +28,8 @@
     <Compile Include="..\..\src\SpiritualPivot.Desktop\ViewModels\ChannelMapItems.cs" Link="Desktop\ChannelMapItems.cs" />
     <Compile Include="..\..\src\SpiritualPivot.Desktop\ViewModels\ConsoleItemViewModel.cs" Link="Desktop\ConsoleItemViewModel.cs" />
     <Compile Include="..\..\src\SpiritualPivot.Desktop\ViewModels\ConsoleGroupItemViewModel.cs" Link="Desktop\ConsoleGroupItemViewModel.cs" />
+    <Compile Include="..\..\src\SpiritualPivot.Desktop\ViewModels\ConsoleProductViewModel.cs" Link="Desktop\ConsoleProductViewModel.cs" />
+    <Compile Include="..\..\src\SpiritualPivot.Desktop\ViewModels\ProductTone.cs" Link="Desktop\ProductTone.cs" />
     <Compile Include="..\..\src\SpiritualPivot.Desktop\ViewModels\MonitorPageViewModel.cs" Link="Desktop\MonitorPageViewModel.cs" />
     <Compile Include="..\..\src\SpiritualPivot.Desktop\ViewModels\MonitorProductInfo.cs" Link="Desktop\MonitorProductInfo.cs" />
     <Compile Include="..\..\src\SpiritualPivot.Desktop\ViewModels\MonitorScanLookup.cs" Link="Desktop\MonitorScanLookup.cs" />

@@ -2,7 +2,7 @@
 
 | 项 | 内容 |
 |---|---|
-| 状态 | 两套状态的流转、上下限判定、不良防抖及其设置、扫码同步与多产品位协调已实现；**还没有接到执行层和监控界面，防抖设置目前不影响实际测试** |
+| 状态 | 两套状态的流转、上下限判定、不良防抖及其设置、扫码同步与多产品位协调已实现；产品状态和防抖已用于[仿真老化](group-run.md)，**`ProductSlotBoard`、`ProductSlotRuntime` 和实机还没有接入** |
 | 日期 | 2026-12-27 |
 | 涉及工程 | `Kernel`（`ProductSlot`、`TestLimitSet`、`FailDebouncePolicy`）、`Application`（`ProductSlotBoard`、`ProductSlotRuntime`）、`Desktop`（设置页） |
 
@@ -149,7 +149,7 @@ stateDiagram-v2
 
 ## 6. 接入执行层时的约定
 
-- **防抖设置要传进来**：实时并发执行层通过 `ProductSlotRuntime` 调用 `await runtime.StartTestAsync(nodeId, plan, settings.DebouncePolicy)`（串行调用方使用 `board.StartTest(...)`）。现在程序里还没有生产代码调用它们，所以**改设置暂时不影响实际测试**。
+- **防抖设置要传进来**：实时并发执行层通过 `ProductSlotRuntime` 调用 `await runtime.StartTestAsync(nodeId, plan, settings.DebouncePolicy)`（串行调用方使用 `board.StartTest(...)`）。现在程序里还没有生产代码调用它们。设置的防抖参数目前只用于[仿真老化](group-run.md)，在开始老化时取定。
 - **选对测量时段**：上电爬升等阶段不该判定的读数，由执行层决定不送进来。
 - **确认故障**：一次收发失败就会报 `ChannelLost`，不能直接当故障。何时算故障由执行层决定，再调用 `ReportFaultAsync`（或串行 `ReportFault`）。
 - **不下发命令**：判不良只改状态，不会关输出。`Completed` 只表示测试结束，是否已断电以设备回读为准，取下前的安全检查由执行层负责。

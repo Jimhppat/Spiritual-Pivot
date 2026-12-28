@@ -1,8 +1,12 @@
 using System.ComponentModel;
+using SpiritualPivot.Application.BlackBox;
 using SpiritualPivot.Application.Devices;
 using SpiritualPivot.Application.Recipes;
 using SpiritualPivot.Desktop.Logging;
 using SpiritualPivot.Functions;
+using SpiritualPivot.Kernel.BlackBox;
+using SpiritualPivot.Kernel.Products;
+using SpiritualPivot.Kernel.Runs;
 using SpiritualPivot.Kernel.Steps;
 using SpiritualPivot.Kernel.Topology;
 using SpiritualPivot.Persistence;
@@ -16,8 +20,11 @@ public sealed class ConsoleViewModel : INotifyPropertyChanged
     private readonly ConnectionPageViewModel _connections;
     private readonly IBurnInRecipeStore _recipeStore;
     private readonly ITestFlowStore _flowStore;
-    private readonly Dictionary<Guid, string> _selectedRecipes = [];
+    private readonly Func<MonitorScanSource> _captureScans;
+    private readonly Func<FailDebouncePolicy> _debounce;
+    private readonly Dictionary<Guid, ConsoleRecipeOption> _selectedRecipes = [];
     private IReadOnlyList<ConsoleItemViewModel> _all = [];
+    private ILookup<Guid, ConsoleGroupItemViewModel> _groupsByProduct = Array.Empty<ConsoleGroupItemViewModel>().ToLookup(_ => Guid.Empty);
     private string _recipeDirectory;
     private string _flowDirectory;
     private TopologyProject? _project;
@@ -30,9 +37,11 @@ public sealed class ConsoleViewModel : INotifyPropertyChanged
         IBurnInRecipeStore recipeStore,
         ITestFlowStore flowStore,
         string recipeDirectory,
-        string flowDirectory) =>
-        (_run, _connections, _recipeStore, _flowStore, _recipeDirectory, _flowDirectory) =
-            (run, connections, recipeStore, flowStore, recipeDirectory, flowDirectory);
+        string flowDirectory,
+        Func<MonitorScanSource> captureScans,
+        Func<FailDebouncePolicy> debounce) =>
+        (_run, _connections, _recipeStore, _flowStore, _recipeDirectory, _flowDirectory, _captureScans, _debounce) =
+            (run, connections, recipeStore, flowStore, recipeDirectory, flowDirectory, captureScans, debounce);
 
     /// <summary>重新挂载后触发，参数为是否换了项目或模式。</summary>
     internal event Action<bool>? Attached;
@@ -56,9 +65,12 @@ public sealed class ConsoleViewModel : INotifyPropertyChanged
         SyncCabinet();
     }
 
+    /// <summary>产品的状态和配方，没选配方时为空。</summary>
+    internal MonitorProductStatus? StatusOf(Guid productId) =>
+        ConsoleGroupItemViewModel.OwnerOf(_groupsByProduct[productId])?.StatusOf(productId);
+
     /// <summary>控制组当前的配方，没有选择时为空。</summary>
-    internal ConsoleRecipeOption? RecipeOf(Guid groupId) =>
-        _selectedRecipes.TryGetValue(groupId, out var path) ? FindRecipe(path) : null;
+    private ConsoleRecipeOption? RecipeOf(Guid groupId) => _selectedRecipes.GetValueOrDefault(groupId);
 
     internal void SetRecipeDirectories(string recipeDirectory, string flowDirectory)
     {
@@ -81,11 +93,24 @@ public sealed class ConsoleViewModel : INotifyPropertyChanged
         // 弹窗打开期间列表可能已刷新，按标识重新查找。
         var group = _all.OfType<ConsoleGroupItemViewModel>().FirstOrDefault(item => item.GroupId == groupId)
             ?? throw new InvalidOperationException("该控制组已不存在。");
-        if (filePath is null) _selectedRecipes.Remove(groupId);
-        else if (FindRecipe(filePath) is null) throw new InvalidOperationException("该配方已不存在，请重新选择。");
-        else _selectedRecipes[groupId] = filePath;
-        group.UseRecipe(RecipeOf(groupId));
+        var chosen = filePath is null ? null
+            : FindRecipe(filePath) ?? throw new InvalidOperationException("该配方已不存在，请重新选择。");
+        // 运行中会被拒绝，先登记成功再记住选择。
+        if (chosen is null) _run.Runner?.Remove(groupId);
+        else _run.Runner?.Initialize(_run.Plans.First(plan => plan.GroupId == groupId));
+        if (chosen is null) _selectedRecipes.Remove(groupId);
+        else _selectedRecipes[groupId] = chosen;
+        group.UseRecipe(chosen);
+
+        var summary = group.Recipe is { } recipe
+            ? $"选择配方“{recipe.Recipe.Name}”，进入初始化（{group.Products.Count} 个产品）" : "清除配方";
+        AppLog.For("控制台").Information("{Group} {Summary}", group.Name, summary);
+        AppBlackBox.Recorder.Record(BlackBoxCategory.Operation, BlackBoxSeverity.Info, "Group.Recipe",
+            $"{group.Name} {summary}", groupId, group.Name);
     }
+
+    /// <summary>重新扫码后，上一轮结果作废。</summary>
+    internal void ResetAfterScan(Guid groupId) => _run.Runner?.ResetAfterScan(groupId);
 
     /// <summary>挂载已保存项目并刷新列表。</summary>
     public void Attach(TopologyProject? project)
@@ -97,7 +122,9 @@ public sealed class ConsoleViewModel : INotifyPropertyChanged
         (_project, _isSimulating) = (project, _run.IsSimulating);
         if (project is not null) LoadRecipes();
         foreach (var item in _all) item.Close();
-        _all = project is null ? [] : CreateItems(project);
+        ConsoleGroupItemViewModel[] groups = project is null ? [] : [.. CreateGroups(project)];
+        _all = project is null ? [] : [.. CreatePoints(project), .. groups];
+        _groupsByProduct = groups.SelectMany(group => group.ProductIds, (group, id) => (group, id)).ToLookup(pair => pair.id, pair => pair.group);
         SyncCabinet();
         Attached?.Invoke(switched);
     }
@@ -144,18 +171,48 @@ public sealed class ConsoleViewModel : INotifyPropertyChanged
             Recipes = [];
         }
 
-        foreach (var stale in _selectedRecipes.Where(pair => FindRecipe(pair.Value) is null).Select(pair => pair.Key).ToArray())
-            _selectedRecipes.Remove(stale);
+        foreach (var (groupId, chosen) in _selectedRecipes.ToArray())
+        {
+            // 运行中的组继续用开始时的配方。
+            if (_run.Runner?.Find(groupId) is { IsActive: true }) continue;
+            if (FindRecipe(chosen.FilePath) is { } fresh) _selectedRecipes[groupId] = fresh;
+            else
+            {
+                _selectedRecipes.Remove(groupId);
+                _run.Runner?.Remove(groupId);
+            }
+        }
     }
 
     private ConsoleRecipeOption? FindRecipe(string filePath) =>
         Recipes.FirstOrDefault(recipe => string.Equals(recipe.FilePath, filePath, StringComparison.OrdinalIgnoreCase));
 
-    private ConsoleItemViewModel[] CreateItems(TopologyProject project) =>
-    [
-        .. CreatePoints(project),
-        .. _run.Plans.Select(plan => new ConsoleGroupItemViewModel(plan, _run.Runtime, RecipeOf(plan.GroupId)))
-    ];
+    private IEnumerable<ConsoleGroupItemViewModel> CreateGroups(TopologyProject project)
+    {
+        var tree = project.SnapshotTree();
+        var channels = project.GetChannels().ToLookup(channel => channel.NodeId, channel => new RunChannel(channel.Id, channel.Function));
+        foreach (var plan in _run.Plans)
+        {
+            // 仿真重新开始后，选过配方的组要重新初始化。
+            if (RecipeOf(plan.GroupId) is not null && _run.Runner is { } runner && runner.Find(plan.GroupId) is null) runner.Initialize(plan);
+            var nodes = plan.Nodes.ToLookup(node => tree.GetNode(node.NodeId).Type == NodeType.ProductPosition);
+            yield return new(plan, _run.Runner,
+                [.. nodes[true].Select(node => new ConsoleProductViewModel(
+                    node.NodeId, node.Path, tree.GetNode(node.NodeId).BarcodeCount, [.. channels[node.NodeId]]))],
+                [.. nodes[false].SelectMany(node => channels[node.NodeId])],
+                RecipeOf(plan.GroupId), ReadBarcodesAsync, _debounce);
+        }
+    }
+
+    // 只认最近一次扫码，没扫齐的不算。
+    private async Task<IReadOnlyDictionary<Guid, IReadOnlyList<string>>> ReadBarcodesAsync(IReadOnlyDictionary<Guid, int> expected)
+    {
+        var source = _captureScans();
+        var result = await Task.Run(() => MonitorScanLookup.Find(source, expected, CancellationToken.None));
+        if (!result.IsComplete) throw new InvalidOperationException("有扫码记录无法读取，不能确定哪些产品参加自检。请稍后再试。");
+        return result.Products.Where(pair => pair.Value.ScannedCount == pair.Value.ExpectedCount)
+            .ToDictionary(pair => pair.Key, IReadOnlyList<string> (pair) => [.. pair.Value.Slots.OfType<string>()]);
+    }
 
     private IEnumerable<ConsolePointItemViewModel> CreatePoints(TopologyProject project)
     {

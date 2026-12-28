@@ -26,6 +26,11 @@
     <SolidColorBrush x:Key="LinkSlowBrush" Color="#A16207" />
     <SolidColorBrush x:Key="LinkBadBrush" Color="#C81E1E" />
 
+    <!-- 产品状况底色，始终配合文字使用 -->
+    <SolidColorBrush x:Key="ProductRunningBrush" Color="#CFE0FF" />
+    <SolidColorBrush x:Key="ProductPassedBrush" Color="#BFE8C8" />
+    <SolidColorBrush x:Key="ProductFailedBrush" Color="#C81E1E" />
+
     <!-- 指示灯熄灭与开关机按钮锁定时的底色 -->
     <SolidColorBrush x:Key="LampOffBrush" Color="#8B8D91" />
     <SolidColorBrush x:Key="PowerOnLockedBrush" Color="#D5E5D8" />
@@ -244,6 +249,15 @@
       <Setter Property="BorderThickness" Value="1.5" />
       <Setter Property="BoxShadow" Value="1.5 1.5 0 0 #0D0D0D" />
     </Style>
+    <Style Selector="Border.brutal-cell.running">
+      <Setter Property="Background" Value="{StaticResource ProductRunningBrush}" />
+    </Style>
+    <Style Selector="Border.brutal-cell.passed">
+      <Setter Property="Background" Value="{StaticResource ProductPassedBrush}" />
+    </Style>
+    <Style Selector="Border.brutal-cell.failed">
+      <Setter Property="Background" Value="{StaticResource ProductFailedBrush}" />
+    </Style>
     <Style Selector="Border.brutal-cell:pointerover">
       <Setter Property="Background" Value="{StaticResource AcidBrush}" />
       <Setter Property="BoxShadow" Value="1 1 0 0 #0D0D0D" />
@@ -254,15 +268,14 @@
       <Setter Property="BoxShadow" Value="0.5 0.5 0 0 #0D0D0D" />
       <Setter Property="RenderTransform" Value="translate(1px, 1px)" />
     </Style>
+    <!-- 选中只换外框，不盖住状态颜色 -->
     <Style Selector="Border.brutal-cell.selected">
-      <Setter Property="Background" Value="{StaticResource SignalBrush}" />
-      <Setter Property="BoxShadow" Value="1 1 0 0 #0D0D0D" />
-      <Setter Property="RenderTransform" Value="translate(2px, 2px)" />
+      <Setter Property="BorderBrush" Value="{StaticResource SignalBrush}" />
+      <Setter Property="BorderThickness" Value="5" />
       <Setter Property="ZIndex" Value="4" />
     </Style>
     <Style Selector="Border.brutal-cell.dense.selected">
-      <Setter Property="BoxShadow" Value="0.5 0.5 0 0 #0D0D0D" />
-      <Setter Property="RenderTransform" Value="translate(1px, 1px)" />
+      <Setter Property="BorderThickness" Value="3" />
     </Style>
 
     <Style Selector="Border.brutal-cell-dot">
@@ -276,8 +289,11 @@
       <Setter Property="Height" Value="4" />
       <Setter Property="Margin" Value="3,3,0,0" />
     </Style>
-    <Style Selector="Border.brutal-cell.selected Border.brutal-cell-dot">
+    <Style Selector="Border.brutal-cell.failed Border.brutal-cell-dot">
       <Setter Property="Background" Value="#FFFFFF" />
+    </Style>
+    <Style Selector="Border.brutal-cell.failed:pointerover Border.brutal-cell-dot">
+      <Setter Property="Background" Value="{StaticResource InkBrush}" />
     </Style>
 
     <Style Selector="TextBlock.brutal-cell-label">
@@ -291,8 +307,11 @@
       <Setter Property="FontWeight" Value="Bold" />
       <Setter Property="LetterSpacing" Value="0.5" />
     </Style>
-    <Style Selector="Border.brutal-cell.selected TextBlock.brutal-cell-label">
+    <Style Selector="Border.brutal-cell.failed TextBlock.brutal-cell-label">
       <Setter Property="Foreground" Value="#FFFFFF" />
+    </Style>
+    <Style Selector="Border.brutal-cell.failed:pointerover TextBlock.brutal-cell-label">
+      <Setter Property="Foreground" Value="{StaticResource InkBrush}" />
     </Style>
   </Application.Styles>
 </Application>

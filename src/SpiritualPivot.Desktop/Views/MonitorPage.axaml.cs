@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Media;
+using Avalonia.Threading;
 using SpiritualPivot.Desktop.Logging;
 using SpiritualPivot.Desktop.ViewModels;
 
@@ -9,6 +10,7 @@ namespace SpiritualPivot.Desktop.Views;
 
 public partial class MonitorPage : ContentPage
 {
+    private readonly DispatcherTimer _stateTimer = new() { Interval = TimeSpan.FromMilliseconds(200) };
     private MonitorPageViewModel? _observed;
     private bool _isAttached;
     private bool _isDetailOpen;
@@ -22,6 +24,8 @@ public partial class MonitorPage : ContentPage
     {
         InitializeComponent();
         MonitorBoard.CreateProductTip = BuildTip;
+        MonitorBoard.ReadProductState = id => ViewModel?.StateOf(id) ?? ("", ProductTone.Plain);
+        _stateTimer.Tick += (_, _) => MonitorBoard.RefreshStates();
     }
 
     private MonitorPageViewModel? ViewModel => DataContext as MonitorPageViewModel;
@@ -31,11 +35,14 @@ public partial class MonitorPage : ContentPage
         base.OnAttachedToVisualTree(e);
         _isAttached = true;
         SyncObserved();
+        MonitorBoard.RefreshStates();
+        _stateTimer.Start();
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         _isAttached = false;
+        _stateTimer.Stop();
         if (_observed is not null)
         {
             _observed.ProductDataChanged -= OnProductDataChanged;

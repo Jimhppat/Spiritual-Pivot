@@ -45,7 +45,7 @@ internal sealed class MainPages(
         if (_monitorPage is null)
         {
             monitor.ConfigureSources(
-                console.RecipeOf,
+                console.StatusOf,
                 () => run.Runtime,
                 scan.CaptureMonitorSource);
             _monitorPage = new MonitorPage { DataContext = monitor };

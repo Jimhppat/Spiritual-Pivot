@@ -4,11 +4,24 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using SpiritualPivot.Application.Monitoring;
+using SpiritualPivot.Desktop.ViewModels;
 
 namespace SpiritualPivot.Desktop.Controls;
 
 /// <summary>产品格的按下与悬停回调。</summary>
 internal sealed record MonitorCellHandlers(Action<Guid, int> Pressed, Func<Guid, Control?> OpenTip, Action<Guid> CloseTip);
+
+/// <summary>一个产品格的外框、状态文字和所在层。</summary>
+internal sealed record MonitorCell(Border Border, TextBlock Label, Guid LayerId)
+{
+    public void Show(string text, ProductTone tone)
+    {
+        Label.Text = text;
+        Border.Classes.Set("running", tone == ProductTone.Running);
+        Border.Classes.Set("passed", tone == ProductTone.Passed);
+        Border.Classes.Set("failed", tone == ProductTone.Failed);
+    }
+}
 
 /// <summary>单层监控卡片与产品格视觉构建器。</summary>
 internal sealed class MonitorLayerVisual(
@@ -46,10 +59,10 @@ internal sealed class MonitorLayerVisual(
         bool showLayerNumbers,
         Guid? selectedId,
         MonitorCellHandlers handlers,
-        IDictionary<Guid, Border> cellsById)
+        IDictionary<Guid, MonitorCell> cellsById)
     {
         var (indexMonolith, hazardBar, numText) = BuildIndexColumn(layer.Position, showLayerNumbers);
-        var (cellPanel, hasSelected) = BuildProductCells(layer.Products, selectedId, handlers, cellsById);
+        var (cellPanel, hasSelected) = BuildProductCells(layer, selectedId, handlers, cellsById);
 
         var deckBorder = new Border { Background = BrutalTheme.Deck, Child = cellPanel };
         Grid.SetColumn(deckBorder, 1);
@@ -122,28 +135,28 @@ internal sealed class MonitorLayerVisual(
     }
 
     private static (UniformCellGridPanel Panel, bool HasSelected) BuildProductCells(
-        IReadOnlyList<MonitorProductSnapshot> products,
+        MonitorLayerSnapshot layer,
         Guid? selectedId,
         MonitorCellHandlers handlers,
-        IDictionary<Guid, Border> cellsById)
+        IDictionary<Guid, MonitorCell> cellsById)
     {
         var panel = new UniformCellGridPanel();
         var hasSelected = false;
 
-        foreach (var product in products)
+        foreach (var product in layer.Products)
         {
             var isSelected = selectedId == product.NodeId;
             if (isSelected) hasSelected = true;
 
-            var cell = BuildCell(product.NodeId, isSelected, handlers);
-            panel.Children.Add(cell);
-            cellsById[product.NodeId] = cell;
+            var (border, label) = BuildCell(product.NodeId, isSelected, handlers);
+            panel.Children.Add(border);
+            cellsById[product.NodeId] = new(border, label, layer.LayerId);
         }
 
         return (panel, hasSelected);
     }
 
-    private static Border BuildCell(Guid productId, bool isSelected, MonitorCellHandlers handlers)
+    private static (Border Border, TextBlock Label) BuildCell(Guid productId, bool isSelected, MonitorCellHandlers handlers)
     {
         var innerGrid = new Grid();
         innerGrid.Children.Add(new Border
@@ -153,14 +166,14 @@ internal sealed class MonitorLayerVisual(
             VerticalAlignment = VerticalAlignment.Top,
             IsHitTestVisible = false
         });
-        innerGrid.Children.Add(new TextBlock
+        var label = new TextBlock
         {
-            Text = "空闲",
             Classes = { "brutal-cell-label" },
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
             IsHitTestVisible = false
-        });
+        };
+        innerGrid.Children.Add(label);
 
         var cellBorder = new Border
         {
@@ -190,6 +203,6 @@ internal sealed class MonitorLayerVisual(
             handlers.CloseTip(productId);
         });
 
-        return cellBorder;
+        return (cellBorder, label);
     }
 }

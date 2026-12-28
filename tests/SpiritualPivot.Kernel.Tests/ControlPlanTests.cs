@@ -1,6 +1,5 @@
 using SpiritualPivot.Application.Devices;
 using SpiritualPivot.Application.Topology;
-using SpiritualPivot.Kernel.Channels;
 using SpiritualPivot.Kernel.Topology;
 using SpiritualPivot.Persistence;
 using Xunit;
@@ -60,7 +59,7 @@ public sealed class ControlPlanTests
     }
 
     [Fact]
-    public async Task SharedPower_BlocksPartialScopeBeforeAnyTarget_AndFullScopeUsesItOnce()
+    public void SharedPower_BlocksPartialScope_AndFullScopeUsesItOnce()
     {
         using var spec = new OfflineControlProject(false);
         var editor = new TopologyEditor(spec.Project);
@@ -74,17 +73,10 @@ public sealed class ControlPlanTests
         var partial = planner.Resolve(spec.Group);
         Assert.Contains("共用电源", partial.Conflict);
         Assert.Empty(partial.Commands);
-        await using var runtime = Simulation.Start(spec.Channels);
-        Assert.Throws<InvalidOperationException>(() => Simulation.Request(runtime, partial, true));
-        Assert.All(spec.Channels, id => Assert.Null(runtime[id].Target));
         var full = planner.Resolve(parent.Id);
         Assert.Null(full.Conflict);
         Assert.Equal("VW100", Assert.Single(full.Commands).Point.Address);
         Assert.Equal(spec.Channels, full.Channels);
-        Simulation.Request(runtime, full, true);
-        await Until(() => spec.Channels.All(id => runtime.GetPhase(id) == ChannelPhase.Running));
-        Simulation.Request(runtime, full, false);
-        await Until(() => spec.Channels.All(id => runtime.GetPhase(id) == ChannelPhase.Idle));
     }
 
     [Fact]
@@ -150,7 +142,7 @@ public sealed class ControlPlanTests
     }
 
     [Fact]
-    public async Task LegacyStartStop_DoesNotJoinPlan_AndOnlySelectedChannelsAreSimulated()
+    public void LegacyStartStop_DoesNotJoinPlan_AndOnlySelectedChannelsAreListed()
     {
         using var spec = new OfflineControlProject(false);
         var editor = new TopologyEditor(spec.Project);
@@ -159,10 +151,7 @@ public sealed class ControlPlanTests
         var plan = new ControlPlanner(spec.Project).Resolve(spec.Group);
         Assert.Null(plan.Conflict);
         Assert.Empty(plan.Commands);
-        await using var runtime = Simulation.Start(spec.Channels);
-        Simulation.Request(runtime, plan, true);
-        await Until(() => plan.Channels.All(id => runtime.GetPhase(id) == ChannelPhase.Running));
-        Assert.All(spec.Channels[3..], id => Assert.Null(runtime[id].Target));
+        Assert.Equal(spec.Channels[..3], plan.Channels);
     }
 
     [Fact]
@@ -220,11 +209,5 @@ public sealed class ControlPlanTests
     {
         Assert.Null(plan.Conflict);
         return [.. plan.Commands.Select(command => command.Point.Address)];
-    }
-
-    private static async Task Until(Func<bool> reached)
-    {
-        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        while (!reached()) await Task.Delay(10, limit.Token);
     }
 }

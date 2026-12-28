@@ -4,7 +4,7 @@
         xmlns:mi="using:Material.Icons.Avalonia"
         x:Class="SpiritualPivot.Desktop.Views.ConsoleWindow"
         x:DataType="vm:ConsoleViewModel" x:CompileBindings="True"
-        Title="{Binding Title}" Width="1867" Height="963" MinWidth="860" MinHeight="420"
+        Title="{Binding Title}" Width="1867" Height="963" MinWidth="1200" MinHeight="420"
         WindowStartupLocation="CenterOwner"
         Background="{StaticResource WorkspaceBrush}" Foreground="{StaticResource InkBrush}">
   <Window.Styles>
@@ -28,7 +28,7 @@
       </StackPanel>
     </Border>
 
-    <!-- 每个控制组一行：名称与状态在左，配方与操作在右 -->
+    <!-- 每个控制组一行：名称与状态、产品、配方与操作 -->
     <ScrollViewer IsVisible="{Binding HasItems}">
       <ItemsControl x:Name="GroupList" ItemsSource="{Binding Items}" Margin="24,20,30,24">
         <ItemsControl.ItemsPanel>
@@ -41,13 +41,33 @@
             <Border Padding="18" Background="{StaticResource SurfaceBrush}"
                     BorderBrush="{StaticResource InkBrush}" BorderThickness="2" BoxShadow="4 4 0 0 #0D0D0D">
               <StackPanel Spacing="14">
-                <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="18">
-                  <TextBlock Text="{Binding Name}" FontSize="20" FontWeight="ExtraBold"
-                             TextTrimming="CharacterEllipsis" VerticalAlignment="Center" ToolTip.Tip="{Binding Name}" />
-                  <TextBlock Grid.Column="1" Text="{Binding Status}" FontWeight="Bold" VerticalAlignment="Center" />
-                  <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="10">
+                <Grid ColumnDefinitions="200,*,Auto" ColumnSpacing="18">
+                  <StackPanel VerticalAlignment="Center">
+                    <TextBlock Text="{Binding Name}" FontSize="20" FontWeight="ExtraBold"
+                               TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}" />
+                    <TextBlock Text="{Binding Status}" FontWeight="Bold"
+                               IsVisible="{Binding Status, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                  </StackPanel>
+                  <ItemsControl Grid.Column="1" ItemsSource="{Binding Products}" VerticalAlignment="Center"
+                                AutomationProperties.Name="本组产品">
+                    <ItemsControl.ItemsPanel>
+                      <ItemsPanelTemplate>
+                        <WrapPanel ItemSpacing="8" LineSpacing="8" />
+                      </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="vm:ConsoleProductViewModel">
+                        <Border Classes="brutal-cell dense" Classes.running="{Binding IsRunning}" Classes.passed="{Binding IsPassed}"
+                                Classes.failed="{Binding IsFailed}" Width="108" Height="42" ToolTip.Tip="{Binding Path}">
+                          <TextBlock Classes="brutal-cell-label" Text="{Binding State}"
+                                     HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                  <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
                     <Button Classes="projectAction consoleAction" Width="220" Padding="12,0" Click="OnChooseRecipeClick"
-                            IsVisible="{Binding CanChooseRecipe}" ToolTip.Tip="{Binding RecipeText}"
+                            IsVisible="{Binding HasRecipe}" IsEnabled="{Binding CanChange}" ToolTip.Tip="{Binding RecipeText}"
                             AutomationProperties.Name="选择配方">
                       <Grid ColumnDefinitions="Auto,Auto" ColumnSpacing="8">
                         <mi:MaterialIcon Kind="ScriptTextOutline" Width="18" Height="18"

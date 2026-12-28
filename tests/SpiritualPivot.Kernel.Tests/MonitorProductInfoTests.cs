@@ -3,6 +3,7 @@ using SpiritualPivot.Application.Devices;
 using SpiritualPivot.Application.Topology;
 using SpiritualPivot.Desktop.ViewModels;
 using SpiritualPivot.Kernel.Recipes;
+using SpiritualPivot.Kernel.Runs;
 using SpiritualPivot.Kernel.Scanning;
 using SpiritualPivot.Kernel.Topology;
 using SpiritualPivot.Persistence;
@@ -63,7 +64,7 @@ public sealed class MonitorProductInfoTests : IDisposable
     }
 
     [Fact]
-    public async Task Recipe_IsResolvedOnDemand_ForTheOwningGroupOnly()
+    public async Task StatusAndRecipe_AreReadOnDemand_ForEachProduct()
     {
         var project = CreateProject(new TopologyProfile(false, false, false), [1, 2]);
         var products = ProductsOf(project);
@@ -72,26 +73,26 @@ public sealed class MonitorProductInfoTests : IDisposable
         var child = editor.CreateChildGroup(NodeGroupKind.Control, parent.Id, "子组");
         editor.AddToGroup(NodeGroupKind.Control, child.Id, [products[0]]);
         editor.Save();
-        var recipes = new Dictionary<Guid, ConsoleRecipeOption>
-        {
-            [parent.Id] = new("上级.burnin", new BurnInRecipe("上级配方", "P"), Flow: null)
-        };
+        MonitorProductStatus? status = null;
         var monitor = Attach(project);
-        monitor.ConfigureSources(id => recipes.GetValueOrDefault(id), () => null, () => Source(project));
+        Assert.Equal(("空闲", ProductTone.Plain), monitor.StateOf(products[0]));
+        monitor.ConfigureSources(id => id == products[0] ? status : null, () => null, () => Source(project));
         await monitor.RefreshScansAsync();
 
         Assert.Equal("未选择配方", Preview(monitor, products[0], "配方"));
         Assert.Equal("未分配控制组", Preview(monitor, products[1], "配方"));
 
         // 没有绑定流程也照实显示，不做校验。
-        recipes[child.Id] = new("老化A.burnin", new BurnInRecipe("老化A", "型号X"), Flow: null);
+        status = new(RunProductState.Aging, new("老化A.burnin", new BurnInRecipe("老化A", "型号X"), Flow: null));
+        Assert.Equal((("老化中", ProductTone.Running), ("空闲", ProductTone.Plain)), (monitor.StateOf(products[0]), monitor.StateOf(products[1])));
+        Assert.Equal(("老化中", "空闲"), (Preview(monitor, products[0], "状态"), Preview(monitor, products[1], "状态")));
         Assert.Equal("老化A", Preview(monitor, products[0], "配方"));
         var recipe = monitor.DescribeProduct(products[0])!.Recipe.ToDictionary(field => field.Label, field => field.Value);
         Assert.Equal(["配方", "适用产品", "测试流程", "总时长"], recipe.Keys);
         Assert.Equal(("型号X", "未绑定", "未设时长"), (recipe["适用产品"], recipe["测试流程"], recipe["总时长"]));
 
-        recipes.Remove(child.Id);
-        Assert.Equal("未选择配方", Preview(monitor, products[0], "配方"));
+        status = null;
+        Assert.Equal(("未选择配方", "空闲"), (Preview(monitor, products[0], "配方"), monitor.StateOf(products[0]).Text));
     }
 
     [Fact]
@@ -142,12 +143,12 @@ public sealed class MonitorProductInfoTests : IDisposable
         var rows = monitor.DescribeProduct(products[0])!.Channels.ToDictionary(row => row.Name);
         Assert.Equal(($"总线1 / {device.Name} / 第 1 路", "未选功能", "无运行数据"), (rows["主路"].Target, rows["主路"].Function, rows["主路"].Phase));
         Assert.Equal("未映射", rows["备用"].Target);
-        Assert.Equal("无运行数据", Preview(monitor, products[0], "状态"));
-        Assert.Equal("无通道", Preview(monitor, products[1], "状态"));
+        Assert.Equal("无运行数据", Preview(monitor, products[0], "通道"));
+        Assert.Equal("无通道", Preview(monitor, products[1], "通道"));
 
         await using var simulation = Simulation.Start(project.GetChannels().Select(channel => channel.Id));
         runtime = simulation;
-        Assert.True(SpinWait.SpinUntil(() => Preview(monitor, products[0], "状态") == "已停止 2", TimeSpan.FromSeconds(10)));
+        Assert.True(SpinWait.SpinUntil(() => Preview(monitor, products[0], "通道") == "已停止 2", TimeSpan.FromSeconds(10)));
         Assert.False(monitor.DescribeProduct(products[1])!.HasChannels);
     }
 

@@ -2,7 +2,7 @@
 
 | 项 | 内容 |
 |---|---|
-| 状态 | 机种配方模型（`FlowId` + 纯硬件模块参数包 `ParameterPacks` + 串行时序组 `ScheduleGroups` + 可选外层总时长 `TotalDuration`）、`.burnin` JSON（v1/v3 写出，向后兼容读取 v1/v2）、目录增删改查、外部脚本装载、设置页默认配方目录、侧边栏“测试配方”页面、**参数编辑器 / 时序编辑器**双区界面与含时序组轨道的运行时间轴均已实现；配合独立[测试流程配置](steps.md)使用；配方还不能运行 |
+| 状态 | 机种配方模型（`FlowId` + 纯硬件模块参数包 `ParameterPacks` + 串行时序组 `ScheduleGroups` + 可选外层总时长 `TotalDuration`）、`.burnin` JSON（v1/v3 写出，向后兼容读取 v1/v2）、目录增删改查、外部脚本装载、设置页默认配方目录、侧边栏“测试配方”页面、**参数编辑器 / 时序编辑器**双区界面与含时序组轨道的运行时间轴均已实现；配合独立[测试流程配置](steps.md)使用；配方可以在[仿真里运行自检和老化](group-run.md)，还不能在实机运行 |
 | 日期 | 2026-12-26 |
 | 技术栈 | .NET 10 / C# 14 / `System.Text.Json` / Avalonia 12 |
 | 涉及工程 | `Kernel`、`Application`、`Persistence`、`Desktop` |
