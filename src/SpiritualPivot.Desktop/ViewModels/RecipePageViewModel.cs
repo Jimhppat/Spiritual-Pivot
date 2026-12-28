@@ -37,6 +37,9 @@ public sealed class RecipePageViewModel : INotifyPropertyChanged
         FlowDirectory = flowDirectory;
     }
 
+    /// <summary>配方目录已重新读取。</summary>
+    internal event Action? Reloaded;
+
     public string RecipeDirectory { get; private set; }
     public string FlowDirectory { get; private set; }
     public IReadOnlyList<TestFlow> AvailableFlows { get; private set; } = [];
@@ -149,6 +152,7 @@ public sealed class RecipePageViewModel : INotifyPropertyChanged
         Errors = errors;
         Notify(nameof(Errors), nameof(HasErrors));
         ApplyFilter(preferredPath);
+        Reloaded?.Invoke();
     }
 
     public RecipeDocument Create(string fileName, string name, string productName, Guid? flowId = null)

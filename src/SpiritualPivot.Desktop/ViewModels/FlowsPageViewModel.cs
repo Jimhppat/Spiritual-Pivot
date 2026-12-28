@@ -32,6 +32,9 @@ public sealed class FlowsPageViewModel : INotifyPropertyChanged
         FlowDirectory = flowDirectory;
     }
 
+    /// <summary>流程目录已重新读取。</summary>
+    internal event Action? Reloaded;
+
     public string FlowDirectory { get; private set; }
     public IReadOnlyList<FlowRow> Items { get; private set; } = [];
     public bool HasItems => Items.Count > 0;
@@ -89,6 +92,7 @@ public sealed class FlowsPageViewModel : INotifyPropertyChanged
         Errors = [.. catalog.Failures.Select(static f => $"{f.FileName}：{f.Reason}")];
         Notify(nameof(Errors), nameof(HasErrors));
         ApplyFilter(preferredPath);
+        Reloaded?.Invoke();
     }
 
     public FlowDocument Create(string fileName, string name)

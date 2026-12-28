@@ -16,8 +16,8 @@ public sealed class ConsolePointItemViewModel : ConsoleItemViewModel
     private bool? _starting;
 
     /// <param name="control">仿真时为空，不能操作真实设备。</param>
-    internal ConsolePointItemViewModel(DeviceDefinition device, PlcPoint point, string name, StartStop? control)
-        : base(point.PointId is Guid id ? (device.Id, id) : (device.Id, point.Area, point.Number), name, "未接入设备")
+    internal ConsolePointItemViewModel(DeviceDefinition device, string name, IReadOnlyList<Guid>? cabinetIds, StartStop? control)
+        : base(name, "未接入设备", cabinetIds)
     {
         (_device, _control) = (device, control);
         Refresh();

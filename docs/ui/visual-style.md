@@ -50,7 +50,8 @@
 
 [产品监控页](../../src/SpiritualPivot.Desktop/Views/MonitorPage.axaml) 按以下规则展示当前柜体。
 
-- **柜体**　[胶囊滑块](../../src/SpiritualPivot.Desktop/Controls/CabinetCapsuleSlider.cs) 固定在主内容区左上方，与层容器左沿对齐。只显示柜名，信号橙标出当前柜，支持点击、拖动吸附和方向键切换。一次只展示一个柜体。
+- **柜体**　[胶囊滑块](../../src/SpiritualPivot.Desktop/Controls/CabinetCapsuleSlider.cs) 固定在主内容区左上方，与层容器左沿对齐。只显示柜名，信号橙标出当前柜，支持点击、拖动吸附和方向键切换。一次只展示一个柜体。同一行最右端是“控制台”按钮，与滑块同高，与层容器右沿对齐。
+- **控制台**　[独立窗体](../../src/SpiritualPivot.Desktop/Views/ConsoleWindow.axaml) 标题为柜体名称，默认 1867 × 963 DIP，屏幕放不下时缩小。每个控制组一张硬阴影卡片，左侧为信息，右侧为配方和操作。
 - **层**　[监控看板](../../src/SpiritualPivot.Desktop/Controls/AdaptiveMonitorBoard.cs) 左侧采用黑底、荧光黄粗体层号和黄黑斜纹。悬停或层内有选中项时，层号变白，斜纹变为橙黑。槽位与治具保留拓扑归属，监控页面省略其标题。
 - **产品**　按物理顺序直接平铺，同柜各层使用统一尺寸。短层留白，不补虚假格子。空间不足时按视口收紧布局，达到可读下限后纵向滚动。产品格当前只显示“空闲”占位，不显示编号、条码或统计。悬停用荧光黄，选中用信号橙。
 - **悬浮窗与详情**　悬停产品显示白底、黑框、直角的悬浮窗，字段名加粗，值就近排布，长条码换行。双击打开 [产品详情](../../src/SpiritualPivot.Desktop/Views/ProductDetailWindow.axaml)，用硬阴影卡片分组，不加小标题。

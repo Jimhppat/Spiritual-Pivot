@@ -4,24 +4,28 @@ using SpiritualPivot.Application.Recipes;
 using SpiritualPivot.Desktop.Logging;
 using SpiritualPivot.Functions;
 using SpiritualPivot.Kernel.Steps;
+using SpiritualPivot.Kernel.Topology;
 using SpiritualPivot.Persistence;
 
 namespace SpiritualPivot.Desktop.ViewModels;
 
-/// <summary>控制台视图模型，按启停点位或控制组操作与扫码。</summary>
-public sealed class ConsolePageViewModel : INotifyPropertyChanged
+/// <summary>控制台视图模型，列出一个柜体的全部控制组。</summary>
+public sealed class ConsoleViewModel : INotifyPropertyChanged
 {
     private readonly RunModeSwitch _run;
     private readonly ConnectionPageViewModel _connections;
     private readonly IBurnInRecipeStore _recipeStore;
     private readonly ITestFlowStore _flowStore;
     private readonly Dictionary<Guid, string> _selectedRecipes = [];
+    private IReadOnlyList<ConsoleItemViewModel> _all = [];
+    private IReadOnlyList<ConsoleRecipeOption> _recipes = [ConsoleRecipeOption.None];
     private string _recipeDirectory;
     private string _flowDirectory;
     private TopologyProject? _project;
-    private bool _isVisible;
+    private bool _isSimulating;
+    private Guid? _cabinetId;
 
-    internal ConsolePageViewModel(
+    internal ConsoleViewModel(
         RunModeSwitch run,
         ConnectionPageViewModel connections,
         IBurnInRecipeStore recipeStore,
@@ -31,72 +35,57 @@ public sealed class ConsolePageViewModel : INotifyPropertyChanged
         (_run, _connections, _recipeStore, _flowStore, _recipeDirectory, _flowDirectory) =
             (run, connections, recipeStore, flowStore, recipeDirectory, flowDirectory);
 
-    public bool HasProject => _project is not null;
+    /// <summary>重新挂载后触发，参数为是否换了项目或模式。</summary>
+    internal event Action<bool>? Attached;
+
+    public string Title { get; private set; } = "控制台";
+
+    /// <summary>当前柜体仍在项目中。</summary>
+    internal bool HasCabinet { get; private set; }
 
     /// <summary>启停点位在前，控制组在后。</summary>
     public IReadOnlyList<ConsoleItemViewModel> Items { get; private set; } = [];
     public bool HasItems => Items.Count > 0;
-    public bool ShowEmpty => HasProject && !HasItems;
-    public IReadOnlyList<ConsoleRecipeOption> RecipeOptions { get; private set; } = [ConsoleRecipeOption.None];
-    public bool CanSelectRecipe => SelectedItem is ConsoleGroupItemViewModel;
 
-    public ConsoleItemViewModel? SelectedItem
+    /// <summary>切换显示的柜体，窗体关闭时传空。</summary>
+    internal void ShowCabinet(Guid? cabinetId)
     {
-        get;
-        set
-        {
-            if (field == value) return;
-            field?.Watch(visible: false);
-            field = value;
-            field?.Watch(_isVisible);
-            Notify(nameof(SelectedItem), nameof(CanSelectRecipe), nameof(SelectedRecipe));
-        }
+        _cabinetId = cabinetId;
+        SyncCabinet();
     }
 
-    public ConsoleRecipeOption? SelectedRecipe
-    {
-        get => (SelectedItem as ConsoleGroupItemViewModel)?.SelectedRecipe ?? ConsoleRecipeOption.None;
-        set
-        {
-            // 忽略下拉刷新写回的 null，避免清空已选配方。
-            if (value is null || SelectedItem is not ConsoleGroupItemViewModel group) return;
-            if (value.FilePath is null) _selectedRecipes.Remove(group.GroupId);
-            else _selectedRecipes[group.GroupId] = value.FilePath;
-            group.SelectRecipe(value);
-            Notify(nameof(SelectedRecipe));
-        }
-    }
-
-    /// <summary>页面显示时才读取选中的点位。</summary>
-    internal void SetVisible(bool visible)
-    {
-        _isVisible = visible;
-        SelectedItem?.Watch(visible);
-    }
+    /// <summary>控制组当前的配方，没有选择时为空。</summary>
+    internal GroupRecipePlan? RecipePlanOf(Guid groupId) =>
+        _all.OfType<ConsoleGroupItemViewModel>().FirstOrDefault(group => group.GroupId == groupId)?.RecipePlan;
 
     internal void SetRecipeDirectories(string recipeDirectory, string flowDirectory)
     {
         (_recipeDirectory, _flowDirectory) = (recipeDirectory, flowDirectory);
         ReloadRecipes();
-        foreach (var group in Items.OfType<ConsoleGroupItemViewModel>())
-            group.SelectRecipe(FindSavedRecipe(group.GroupId));
-        Notify(nameof(SelectedRecipe));
+    }
+
+    /// <summary>重新读取配方与流程，保留各组的选择。</summary>
+    internal void ReloadRecipes()
+    {
+        if (_project is null) return;
+        LoadRecipes();
+        foreach (var group in _all.OfType<ConsoleGroupItemViewModel>())
+            group.UseRecipes(_recipes, FindSavedRecipe(group.GroupId));
     }
 
     /// <summary>挂载已保存项目并刷新列表。</summary>
     public void Attach(TopologyProject? project)
     {
-        // 切回控制台时保留本项目的选择，切换项目时清空。
+        // 同一项目保留各组选过的配方，切换项目时清空。
         var sameProject = ReferenceEquals(_project, project);
-        var selected = sameProject ? SelectedItem?.Key : null;
+        var switched = !sameProject || _isSimulating != _run.IsSimulating;
         if (!sameProject) _selectedRecipes.Clear();
-        _project = project;
-        if (project is not null) ReloadRecipes();
-        foreach (var item in Items) item.Close();
-        Items = project is null ? [] : CreateItems(project);
-        Notify(nameof(HasProject), nameof(Items), nameof(HasItems), nameof(ShowEmpty));
-        SelectedItem = Items.FirstOrDefault(item => item.Key.Equals(selected)) ?? Items.FirstOrDefault();
-        Notify(nameof(CanSelectRecipe), nameof(SelectedRecipe));
+        (_project, _isSimulating) = (project, _run.IsSimulating);
+        if (project is not null) LoadRecipes();
+        foreach (var item in _all) item.Close();
+        _all = project is null ? [] : CreateItems(project);
+        SyncCabinet();
+        Attached?.Invoke(switched);
     }
 
     /// <summary>定时重算通道失联与运行状态。</summary>
@@ -113,7 +102,18 @@ public sealed class ConsolePageViewModel : INotifyPropertyChanged
         return scan;
     }
 
-    private void ReloadRecipes()
+    // 只读取窗体里正在显示的点位。
+    private void SyncCabinet()
+    {
+        var cabinet = _cabinetId is Guid id && _project is { } project && project.TryGetNode(id, out var node) ? node : null;
+        HasCabinet = cabinet is not null;
+        Title = cabinet is null ? "控制台" : $"{cabinet.Name} 控制台";
+        Items = cabinet is null ? [] : [.. _all.Where(item => item.IsIn(cabinet.Id))];
+        foreach (var item in _all) item.Watch(cabinet is not null && item.IsIn(cabinet.Id));
+        Notify(nameof(Title), nameof(Items), nameof(HasItems));
+    }
+
+    private void LoadRecipes()
     {
         try
         {
@@ -130,21 +130,20 @@ public sealed class ConsolePageViewModel : INotifyPropertyChanged
                 var flow = doc.Recipe.FlowId is { } id && flows.TryGetValue(id, out var found) ? found : null;
                 options.Add(new(doc.FilePath, label, doc.Recipe, flow));
             }
-            RecipeOptions = options;
+            _recipes = options;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or InvalidDataException)
         {
             AppLog.Failure("控制台", "读取测试配方目录失败", ex);
-            RecipeOptions = [ConsoleRecipeOption.None];
+            _recipes = [ConsoleRecipeOption.None];
         }
 
         PruneMissingSelections();
-        Notify(nameof(RecipeOptions));
     }
 
     private void PruneMissingSelections()
     {
-        var validPaths = RecipeOptions.Where(o => o.FilePath is not null)
+        var validPaths = _recipes.Where(o => o.FilePath is not null)
             .Select(o => o.FilePath!).ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var stale in _selectedRecipes.Where(e => !validPaths.Contains(e.Value)).Select(e => e.Key).ToArray())
             _selectedRecipes.Remove(stale);
@@ -152,9 +151,15 @@ public sealed class ConsolePageViewModel : INotifyPropertyChanged
 
     private ConsoleRecipeOption FindSavedRecipe(Guid groupId) =>
         _selectedRecipes.TryGetValue(groupId, out var path)
-            ? RecipeOptions.FirstOrDefault(o => string.Equals(o.FilePath, path, StringComparison.OrdinalIgnoreCase))
+            ? _recipes.FirstOrDefault(o => string.Equals(o.FilePath, path, StringComparison.OrdinalIgnoreCase))
               ?? ConsoleRecipeOption.None
             : ConsoleRecipeOption.None;
+
+    private void RememberRecipe(Guid groupId, string? filePath)
+    {
+        if (filePath is null) _selectedRecipes.Remove(groupId);
+        else _selectedRecipes[groupId] = filePath;
+    }
 
     private ConsoleItemViewModel[] CreateItems(TopologyProject project)
     {
@@ -173,14 +178,25 @@ public sealed class ConsolePageViewModel : INotifyPropertyChanged
         [
             .. CreatePoints(project),
             .. _run.Plans.Select(plan => new ConsoleGroupItemViewModel(
-                plan, devices, hardware, _run.Runtime, FindSavedRecipe(plan.GroupId)))
+                plan, devices, hardware, _run.Runtime, _recipes, FindSavedRecipe(plan.GroupId), RememberRecipe))
         ];
     }
 
-    private IEnumerable<ConsolePointItemViewModel> CreatePoints(TopologyProject project) =>
-        FunctionPoints.Of(project, PointFunction.StartStop).Where(item => item.Point.Role == PointRole.None)
-            .Select(item => new ConsolePointItemViewModel(item.Device, item.Point, item.Name,
-            _run.IsSimulating ? null : StartStop.Open(_connections.PointsFor(item.Device), item.Device, item.Point)));
+    private IEnumerable<ConsolePointItemViewModel> CreatePoints(TopologyProject project)
+    {
+        var tree = project.SnapshotTree();
+        return FunctionPoints.Of(project, PointFunction.StartStop).Where(item => item.Point.Role == PointRole.None)
+            .Select(item => new ConsolePointItemViewModel(item.Device, item.Name, CabinetsOf(tree, item.Point),
+                _run.IsSimulating ? null : StartStop.Open(_connections.PointsFor(item.Device), item.Device, item.Point)));
+    }
+
+    // 找不到所在柜体的点位，每个柜体都显示。
+    private IReadOnlyList<Guid>? CabinetsOf(TopologyTree tree, PlcPoint point)
+    {
+        if (point.NodeId is Guid nodeId) return [tree.GetCabinet(nodeId).Id];
+        return point.ControlGroupId is Guid groupId &&
+            _run.Plans.FirstOrDefault(plan => plan.GroupId == groupId) is { CabinetIds: { Count: > 0 } cabinets } ? cabinets : null;
+    }
 
     public event PropertyChangedEventHandler? PropertyChanged;
 

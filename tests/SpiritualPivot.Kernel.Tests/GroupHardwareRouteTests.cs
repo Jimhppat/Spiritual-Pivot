@@ -356,6 +356,7 @@ public sealed class GroupHardwareRouteTests : IDisposable
             [
                 spec.Group,
                 "环组",
+                new[] { spec.Cabinet },
                 Array.Empty<TopologyNode>(),
                 new ControlScopeNode[] { new(idA, idB, "A", IsLeaf: true), new(idB, idA, "B", IsLeaf: false) },
                 new[] { spec.Channels[0] },

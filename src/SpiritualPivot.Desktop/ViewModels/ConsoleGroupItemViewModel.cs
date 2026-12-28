@@ -21,22 +21,29 @@ public sealed class ConsoleGroupItemViewModel : ConsoleItemViewModel
     private readonly IReadOnlyDictionary<Guid, string> _devices;
     private readonly HardwareRouteContext _hardware;
     private readonly ChannelRuntime? _runtime;
+    private readonly Action<Guid, string?> _remember;
+    private IReadOnlyList<ConsoleRecipeOption> _recipeOptions;
+    private ConsoleRecipeOption _recipe = ConsoleRecipeOption.None;
     private string _preview = "";
     private string _blockingError = "";
 
+    /// <param name="remember">用户换配方时记住该组的文件路径。</param>
     internal ConsoleGroupItemViewModel(
         ControlPlan plan,
         IReadOnlyDictionary<Guid, string> devices,
         HardwareRouteContext hardware,
         ChannelRuntime? runtime,
-        ConsoleRecipeOption selectedRecipe)
-        : base(plan.GroupId, plan.Path, plan.Conflict is not null ? "范围冲突" : runtime is null ? "仅预览" : "无通道")
+        IReadOnlyList<ConsoleRecipeOption> recipeOptions,
+        ConsoleRecipeOption selectedRecipe,
+        Action<Guid, string?> remember)
+        : base(plan.Path, plan.Conflict is not null ? "范围冲突" : runtime is null ? "仅预览" : "无通道", plan.CabinetIds)
     {
         _plan = plan;
         _devices = devices;
         _hardware = hardware;
         _runtime = runtime;
-        SelectedRecipe = ConsoleRecipeOption.None;
+        _remember = remember;
+        _recipeOptions = recipeOptions;
         ApplyRecipe(selectedRecipe);
         Refresh();
     }
@@ -45,8 +52,20 @@ public sealed class ConsoleGroupItemViewModel : ConsoleItemViewModel
     public override bool HasNodes => true;
     public override string Preview => _preview;
     public override string BlockingError => _blockingError;
-    public ConsoleRecipeOption SelectedRecipe { get; private set; }
+    public override IReadOnlyList<ConsoleRecipeOption> RecipeOptions => _recipeOptions;
     public GroupRecipePlan? RecipePlan { get; private set; }
+
+    public override ConsoleRecipeOption? SelectedRecipe
+    {
+        get => _recipe;
+        set
+        {
+            // 忽略下拉刷新写回的 null，避免清空已选配方。
+            if (value is null || value == _recipe) return;
+            _remember(GroupId, value.FilePath);
+            SelectRecipe(value);
+        }
+    }
 
     /// <summary>覆盖的节点数，含各级子节点。</summary>
     public override int NodeCount => _plan.NodeCount;
@@ -54,19 +73,26 @@ public sealed class ConsoleGroupItemViewModel : ConsoleItemViewModel
     /// <summary>覆盖节点的条码数量之和。</summary>
     public override int BarcodeTotal => _plan.BarcodeTotal;
 
-    internal void SelectRecipe(ConsoleRecipeOption? option)
+    /// <summary>换上重新读取的配方列表。</summary>
+    internal void UseRecipes(IReadOnlyList<ConsoleRecipeOption> options, ConsoleRecipeOption selected)
+    {
+        _recipeOptions = options;
+        Notify(nameof(RecipeOptions));
+        SelectRecipe(selected);
+    }
+
+    private void SelectRecipe(ConsoleRecipeOption option)
     {
         ApplyRecipe(option);
         Notify(nameof(SelectedRecipe), nameof(RecipePlan), nameof(Preview), nameof(BlockingError), nameof(HasBlockingError));
         Refresh();
     }
 
-    private void ApplyRecipe(ConsoleRecipeOption? option)
+    private void ApplyRecipe(ConsoleRecipeOption option)
     {
-        var normalized = option ?? ConsoleRecipeOption.None;
-        SelectedRecipe = normalized;
-        RecipePlan = normalized.Recipe is { } recipe
-            ? GroupRecipePlanner.Resolve(_plan, recipe, normalized.Flow, _hardware)
+        _recipe = option;
+        RecipePlan = option.Recipe is { } recipe
+            ? GroupRecipePlanner.Resolve(_plan, recipe, option.Flow, _hardware)
             : null;
         _preview = RecipePlan is { } rp ? DescribeRecipe(_plan, rp, _devices) : Describe(_plan, _devices);
         _blockingError = RecipePlan is { IsReady: false } invalid

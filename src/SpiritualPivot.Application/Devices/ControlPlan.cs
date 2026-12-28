@@ -20,10 +20,12 @@ public sealed record ControlScopeNode(Guid NodeId, Guid? ParentId, string Path, 
 /// <summary>已保存控制组的离线范围，按接触器类型输出命令。</summary>
 public sealed class ControlPlan
 {
-    internal ControlPlan(Guid id, string path, IReadOnlyList<TopologyNode> nodes, IReadOnlyList<ControlScopeNode> scopeNodes,
-        IEnumerable<Guid> channels, IReadOnlyDictionary<string, ContactorResolution> contactors)
+    internal ControlPlan(Guid id, string path, IEnumerable<Guid> cabinets, IReadOnlyList<TopologyNode> nodes,
+        IReadOnlyList<ControlScopeNode> scopeNodes, IEnumerable<Guid> channels,
+        IReadOnlyDictionary<string, ContactorResolution> contactors)
     {
         (GroupId, Path, NodeCount, BarcodeTotal) = (id, path, nodes.Count, nodes.Sum(node => node.BarcodeCount));
+        CabinetIds = Array.AsReadOnly(cabinets.ToArray());
         Nodes = scopeNodes;
         Channels = Array.AsReadOnly(channels.ToArray());
         Contactors = contactors;
@@ -34,6 +36,9 @@ public sealed class ControlPlan
 
     public Guid GroupId { get; }
     public string Path { get; }
+
+    /// <summary>成员所在的柜体，没有成员时为空。</summary>
+    public IReadOnlyList<Guid> CabinetIds { get; }
     public int NodeCount { get; }
     public int BarcodeTotal { get; }
     public IReadOnlyList<ControlScopeNode> Nodes { get; }
@@ -90,7 +95,7 @@ public sealed class ControlPlanner
     public ControlPlan Resolve(Guid groupId)
     {
         // 成员互斥，只遍历当前组的物理子树。
-        var roots = _groups.Resolve(groupId).MemberIds.OrderBy(id => _order[id]);
+        var roots = _groups.Resolve(groupId).MemberIds.OrderBy(id => _order[id]).ToArray();
         var nodes = roots.SelectMany(_tree.EnumerateDepthFirst).ToArray();
         var scopeNodes = Array.AsReadOnly(nodes.Select(node => new ControlScopeNode(
             node.Id, node.ParentId, PathOf(node), _tree.GetChildren(node.Id).Count == 0)).ToArray());
@@ -98,7 +103,9 @@ public sealed class ControlPlanner
         foreach (var ct in PlcContactorTypes.All)
             contactors[ct.Code] = ResolveContactor(groupId, nodes, ct);
 
-        return new(groupId, _groups.PathOf(groupId), nodes, scopeNodes, nodes.SelectMany(node => _channels[node.Id]), contactors);
+        var cabinets = roots.Select(id => _tree.GetCabinet(id).Id).Distinct();
+        return new(groupId, _groups.PathOf(groupId), cabinets, nodes, scopeNodes,
+            nodes.SelectMany(node => _channels[node.Id]), contactors);
     }
 
     private void IndexContactors(IReadOnlyList<PlcPoint> points)

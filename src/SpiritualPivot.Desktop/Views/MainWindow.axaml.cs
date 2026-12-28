@@ -31,7 +31,7 @@ public partial class MainWindow : Window
     private readonly BusPowerViewModel _power = new();
     private readonly RunModeSwitch _run;
     private readonly ScanPageViewModel _scan = new();
-    private readonly ConsolePageViewModel _console;
+    private readonly ConsoleViewModel _console;
     private readonly ResetViewModel _reset;
     private readonly LogPageViewModel _log = new(AppLog.Recent);
     private readonly StartupSettings _settings = StartupSettings.ForCurrentUser();
@@ -59,10 +59,10 @@ public partial class MainWindow : Window
         _recipes = new RecipePageViewModel(recipeStore, flowStore, _settings.RecipeDirectory, flowDir);
         _flows = new FlowsPageViewModel(flowStore, flowDir, _recipes.RecipesReferencingFlow);
         _run = new RunModeSwitch(_topology, _connections);
-        _console = new ConsolePageViewModel(_run, _connections, recipeStore, flowStore, _settings.RecipeDirectory, flowDir);
+        _console = new ConsoleViewModel(_run, _connections, recipeStore, flowStore, _settings.RecipeDirectory, flowDir);
         _reset = new ResetViewModel(_run, _connections);
         _pages = new MainPages(
-            _monitor, _partitions, _parameters, _channelMap,
+            this, _monitor, _partitions, _parameters, _channelMap,
             _connections, _points, _flows, _recipes, _scan, _console, _log, _run,
             ShowTopology, ShowPartitions, ShowConnections, ShowPoints, () => Topology.TrySaveAsync(this));
 
@@ -77,6 +77,8 @@ public partial class MainWindow : Window
         ResetButton.DataContext = _reset;
         _reset.Failed += ProjectError.ShowLogged;
         _connections.BeforeDisconnectAsync = _reset.WhenIdleAsync;
+        _flows.Reloaded += _console.ReloadRecipes;
+        _recipes.Reloaded += _console.ReloadRecipes;
 
         ModeSlider.Items = ["实机", "仿真"];
         ModeSlider.SelectedIndex = 0;
@@ -201,8 +203,7 @@ public partial class MainWindow : Window
     {
         MainContent.IsPaneOpen = false;
         if (!await Topology.CanLeaveProjectAsync(this)) return;
-        _console.SetVisible(false);
-        _console.Attach(_topology.Project as TopologyProject);
+        _console.ReloadRecipes();
         _monitor.Attach(_topology.Project);
         ShowMonitor();
     });
@@ -252,14 +253,6 @@ public partial class MainWindow : Window
         SwitchPage(_pages.Scan(), "条码扫描", ScanButton, showTopologyStatus: false);
     });
 
-    private async void OnConsoleClick(object? sender, RoutedEventArgs e) => await RunSafeAsync("打开控制台失败", async () =>
-    {
-        MainContent.IsPaneOpen = false;
-        if (!await Topology.CanLeaveProjectAsync(this)) return;
-        _console.Attach(_topology.Project as TopologyProject);
-        SwitchPage(_pages.Console(), "控制台", ConsoleButton, showTopologyStatus: false);
-    });
-
     private void OnAnalyticsClick(object? sender, RoutedEventArgs e) =>
         SwitchPage(_pages.Analytics((_topology.Project as TopologyProject)?.Root.Id), "产能分析", AnalyticsButton, showTopologyStatus: false);
 
@@ -276,7 +269,7 @@ public partial class MainWindow : Window
         CurrentPageTitle.Text = title;
         TopologyStatusText.IsVisible = showTopologyStatus;
         Button[] navButtons = [MonitorButton, TopologyButton, PartitionButton, ChannelMapButton, ConnectionButton,
-            PointTableButton, ParameterButton, FlowButton, RecipeButton, ScanButton, ConsoleButton, AnalyticsButton,
+            PointTableButton, ParameterButton, FlowButton, RecipeButton, ScanButton, AnalyticsButton,
             LogButton, BlackBoxButton];
         foreach (var button in navButtons) button.Classes.Set("current", ReferenceEquals(button, activeButton));
     }
@@ -286,13 +279,7 @@ public partial class MainWindow : Window
         MainContent.IsPaneOpen = false;
         var currentPath = (_topology.Project as TopologyProject)?.DatabaseFilePath;
         var settings = new SettingsWindow(_settings, currentPath, _auth);
-        if (Screens.ScreenFromWindow(this) is { } screen)
-        {
-            var area = screen.WorkingArea.Size.ToSize(screen.Scaling);
-            settings.Width = Math.Min(settings.Width, area.Width - 48);
-            settings.Height = Math.Min(settings.Height, area.Height - 80);
-        }
-
+        MainPages.FitScreen(settings, this);
         var drivers = _settings.DriverDirectory;
         var recipes = _settings.RecipeDirectory;
         await settings.ShowDialog(this);
@@ -315,9 +302,9 @@ public partial class MainWindow : Window
     private void SyncRecipeDirectories(string recipeDirectory)
     {
         var flowDir = FlowDirectoryOf(recipeDirectory);
+        _console.SetRecipeDirectories(recipeDirectory, flowDir);
         _flows.SetDirectory(flowDir);
         _recipes.SetDirectories(recipeDirectory, flowDir);
-        _console.SetRecipeDirectories(recipeDirectory, flowDir);
     }
 
     private async Task ReloadDriversAsync()
@@ -368,7 +355,7 @@ public partial class MainWindow : Window
             IsEnabled = false;
             _points.StopReading();
             _parameters.SetVisible(false);
-            _console.SetVisible(false);
+            _pages.CloseConsole();
             await _connections.DisposeAsync();
             _console.Attach(null);
             await _run.DisposeAsync();
@@ -378,7 +365,6 @@ public partial class MainWindow : Window
         {
             IsEnabled = true;
             if (MainContent.Content is ParameterPage) _parameters.SetVisible(true);
-            else if (MainContent.Content is ConsolePage) _console.SetVisible(true);
             ProjectError.Show("释放项目连接失败", ex);
         }
         finally { _confirmingClose = false; }

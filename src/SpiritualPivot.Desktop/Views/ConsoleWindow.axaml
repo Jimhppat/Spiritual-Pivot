@@ -1,0 +1,126 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:SpiritualPivot.Desktop.ViewModels"
+        x:Class="SpiritualPivot.Desktop.Views.ConsoleWindow"
+        x:DataType="vm:ConsoleViewModel" x:CompileBindings="True"
+        Title="{Binding Title}" Width="1867" Height="963" MinWidth="680" MinHeight="420"
+        WindowStartupLocation="CenterOwner"
+        Background="{StaticResource WorkspaceBrush}" Foreground="{StaticResource InkBrush}">
+  <Window.Styles>
+    <StyleInclude Source="/Views/DropDownStyles.axaml" />
+    <Style Selector="TextBlock.groupCount">
+      <Setter Property="FontFamily" Value="Bahnschrift, Consolas" />
+      <Setter Property="FontSize" Value="20" />
+      <Setter Property="FontWeight" Value="ExtraBold" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button.consoleAction">
+      <Setter Property="Height" Value="42" />
+      <Setter Property="Padding" Value="4,0" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+    </Style>
+  </Window.Styles>
+  <Grid>
+    <!-- 当前柜体尚无控制组时的空状态 -->
+    <Border IsVisible="{Binding !HasItems}"
+            HorizontalAlignment="Center" VerticalAlignment="Center"
+            Background="{StaticResource SurfaceBrush}"
+            BorderBrush="{StaticResource InkBrush}" BorderThickness="2.5"
+            BoxShadow="6 6 0 0 #0D0D0D" Padding="32,28" MaxWidth="460">
+      <StackPanel Spacing="18">
+        <TextBlock Text="当前柜体尚未配置控制组" FontSize="22" FontWeight="ExtraBold" />
+        <Button x:Name="OpenControlGroupsButton" Classes="projectAction accent" Content="前往逻辑分区"
+                HorizontalAlignment="Center" Click="OnNavigateControlGroupsClick" />
+      </StackPanel>
+    </Border>
+
+    <!-- 每个控制组一行：左侧信息，右侧配方与操作 -->
+    <ScrollViewer IsVisible="{Binding HasItems}">
+      <ItemsControl x:Name="GroupList" ItemsSource="{Binding Items}" Margin="24,20,30,24">
+        <ItemsControl.ItemsPanel>
+          <ItemsPanelTemplate>
+            <StackPanel Spacing="18" />
+          </ItemsPanelTemplate>
+        </ItemsControl.ItemsPanel>
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="vm:ConsoleItemViewModel">
+            <Border Padding="16" Background="{StaticResource SurfaceBrush}"
+                    BorderBrush="{StaticResource InkBrush}" BorderThickness="2" BoxShadow="4 4 0 0 #0D0D0D">
+              <Grid ColumnDefinitions="*,320" ColumnSpacing="20">
+                <StackPanel Spacing="10">
+                  <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                    <TextBlock Text="{Binding Name}" FontSize="20" FontWeight="ExtraBold"
+                               TextTrimming="CharacterEllipsis" VerticalAlignment="Center" ToolTip.Tip="{Binding Name}" />
+                    <TextBlock Grid.Column="1" Text="{Binding Status}" FontWeight="Bold" VerticalAlignment="Center" />
+                  </Grid>
+                  <WrapPanel ItemSpacing="20" IsVisible="{Binding HasNodes}">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                      <TextBlock Text="节点" FontWeight="Bold" VerticalAlignment="Center" />
+                      <TextBlock Classes="groupCount" Text="{Binding NodeCount}" />
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                      <TextBlock Text="条码" FontWeight="Bold" VerticalAlignment="Center" />
+                      <TextBlock Classes="groupCount" Text="{Binding BarcodeTotal}" />
+                    </StackPanel>
+                  </WrapPanel>
+                  <Border IsVisible="{Binding HasBlockingError}" Background="{StaticResource PowerOffLockedBrush}"
+                          BorderBrush="{StaticResource LinkBadBrush}" BorderThickness="2" Padding="10,8">
+                    <ScrollViewer MaxHeight="110" HorizontalScrollBarVisibility="Disabled">
+                      <TextBlock Text="{Binding BlockingError}" Foreground="{StaticResource LinkBadBrush}"
+                                 FontWeight="Bold" TextWrapping="Wrap" LineHeight="22" />
+                    </ScrollViewer>
+                  </Border>
+                  <ScrollViewer IsVisible="{Binding HasNodes}" MaxHeight="120" HorizontalScrollBarVisibility="Disabled">
+                    <TextBlock Text="{Binding Preview}" TextWrapping="Wrap" LineHeight="24" />
+                  </ScrollViewer>
+                </StackPanel>
+
+                <StackPanel Grid.Column="1" Spacing="14">
+                  <Grid IsVisible="{Binding HasNodes}" ColumnDefinitions="Auto,*" ColumnSpacing="10">
+                    <TextBlock Text="测试配方" FontWeight="Bold" VerticalAlignment="Center" />
+                    <ComboBox Grid.Column="1" ItemsSource="{Binding RecipeOptions}"
+                              SelectedItem="{Binding SelectedRecipe, Mode=TwoWay}"
+                              AutomationProperties.Name="选择控制组测试配方"
+                              HorizontalAlignment="Stretch" Height="38" CornerRadius="0" BorderThickness="2"
+                              BorderBrush="{StaticResource InkBrush}" Background="{StaticResource DeckBrush}"
+                              ToolTip.Tip="{Binding SelectedRecipe.DisplayName}">
+                      <ComboBox.ItemTemplate>
+                        <DataTemplate x:DataType="vm:ConsoleRecipeOption">
+                          <TextBlock Text="{Binding DisplayName}" FontWeight="Bold" TextTrimming="CharacterEllipsis" />
+                        </DataTemplate>
+                      </ComboBox.ItemTemplate>
+                    </ComboBox>
+                  </Grid>
+                  <Grid ColumnDefinitions="*,*,*" ColumnSpacing="10">
+                    <Button Classes="projectAction consoleAction accent" Click="OnStartClick"
+                            IsEnabled="{Binding CanStart}" AutomationProperties.Name="开始">
+                      <StackPanel Orientation="Horizontal" Spacing="6">
+                        <Path Width="14" Height="14" Fill="{Binding $parent[Button].Foreground}" Data="M2,0 L14,7 L2,14 Z" />
+                        <TextBlock Text="开始" />
+                      </StackPanel>
+                    </Button>
+                    <Button Grid.Column="1" Classes="projectAction consoleAction" Click="OnStopClick"
+                            IsEnabled="{Binding CanStop}" AutomationProperties.Name="停止">
+                      <StackPanel Orientation="Horizontal" Spacing="6">
+                        <Path Width="14" Height="14" Fill="{Binding $parent[Button].Foreground}" Data="M1,1 H13 V13 H1 Z" />
+                        <TextBlock Text="停止" />
+                      </StackPanel>
+                    </Button>
+                    <Button Grid.Column="2" Classes="projectAction consoleAction" Click="OnScanClick"
+                            IsEnabled="{Binding CanScan}" AutomationProperties.Name="扫码">
+                      <StackPanel Orientation="Horizontal" Spacing="6">
+                        <Path Width="16" Height="16" Stroke="{Binding $parent[Button].Foreground}" StrokeThickness="2"
+                              Data="M1,6 V1 H6 M10,1 H15 V6 M15,10 V15 H10 M6,15 H1 V10 M2,8 H14" />
+                        <TextBlock Text="扫码" />
+                      </StackPanel>
+                    </Button>
+                  </Grid>
+                </StackPanel>
+              </Grid>
+            </Border>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </ScrollViewer>
+  </Grid>
+</Window>

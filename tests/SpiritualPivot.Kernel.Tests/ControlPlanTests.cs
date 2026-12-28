@@ -88,6 +88,31 @@ public sealed class ControlPlanTests
     }
 
     [Fact]
+    public void CabinetIds_FollowMembersInPhysicalOrder_AndEmptyGroupHasNone()
+    {
+        using var spec = new OfflineControlProject(false);
+        var editor = new TopologyEditor(spec.Project);
+        editor.SetChildCount(editor.Root.Id, 2);
+        var second = editor.GetChildren(editor.Root.Id).Single(cabinet => cabinet.Id != spec.Cabinet).Id;
+        editor.SetChildCount(second, 1);
+        var parent = editor.CreateGroup(Control);
+        editor.MoveGroup(Control, spec.Group, parent.Id);
+        var other = editor.CreateChildGroup(Control, parent.Id);
+        editor.AddToGroup(Control, other.Id, [editor.GetChildren(second).Single().Id]);
+        var whole = editor.CreateGroup(Control);
+        editor.AddToGroup(Control, whole.Id, spec.Layers[3..]);
+        var empty = editor.CreateGroup(Control);
+        editor.Save();
+
+        var planner = new ControlPlanner(spec.Reopen());
+        Assert.Equal([spec.Cabinet], planner.Resolve(spec.Group).CabinetIds);
+        Assert.Equal([second], planner.Resolve(other.Id).CabinetIds);
+        Assert.Equal([spec.Cabinet, second], planner.Resolve(parent.Id).CabinetIds);
+        Assert.Equal([spec.Cabinet], planner.Resolve(whole.Id).CabinetIds);
+        Assert.Empty(planner.Resolve(empty.Id).CabinetIds);
+    }
+
+    [Fact]
     public void DirectGroupCommand_OverridesMemberAndDescendantCommands()
     {
         using var spec = new OfflineControlProject();

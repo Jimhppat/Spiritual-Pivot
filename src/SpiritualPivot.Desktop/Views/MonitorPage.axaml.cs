@@ -15,6 +15,9 @@ public partial class MonitorPage : ContentPage
 
     public event EventHandler? NavigateToTopologyRequested;
 
+    /// <summary>打开控制台，参数为当前柜体标识。</summary>
+    public event EventHandler<Guid>? ConsoleRequested;
+
     public MonitorPage()
     {
         InitializeComponent();
@@ -95,6 +98,11 @@ public partial class MonitorPage : ContentPage
         }
 
         return grid;
+    }
+
+    private void OnConsoleClick(object? sender, RoutedEventArgs e)
+    {
+        if (ViewModel?.SelectedCabinet is { } cabinet) ConsoleRequested?.Invoke(this, cabinet.CabinetId);
     }
 
     private void OnNavigateTopologyClick(object? sender, RoutedEventArgs e) =>

@@ -118,6 +118,15 @@ public sealed class TopologyTree
     public bool TryGetNode(Guid nodeId, [NotNullWhen(true)] out TopologyNode? node) =>
         _nodes.TryGetValue(nodeId, out node);
 
+    /// <summary>返回节点所属的柜体，根节点不适用。</summary>
+    public TopologyNode GetCabinet(Guid nodeId)
+    {
+        var node = GetNode(nodeId);
+        if (node.Type == NodeType.Project) throw new InvalidOperationException("Project 根节点不属于任何柜体。");
+        while (node.ParentId is Guid parentId && parentId != Root.Id) node = _nodes[parentId];
+        return node;
+    }
+
     public IReadOnlyList<TopologyNode> GetChildren(Guid parentId)
     {
         if (!_childrenByParent.TryGetValue(parentId, out var childIds))

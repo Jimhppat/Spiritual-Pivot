@@ -1,11 +1,13 @@
+using Avalonia.Controls;
 using SpiritualPivot.Desktop.Logging;
 using SpiritualPivot.Desktop.ViewModels;
 using SpiritualPivot.Persistence.Analytics;
 
 namespace SpiritualPivot.Desktop.Views;
 
-/// <summary>主窗体各业务子页面的惰性创建与事件装配。</summary>
+/// <summary>主窗体各子页面与控制台窗体的创建和装配。</summary>
 internal sealed class MainPages(
+    Window owner,
     MonitorPageViewModel monitor,
     PartitionPageViewModel partitions,
     ParameterPageViewModel parameters,
@@ -15,7 +17,7 @@ internal sealed class MainPages(
     FlowsPageViewModel flows,
     RecipePageViewModel recipes,
     ScanPageViewModel scan,
-    ConsolePageViewModel console,
+    ConsoleViewModel console,
     LogPageViewModel log,
     RunModeSwitch run,
     Action showTopology,
@@ -33,7 +35,7 @@ internal sealed class MainPages(
     private FlowsPage? _flowsPage;
     private RecipePage? _recipePage;
     private ScanPage? _scanPage;
-    private ConsolePage? _consolePage;
+    private ConsoleWindow? _consoleWindow;
     private LogPage? _logPage;
     private BlackBoxPage? _blackBoxPage;
     private AnalyticsPage? _analyticsPage;
@@ -43,11 +45,12 @@ internal sealed class MainPages(
         if (_monitorPage is null)
         {
             monitor.ConfigureSources(
-                id => console.Items.OfType<ConsoleGroupItemViewModel>().FirstOrDefault(group => group.GroupId == id)?.RecipePlan,
+                console.RecipePlanOf,
                 () => run.Runtime,
                 scan.CaptureMonitorSource);
             _monitorPage = new MonitorPage { DataContext = monitor };
             _monitorPage.NavigateToTopologyRequested += (_, _) => showTopology();
+            _monitorPage.ConsoleRequested += (_, cabinetId) => OpenConsole(cabinetId);
         }
 
         return _monitorPage;
@@ -128,22 +131,6 @@ internal sealed class MainPages(
 
     public ScanPage Scan() => _scanPage ??= new ScanPage { DataContext = scan };
 
-    public ConsolePage Console()
-    {
-        if (_consolePage is null)
-        {
-            _consolePage = new ConsolePage { DataContext = console };
-            _consolePage.NavigateToTopologyRequested += (_, _) => showTopology();
-            _consolePage.NavigateToControlGroupsRequested += (_, _) =>
-            {
-                partitions.ShowControlGroups();
-                showPartitions();
-            };
-        }
-
-        return _consolePage;
-    }
-
     public LogPage Log() => _logPage ??= new LogPage { DataContext = log };
 
     public BlackBoxPage BlackBox() =>
@@ -157,11 +144,48 @@ internal sealed class MainPages(
         return _analyticsPage;
     }
 
+    public void CloseConsole() => _consoleWindow?.Close();
+
+    /// <summary>窗体不超过所在屏幕的可用范围。</summary>
+    internal static void FitScreen(Window window, Window owner)
+    {
+        if (owner.Screens.ScreenFromWindow(owner) is not { } screen) return;
+        var area = screen.WorkingArea.Size.ToSize(screen.Scaling);
+        window.Width = Math.Min(window.Width, area.Width - 48);
+        window.Height = Math.Min(window.Height, area.Height - 64);
+    }
+
     public void Dispose()
     {
         monitor.CancelScanRefresh();
         (_blackBoxPage?.DataContext as IDisposable)?.Dispose();
         _analyticsPage?.ViewModel.Dispose();
+    }
+
+    // 只开一个控制台，正在扫码时不换柜体。
+    private void OpenConsole(Guid cabinetId)
+    {
+        if (_consoleWindow is { } opened)
+        {
+            if (!opened.IsScanning) console.ShowCabinet(cabinetId);
+            if (opened.WindowState == WindowState.Minimized) opened.WindowState = WindowState.Normal;
+            opened.Activate();
+            return;
+        }
+
+        var window = new ConsoleWindow(console);
+        window.Closed += (_, _) => _consoleWindow = null;
+        window.ScanFinished += (_, _) => _ = monitor.RefreshScansAsync();
+        window.NavigateToControlGroupsRequested += (_, _) =>
+        {
+            window.Close();
+            partitions.ShowControlGroups();
+            showPartitions();
+        };
+        console.ShowCabinet(cabinetId);
+        FitScreen(window, owner);
+        _consoleWindow = window;
+        window.Show(owner);
     }
 
     private async void SaveAndReload(Action? reload = null)

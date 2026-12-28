@@ -2,13 +2,15 @@ using System.ComponentModel;
 
 namespace SpiritualPivot.Desktop.ViewModels;
 
-/// <summary>控制台下拉菜单的一项，启停点位或控制组。</summary>
+/// <summary>控制台的一项，启停点位或控制组。</summary>
 public abstract class ConsoleItemViewModel : INotifyPropertyChanged
 {
-    private protected ConsoleItemViewModel(object key, string name, string status) => (Key, Name, Status) = (key, name, status);
+    private readonly IReadOnlyList<Guid>? _cabinetIds;
 
-    /// <summary>刷新列表后用来找回原来的选择。</summary>
-    internal object Key { get; }
+    /// <param name="cabinetIds">所在柜体，为空时每个柜体都显示。</param>
+    private protected ConsoleItemViewModel(string name, string status, IReadOnlyList<Guid>? cabinetIds) =>
+        (Name, Status, _cabinetIds) = (name, status, cabinetIds);
+
     public string Name { get; }
 
     /// <summary>控制组才有节点和条码。</summary>
@@ -17,11 +19,15 @@ public abstract class ConsoleItemViewModel : INotifyPropertyChanged
     public virtual int BarcodeTotal => 0;
     public virtual string Preview => "";
     public virtual string BlockingError => "";
+    public virtual IReadOnlyList<ConsoleRecipeOption> RecipeOptions => [];
+    public virtual ConsoleRecipeOption? SelectedRecipe { get => null; set { } }
     public bool HasBlockingError => BlockingError.Length > 0;
     public bool CanScan => BarcodeTotal > 0;
     public string Status { get; private set; }
     public bool CanStart { get; private set; }
     public bool CanStop { get; private set; }
+
+    internal bool IsIn(Guid cabinetId) => _cabinetIds?.Contains(cabinetId) ?? true;
 
     /// <summary>定时重算状态。</summary>
     internal abstract void Refresh();
