@@ -16,7 +16,7 @@ public sealed class MonitorPageViewModel : INotifyPropertyChanged, IDisposable
     private MonitorScanResult? _scans;
     private CancellationTokenSource? _scanRefresh;
     private int _scanGeneration;
-    private Func<Guid, GroupRecipePlan?>? _resolveRecipe;
+    private Func<Guid, ConsoleRecipeOption?>? _resolveRecipe;
     private Func<ChannelRuntime?>? _getRuntime;
     private Func<MonitorScanSource>? _captureScans;
 
@@ -76,7 +76,7 @@ public sealed class MonitorPageViewModel : INotifyPropertyChanged, IDisposable
 
     /// <summary>接入配方、运行层与条码的读取方法。</summary>
     internal void ConfigureSources(
-        Func<Guid, GroupRecipePlan?> resolveRecipe,
+        Func<Guid, ConsoleRecipeOption?> resolveRecipe,
         Func<ChannelRuntime?> getRuntime,
         Func<MonitorScanSource> captureScans) =>
         (_resolveRecipe, _getRuntime, _captureScans) = (resolveRecipe, getRuntime, captureScans);

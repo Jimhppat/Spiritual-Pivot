@@ -48,6 +48,18 @@ public partial class ConsoleWindow : Window
     private void OnNavigateControlGroupsClick(object? sender, RoutedEventArgs e) =>
         NavigateToControlGroupsRequested?.Invoke(this, EventArgs.Empty);
 
+    private async void OnChooseRecipeClick(object? sender, RoutedEventArgs e)
+    {
+        if (_console is not { } console || ItemOf(sender) is not ConsoleGroupItemViewModel group) return;
+        try
+        {
+            console.ReloadRecipes();
+            await new ConsoleRecipeDialog(group.Name, console.Recipes, group.Recipe?.FilePath,
+                filePath => console.ChooseRecipe(group.GroupId, filePath)).ShowDialog(this);
+        }
+        catch (Exception ex) { await ShowErrorAsync("无法选择配方", ex); }
+    }
+
     private async void OnStartClick(object? sender, RoutedEventArgs e) =>
         await RunAsync(sender, "启动失败", item => item.StartAsync());
 

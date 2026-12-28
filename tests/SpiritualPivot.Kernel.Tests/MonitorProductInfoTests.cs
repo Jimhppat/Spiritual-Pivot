@@ -72,25 +72,25 @@ public sealed class MonitorProductInfoTests : IDisposable
         var child = editor.CreateChildGroup(NodeGroupKind.Control, parent.Id, "子组");
         editor.AddToGroup(NodeGroupKind.Control, child.Id, [products[0]]);
         editor.Save();
-        var planner = new ControlPlanner(project);
-        var plans = new Dictionary<Guid, GroupRecipePlan>
+        var recipes = new Dictionary<Guid, ConsoleRecipeOption>
         {
-            [parent.Id] = GroupRecipePlanner.Resolve(planner.Resolve(parent.Id), new BurnInRecipe("上级配方", "P"), null)
+            [parent.Id] = new("上级.burnin", new BurnInRecipe("上级配方", "P"), Flow: null)
         };
         var monitor = Attach(project);
-        monitor.ConfigureSources(id => plans.GetValueOrDefault(id), () => null, () => Source(project));
+        monitor.ConfigureSources(id => recipes.GetValueOrDefault(id), () => null, () => Source(project));
         await monitor.RefreshScansAsync();
 
         Assert.Equal("未选择配方", Preview(monitor, products[0], "配方"));
         Assert.Equal("未分配控制组", Preview(monitor, products[1], "配方"));
 
-        plans[child.Id] = GroupRecipePlanner.Resolve(planner.Resolve(child.Id), new BurnInRecipe("老化A", "型号X"), null);
-        Assert.Equal("老化A　未就绪", Preview(monitor, products[0], "配方"));
+        // 没有绑定流程也照实显示，不做校验。
+        recipes[child.Id] = new("老化A.burnin", new BurnInRecipe("老化A", "型号X"), Flow: null);
+        Assert.Equal("老化A", Preview(monitor, products[0], "配方"));
         var recipe = monitor.DescribeProduct(products[0])!.Recipe.ToDictionary(field => field.Label, field => field.Value);
-        Assert.Equal(("型号X", "流程缺失"), (recipe["适用产品"], recipe["测试流程"]));
-        Assert.Contains("未绑定测试流程", recipe["未就绪原因"]);
+        Assert.Equal(["配方", "适用产品", "测试流程", "总时长"], recipe.Keys);
+        Assert.Equal(("型号X", "未绑定", "未设时长"), (recipe["适用产品"], recipe["测试流程"], recipe["总时长"]));
 
-        plans.Remove(child.Id);
+        recipes.Remove(child.Id);
         Assert.Equal("未选择配方", Preview(monitor, products[0], "配方"));
     }
 

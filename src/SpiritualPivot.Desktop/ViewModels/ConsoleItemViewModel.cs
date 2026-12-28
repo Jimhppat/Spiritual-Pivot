@@ -13,14 +13,11 @@ public abstract class ConsoleItemViewModel : INotifyPropertyChanged
 
     public string Name { get; }
 
-    /// <summary>控制组才有节点和条码。</summary>
-    public virtual bool HasNodes => false;
-    public virtual int NodeCount => 0;
+    /// <summary>控制组才能选配方。</summary>
+    public virtual bool CanChooseRecipe => false;
+    public virtual string RecipeText => "";
     public virtual int BarcodeTotal => 0;
-    public virtual string Preview => "";
     public virtual string BlockingError => "";
-    public virtual IReadOnlyList<ConsoleRecipeOption> RecipeOptions => [];
-    public virtual ConsoleRecipeOption? SelectedRecipe { get => null; set { } }
     public bool HasBlockingError => BlockingError.Length > 0;
     public bool CanScan => BarcodeTotal > 0;
     public string Status { get; private set; }

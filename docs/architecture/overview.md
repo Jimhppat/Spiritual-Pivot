@@ -47,7 +47,7 @@ flowchart LR
 | 测试流程配置与参数契约 | [docs/modules/steps.md](../modules/steps.md) | 内核只读分类内置目录（电源：上电/下电；电子负载：拉载/卸载；PLC：吸合/断开；流程控制：可选指令间延时 `wait` 与单顶层工作驻留锚点 `hold`，对产线只读；循环容器）、[流程功能库维护指南](../modules/flow-function-maintenance.md)、独立复用 `TestFlow`（含 `SplitPhases()` 启动/保持/收尾三段拆分）与 `.flow` v1 持久化、多轨时间轴投影 `FlowTimeline`、侧边栏“测试流程”搭积木编排页、引用删除保护与参数契约已实现；**与模块对接运行待接入** |
 | 条码配置与深度优先扫码 | [docs/modules/scanning.md](../modules/scanning.md) | 0–64 条码配置、前序 DFS 扫码会话、按控制组扫码、实机/仿真分目录独立 SQLite 持久化与扫码页均已实现 |
 | 项目总线、模块与连接管理 | [docs/modules/connectivity.md](../modules/connectivity.md) | 串口/TCP 总线与模块持久化、从独立驱动库读取型号、PLC 点位表页（增删改查、Excel 导入导出、读取实际值与下发）、参数设定页、单会话独占管道、`PointProbe` 读取测试、扫描设备与控制栏 [开机、关机、指示灯与应答延迟](../modules/connectivity-ui.md) 已就绪；待真机联调 |
-| 硬件接入、运行层与仿真 | [docs/modules/device-access.md](../modules/device-access.md) | 已实现控制组命令预览、范围冲突检查、通道仿真与单点启停。**控制组写入 PLC、多总线装配与真实通道驱动待实现** |
+| 硬件接入、运行层与仿真 | [docs/modules/device-access.md](../modules/device-access.md) | 已实现控制组命令解析、范围冲突检查、通道仿真与单点启停。**控制组写入 PLC、多总线装配与真实通道驱动待实现** |
 | 产品 CAN 通讯内核框架 | [docs/modules/can-communication.md](../modules/can-communication.md) | 已实现内核 `CanFrame`/`CanProtocol`/`CanSignalCodec`（Intel/DBC Motorola 位域、CAN FD）、`.canproto` v1 JSON 加载器与硬件无关 `ICanBus`/`CanBusRuntime`；**复用信号、周期发送、`.dbc` 导入、ISO-TP/UDS、CAN 卡适配与产品位映射待后续接入** |
 | 功能库 | [docs/modules/functions.md](../modules/functions.md) | 三种开关、启停、复位与温区设定已实现；通道的功能已定义，用于筛选可映射的模块；流程编排目录维护见[流程功能库维护指南](../modules/flow-function-maintenance.md)；**温区设定待配方使用，通道与 PLC 流程动作的运行待实现** |
 | 产品监控与自适应看板 | [docs/modules/monitoring.md](../modules/monitoring.md) | 柜体胶囊滑块、按物理顺序展平的自适应看板已实现；产品格当前为“空闲”占位，**实时工况显示待接入** |

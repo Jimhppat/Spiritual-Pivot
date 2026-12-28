@@ -1,0 +1,50 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:SpiritualPivot.Desktop.ViewModels"
+        x:Class="SpiritualPivot.Desktop.Views.ConsoleRecipeDialog"
+        Title="选择配方" Width="760" Height="520" MinWidth="560" MinHeight="360"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False" FontFamily="Microsoft YaHei UI"
+        Background="{StaticResource SurfaceBrush}" Foreground="{StaticResource InkBrush}">
+  <Window.Styles>
+    <StyleInclude Source="/Views/TableListStyles.axaml" />
+  </Window.Styles>
+  <Border BorderBrush="{StaticResource InkBrush}" BorderThickness="2">
+    <Grid RowDefinitions="Auto,*,Auto,Auto">
+      <Border x:Name="Header" Classes="columns" Background="{StaticResource InkBrush}" Padding="16,7">
+        <Grid ColumnDefinitions="2*,2*,2*" ColumnSpacing="14">
+          <TextBlock Text="配方名称" />
+          <TextBlock Grid.Column="1" Text="产品名称" />
+          <TextBlock Grid.Column="2" Text="测试流程" />
+        </Grid>
+      </Border>
+      <ListBox x:Name="RecipeList" Grid.Row="1" Background="{StaticResource SurfaceBrush}" Padding="0"
+               SelectionChanged="OnSelectionChanged" DoubleTapped="OnRecipeDoubleTapped"
+               AutomationProperties.Name="可选配方" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+        <ListBox.ItemTemplate>
+          <DataTemplate x:DataType="vm:ConsoleRecipeOption">
+            <Grid ColumnDefinitions="2*,2*,2*" ColumnSpacing="14" Background="Transparent">
+              <TextBlock Text="{Binding Recipe.Name}" FontWeight="Bold" ToolTip.Tip="{Binding Recipe.Name}" />
+              <TextBlock Grid.Column="1" Text="{Binding Recipe.ProductName}" FontWeight="SemiBold"
+                         ToolTip.Tip="{Binding Recipe.ProductName}" />
+              <TextBlock Grid.Column="2" Text="{Binding FlowName}" FontWeight="SemiBold"
+                         ToolTip.Tip="{Binding FlowName}" />
+            </Grid>
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+      <TextBlock x:Name="Empty" Grid.Row="1" IsVisible="False" Text="暂无配方" FontSize="22" FontWeight="ExtraBold"
+                 HorizontalAlignment="Center" VerticalAlignment="Center" />
+      <TextBlock x:Name="Error" Grid.Row="2" IsVisible="False" Margin="22,0,22,12" TextWrapping="Wrap" FontWeight="Bold"
+                 Foreground="{StaticResource LinkBadBrush}" />
+      <Border Grid.Row="3" Background="{StaticResource DeckBrush}" BorderBrush="{StaticResource InkBrush}"
+              BorderThickness="0,2,0,0" Padding="22,14">
+        <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="12">
+          <Button x:Name="ClearButton" Classes="projectAction" Content="清除配方" Click="OnClearClick" MinWidth="86" />
+          <Button Grid.Column="1" Classes="projectAction" Content="取消" IsCancel="True" Click="OnCancelClick" MinWidth="86" />
+          <Button x:Name="ApplyButton" Grid.Column="2" Classes="projectAction accent" Content="确定" IsDefault="True"
+                  IsEnabled="False" Click="OnApplyClick" MinWidth="86" />
+        </Grid>
+      </Border>
+    </Grid>
+  </Border>
+</Window>

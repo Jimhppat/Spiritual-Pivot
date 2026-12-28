@@ -82,7 +82,7 @@
 
 开始和停止各写一个选项。写什么由启停决定，怎么保持由里面的开关决定，目前用 `LatchingSwitch`。
 
-- 控制台只为“启停”且未指定信号的点位创建单点 `StartStop`。测试电源使能、整组运行命令进入[控制组预览](device-access.md#控制组离线预览)。两条路径都按[点位表](connectivity.md)取开关量 ON、OFF 对应的触发值，自定义点表用参数 1 和 0。
+- 控制台只为“启停”且未指定信号的点位创建单点 `StartStop`。测试电源使能、整组运行命令进入[控制组命令解析](device-access.md#控制组命令解析)。两条路径都按[点位表](connectivity.md)取开关量 ON、OFF 对应的触发值，自定义点表用参数 1 和 0。
 - `StartAsync` 和 `StopAsync` 各写一次，规则同 `SetAsync`。
 - `IsStarted` 按点位的值得出，读不到或是其他选项时为空。
 - 一个对象只管一个点位，不含多个点位的先后顺序、延时和联锁。
@@ -129,7 +129,7 @@
 - 双向源载的快速和慢速恒流只是上升速度不同，算同一种模式。
 - 控温和开关由 PLC 点位完成，仍在[点位表](connectivity.md)中选功能。
 - 目前没有定义各模式的设定参数，也不下发。
-- 通道功能与配方流程已通过 `Kernel` 的 [FlowCapabilities](../../src/SpiritualPivot.Kernel/Steps/FlowCapabilities.cs) 打通能力桥接，将 `FlowFunctions` 与排程引用的负载模式映射到 `ChannelFunction` / `FunctionMode`，用于控制台离线硬件路由编译与就绪门禁（见 [device-access.md](device-access.md)）；实机参数下发与运行层执行仍待后续接入。
+- 通道功能与配方流程已通过 `Kernel` 的 [FlowCapabilities](../../src/SpiritualPivot.Kernel/Steps/FlowCapabilities.cs) 打通能力桥接，将 `FlowFunctions` 与排程引用的负载模式映射到 `ChannelFunction` / `FunctionMode`，用于控制组硬件路由解析（见 [device-access.md](device-access.md)）；实机参数下发与运行层执行仍待后续接入。
 
 ## 8. 验证
 

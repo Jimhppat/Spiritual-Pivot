@@ -24,7 +24,7 @@ public sealed class ControlPlan
         IReadOnlyList<ControlScopeNode> scopeNodes, IEnumerable<Guid> channels,
         IReadOnlyDictionary<string, ContactorResolution> contactors)
     {
-        (GroupId, Path, NodeCount, BarcodeTotal) = (id, path, nodes.Count, nodes.Sum(node => node.BarcodeCount));
+        (GroupId, Path, BarcodeTotal) = (id, path, nodes.Sum(node => node.BarcodeCount));
         CabinetIds = Array.AsReadOnly(cabinets.ToArray());
         Nodes = scopeNodes;
         Channels = Array.AsReadOnly(channels.ToArray());
@@ -39,7 +39,6 @@ public sealed class ControlPlan
 
     /// <summary>成员所在的柜体，没有成员时为空。</summary>
     public IReadOnlyList<Guid> CabinetIds { get; }
-    public int NodeCount { get; }
     public int BarcodeTotal { get; }
     public IReadOnlyList<ControlScopeNode> Nodes { get; }
     public IReadOnlyList<Guid> Channels { get; }

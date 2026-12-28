@@ -2,7 +2,6 @@ using SpiritualPivot.Application.Devices;
 using SpiritualPivot.Application.Monitoring;
 using SpiritualPivot.Application.Topology;
 using SpiritualPivot.Kernel.Channels;
-using SpiritualPivot.Kernel.Steps;
 using SpiritualPivot.Kernel.Topology;
 
 namespace SpiritualPivot.Desktop.ViewModels;
@@ -100,11 +99,11 @@ internal sealed record MonitorProductDetail(
     public bool HasChannels => Channels.Count > 0;
 
     /// <param name="info">产品静态信息。</param>
-    /// <param name="plan">所属控制组当前的配方。</param>
+    /// <param name="recipe">所属控制组当前的配方。</param>
     /// <param name="scans">条码查询结果，查询中为 null。</param>
     /// <param name="runtime">当前运行层，未接入时为 null。</param>
     public static MonitorProductDetail Create(
-        MonitorProductInfo info, GroupRecipePlan? plan, MonitorScanResult? scans, ChannelRuntime? runtime)
+        MonitorProductInfo info, ConsoleRecipeOption? recipe, MonitorScanResult? scans, ChannelRuntime? runtime)
     {
         var channels = info.Channels.Select(item => new MonitorChannelRow(item.Name, item.Function, item.Target,
             runtime is null ? NoRuntime : TextOf(runtime.GetPhase(item.Channel.Id)))).ToArray();
@@ -116,7 +115,7 @@ internal sealed record MonitorProductDetail(
                 new("产品", $"{info.Name}　第 {info.PhysicalIndex} 位"),
                 new("SN", DescribeBarcodes(info, scans, barcodes)),
                 new("控制组", group),
-                new("配方", plan is null ? MissingRecipe(info) : $"{plan.Recipe.Name}　{ReadinessOf(plan)}"),
+                new("配方", recipe?.Recipe.Name ?? MissingRecipe(info)),
                 new("状态", Summarize(channels, runtime))
             ],
             [
@@ -127,7 +126,7 @@ internal sealed record MonitorProductDetail(
             ],
             ListBarcodes(info, scans, barcodes),
             [new("控制组", group), new("温区", info.TemperatureZonePath ?? "未分配")],
-            ListRecipe(info, plan),
+            ListRecipe(info, recipe),
             channels);
     }
 
@@ -155,24 +154,16 @@ internal sealed record MonitorProductDetail(
 
     private static string MissingRecipe(MonitorProductInfo info) => info.ControlGroupId is null ? "未分配控制组" : "未选择配方";
 
-    private static string ReadinessOf(GroupRecipePlan plan) => plan.IsReady ? "就绪" : "未就绪";
-
-    private static IReadOnlyList<MonitorField> ListRecipe(MonitorProductInfo info, GroupRecipePlan? plan)
-    {
-        if (plan is null) return [new("配方", MissingRecipe(info))];
-        var duration = plan.IsDurationOverflow ? "时长溢出"
-            : plan.TotalDurationSeconds > 0 ? StepParameters.FormatDuration(plan.TotalDurationSeconds) : "未设时长";
-        List<MonitorField> fields =
-        [
-            new("配方", plan.Recipe.Name),
-            new("适用产品", plan.Recipe.ProductName),
-            new("测试流程", plan.Flow?.Name ?? "流程缺失"),
-            new("总时长", duration),
-            new("配方状态", ReadinessOf(plan))
-        ];
-        if (!plan.IsReady) fields.Add(new("未就绪原因", string.Join(Environment.NewLine, plan.Issues)));
-        return fields;
-    }
+    private static IReadOnlyList<MonitorField> ListRecipe(MonitorProductInfo info, ConsoleRecipeOption? recipe) =>
+        recipe is null
+            ? [new("配方", MissingRecipe(info))]
+            :
+            [
+                new("配方", recipe.Recipe.Name),
+                new("适用产品", recipe.Recipe.ProductName),
+                new("测试流程", recipe.FlowName),
+                new("总时长", recipe.DurationText)
+            ];
 
     private static string Summarize(IReadOnlyList<MonitorChannelRow> channels, ChannelRuntime? runtime) =>
         channels.Count == 0 ? "无通道"

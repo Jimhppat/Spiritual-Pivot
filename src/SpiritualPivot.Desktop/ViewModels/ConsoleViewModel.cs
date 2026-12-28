@@ -18,7 +18,6 @@ public sealed class ConsoleViewModel : INotifyPropertyChanged
     private readonly ITestFlowStore _flowStore;
     private readonly Dictionary<Guid, string> _selectedRecipes = [];
     private IReadOnlyList<ConsoleItemViewModel> _all = [];
-    private IReadOnlyList<ConsoleRecipeOption> _recipes = [ConsoleRecipeOption.None];
     private string _recipeDirectory;
     private string _flowDirectory;
     private TopologyProject? _project;
@@ -47,6 +46,9 @@ public sealed class ConsoleViewModel : INotifyPropertyChanged
     public IReadOnlyList<ConsoleItemViewModel> Items { get; private set; } = [];
     public bool HasItems => Items.Count > 0;
 
+    /// <summary>配方目录中能读取的全部配方。</summary>
+    internal IReadOnlyList<ConsoleRecipeOption> Recipes { get; private set; } = [];
+
     /// <summary>切换显示的柜体，窗体关闭时传空。</summary>
     internal void ShowCabinet(Guid? cabinetId)
     {
@@ -55,8 +57,8 @@ public sealed class ConsoleViewModel : INotifyPropertyChanged
     }
 
     /// <summary>控制组当前的配方，没有选择时为空。</summary>
-    internal GroupRecipePlan? RecipePlanOf(Guid groupId) =>
-        _all.OfType<ConsoleGroupItemViewModel>().FirstOrDefault(group => group.GroupId == groupId)?.RecipePlan;
+    internal ConsoleRecipeOption? RecipeOf(Guid groupId) =>
+        _selectedRecipes.TryGetValue(groupId, out var path) ? FindRecipe(path) : null;
 
     internal void SetRecipeDirectories(string recipeDirectory, string flowDirectory)
     {
@@ -70,7 +72,19 @@ public sealed class ConsoleViewModel : INotifyPropertyChanged
         if (_project is null) return;
         LoadRecipes();
         foreach (var group in _all.OfType<ConsoleGroupItemViewModel>())
-            group.UseRecipes(_recipes, FindSavedRecipe(group.GroupId));
+            group.UseRecipe(RecipeOf(group.GroupId));
+    }
+
+    /// <summary>给控制组换配方，路径为空时清除。</summary>
+    internal void ChooseRecipe(Guid groupId, string? filePath)
+    {
+        // 弹窗打开期间列表可能已刷新，按标识重新查找。
+        var group = _all.OfType<ConsoleGroupItemViewModel>().FirstOrDefault(item => item.GroupId == groupId)
+            ?? throw new InvalidOperationException("该控制组已不存在。");
+        if (filePath is null) _selectedRecipes.Remove(groupId);
+        else if (FindRecipe(filePath) is null) throw new InvalidOperationException("该配方已不存在，请重新选择。");
+        else _selectedRecipes[groupId] = filePath;
+        group.UseRecipe(RecipeOf(groupId));
     }
 
     /// <summary>挂载已保存项目并刷新列表。</summary>
@@ -121,66 +135,27 @@ public sealed class ConsoleViewModel : INotifyPropertyChanged
             foreach (var doc in _flowStore.List(_flowDirectory).Items)
                 flows.TryAdd(doc.Flow.Id, doc.Flow);
 
-            var options = new List<ConsoleRecipeOption> { ConsoleRecipeOption.None };
-            foreach (var doc in _recipeStore.List(_recipeDirectory).Items)
-            {
-                var label = string.IsNullOrWhiteSpace(doc.Recipe.ProductName)
-                    ? doc.Recipe.Name
-                    : $"{doc.Recipe.Name} · {doc.Recipe.ProductName}";
-                var flow = doc.Recipe.FlowId is { } id && flows.TryGetValue(id, out var found) ? found : null;
-                options.Add(new(doc.FilePath, label, doc.Recipe, flow));
-            }
-            _recipes = options;
+            Recipes = [.. _recipeStore.List(_recipeDirectory).Items.Select(doc => new ConsoleRecipeOption(
+                doc.FilePath, doc.Recipe, doc.Recipe.FlowId is { } id ? flows.GetValueOrDefault(id) : null))];
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or InvalidDataException)
         {
             AppLog.Failure("控制台", "读取测试配方目录失败", ex);
-            _recipes = [ConsoleRecipeOption.None];
+            Recipes = [];
         }
 
-        PruneMissingSelections();
-    }
-
-    private void PruneMissingSelections()
-    {
-        var validPaths = _recipes.Where(o => o.FilePath is not null)
-            .Select(o => o.FilePath!).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        foreach (var stale in _selectedRecipes.Where(e => !validPaths.Contains(e.Value)).Select(e => e.Key).ToArray())
+        foreach (var stale in _selectedRecipes.Where(pair => FindRecipe(pair.Value) is null).Select(pair => pair.Key).ToArray())
             _selectedRecipes.Remove(stale);
     }
 
-    private ConsoleRecipeOption FindSavedRecipe(Guid groupId) =>
-        _selectedRecipes.TryGetValue(groupId, out var path)
-            ? _recipes.FirstOrDefault(o => string.Equals(o.FilePath, path, StringComparison.OrdinalIgnoreCase))
-              ?? ConsoleRecipeOption.None
-            : ConsoleRecipeOption.None;
+    private ConsoleRecipeOption? FindRecipe(string filePath) =>
+        Recipes.FirstOrDefault(recipe => string.Equals(recipe.FilePath, filePath, StringComparison.OrdinalIgnoreCase));
 
-    private void RememberRecipe(Guid groupId, string? filePath)
-    {
-        if (filePath is null) _selectedRecipes.Remove(groupId);
-        else _selectedRecipes[groupId] = filePath;
-    }
-
-    private ConsoleItemViewModel[] CreateItems(TopologyProject project)
-    {
-        var busList = project.GetBuses();
-        var deviceList = project.GetDevices();
-        var buses = busList.ToDictionary(bus => bus.Id, bus => bus.Name);
-        var devices = deviceList.ToDictionary(device => device.Id, device => $"{buses[device.BusId]} / {device.Name}");
-        var hardware = new HardwareRouteContext(
-            project.GetChannels(),
-            project.GetChannelBindings(),
-            busList,
-            deviceList,
-            _connections.Drivers.ModelOf,
-            RequireHardwareBindings: !_run.IsSimulating);
-        return
-        [
-            .. CreatePoints(project),
-            .. _run.Plans.Select(plan => new ConsoleGroupItemViewModel(
-                plan, devices, hardware, _run.Runtime, _recipes, FindSavedRecipe(plan.GroupId), RememberRecipe))
-        ];
-    }
+    private ConsoleItemViewModel[] CreateItems(TopologyProject project) =>
+    [
+        .. CreatePoints(project),
+        .. _run.Plans.Select(plan => new ConsoleGroupItemViewModel(plan, _run.Runtime, RecipeOf(plan.GroupId)))
+    ];
 
     private IEnumerable<ConsolePointItemViewModel> CreatePoints(TopologyProject project)
     {

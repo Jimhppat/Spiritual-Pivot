@@ -6,31 +6,7 @@
              x:DataType="vm:RecipePageViewModel" x:CompileBindings="True"
              Background="{StaticResource WorkspaceBrush}">
   <ContentPage.Styles>
-    <Style Selector="Border.columns TextBlock">
-      <Setter Property="Foreground" Value="{StaticResource SurfaceBrush}" />
-      <Setter Property="FontWeight" Value="Bold" />
-      <Setter Property="FontSize" Value="13" />
-    </Style>
-    <Style Selector="ListBoxItem">
-      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-      <Setter Property="Padding" Value="16,9" />
-      <Setter Property="BorderBrush" Value="{StaticResource SubtleDividerBrush}" />
-      <Setter Property="BorderThickness" Value="0,0,0,1" />
-    </Style>
-    <Style Selector="ListBoxItem:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-      <Setter Property="Background" Value="{StaticResource AcidBrush}" />
-      <Setter Property="BorderBrush" Value="{StaticResource InkBrush}" />
-    </Style>
-    <Style Selector="ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
-      <Setter Property="Background" Value="{StaticResource SignalBrush}" />
-      <Setter Property="BorderBrush" Value="{StaticResource InkBrush}" />
-    </Style>
-    <Style Selector="ListBoxItem TextBlock">
-      <Setter Property="Foreground" Value="{StaticResource InkBrush}" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="TextTrimming" Value="CharacterEllipsis" />
-      <Setter Property="MaxLines" Value="1" />
-    </Style>
+    <StyleInclude Source="/Views/TableListStyles.axaml" />
   </ContentPage.Styles>
 
   <Panel>
